@@ -241,6 +241,13 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             separator: true,
         },
         MenuEntry {
+            id: MenuItemId::NewWindow,
+            label: "New Window",
+            enabled: true,
+            submenu: false,
+            separator: true,
+        },
+        MenuEntry {
             id: MenuItemId::OpenDefault,
             label: "Open With",
             enabled: true,
@@ -331,11 +338,12 @@ pub(crate) fn menu_entries_files() -> Vec<MenuEntry> {
     ]
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ClipMode {
     Copy,
     Cut,
 }
+#[derive(Clone)]
 pub(crate) struct Clipboard {
     pub(crate) mode: ClipMode,
     pub(crate) paths: Vec<PathBuf>,
@@ -399,6 +407,7 @@ pub(crate) fn drop_target_at(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MenuItemId {
     NewFolder,
+    NewWindow,
     OpenDefault,
     RunProgram,
     Paste,
@@ -499,12 +508,15 @@ pub(crate) struct Files {
     pub(crate) drag: Option<DragState>,
     pub(crate) external_drag: Option<ExternalDrag>,
     pub(crate) ghost: Option<GhostIcon>,
+    pub(crate) exported: Option<Vec<PathBuf>>,
     pub(crate) menu: Option<Menu>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) overlay_rect: Option<Rect>,
     pub(crate) undo_stack: Vec<fs::UndoOp>,
     pub(crate) redo_stack: Vec<fs::UndoOp>,
     pub(crate) history_pending: Option<(u64, HistoryDirection)>,
+    pub(crate) drop_finish_id: Option<u64>,
+    pub(crate) paste_cut_id: Option<u64>,
     pub(crate) task_id: u64,
     pub(crate) task_sender: Sender<fs::TaskResult>,
     pub(crate) task_receiver: Receiver<fs::TaskResult>,
@@ -608,7 +620,7 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            ["New Folder...", "Open With", "Paste", "Properties"]
+            ["New Folder...", "New Window", "Open With", "Paste", "Properties"]
         );
     }
     #[test]

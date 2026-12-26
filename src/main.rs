@@ -1,4 +1,5 @@
 //! rfiles — list-oriented native file manager.
+mod clipboard;
 mod files;
 mod format;
 mod fs;
@@ -100,12 +101,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         drag: None,
         external_drag: None,
         ghost: None,
+        exported: None,
         menu: None,
         dialog: None,
         overlay_rect: None,
         undo_stack: Vec::new(),
         redo_stack: Vec::new(),
         history_pending: None,
+        drop_finish_id: None,
+        paste_cut_id: None,
         task_id: 0,
         task_sender: task_sender0,
         task_receiver: task_receiver0,
@@ -147,7 +151,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             InputEvent::DragMove { x, y } => state.handle_drag_move(app, x, y),
             InputEvent::DragLeave => state.handle_drag_leave(app),
-            InputEvent::DropData { x, y, text } => state.handle_drop_data(app, x, y, &text),
+            InputEvent::DropData {
+                x,
+                y,
+                text,
+                moved,
+            } => state.handle_drop_data(app, x, y, &text, moved),
+            InputEvent::DragFinished { moved } => state.handle_drag_finished(app, moved),
             InputEvent::Scroll { x, y, dy } => state.handle_scroll(app, x, y, dy),
             InputEvent::Key {
                 code,

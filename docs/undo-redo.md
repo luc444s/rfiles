@@ -36,3 +36,6 @@ Operaciones cubiertas:
 - No hay historial persistente entre sesiones ni límite configurable de
   entradas; `Compress` depende de `tar` y de que los archivos originales sigan
   existiendo para rehacer.
+- Un **move hacia otra ventana o aplicación externa** no entra en el
+  historial local: el destino puede estar en otra ruta desconocida; el origen
+  solo elimina lo que quede tras `dnd_finished`.

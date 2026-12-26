@@ -1,3 +1,4 @@
+use crate::clipboard;
 use crate::fs::{self, Entry, LoadResult, SortKey};
 use crate::state::*;
 use rgui_core::Rect;
@@ -66,6 +67,18 @@ impl Files {
             Ok(message) => message,
             Err((path, error)) => format!("{}: {error}", path.display()),
         };
+        if self.drop_finish_id == Some(id) {
+            self.drop_finish_id = None;
+            app.finish_drop(!is_error);
+        }
+        if self.paste_cut_id == Some(id) {
+            self.paste_cut_id = None;
+            if !is_error {
+                clipboard::clear();
+                self.clipboard = None;
+                app.request_repaint(self.layout.list);
+            }
+        }
         if let Some((pending_id, direction)) = self.history_pending.take() {
             if pending_id == id {
                 if !is_error {
@@ -276,6 +289,9 @@ impl Files {
                     InputPurpose::NewFolder { dir },
                 ));
             }
+            MenuItemId::NewWindow => {
+                self.open_new_window(app);
+            }
             MenuItemId::OpenDefault => {
                 self.open_paths_default(app, paths);
             }
@@ -285,14 +301,7 @@ impl Files {
                 }
             }
             MenuItemId::Paste => {
-                if let Some(clip) = self.clipboard.as_ref() {
-                    let task = fs::Task::Transfer {
-                        paths: clip.paths.clone(),
-                        dest: dir,
-                        cut: clip.mode == ClipMode::Cut,
-                    };
-                    self.spawn_task(app, task);
-                }
+                self.paste_clipboard_into(app, dir);
             }
             MenuItemId::Cut | MenuItemId::Copy => {
                 let paths: Vec<PathBuf> = if menu.target == MenuTarget::Entries {
@@ -300,18 +309,12 @@ impl Files {
                 } else {
                     Vec::new()
                 };
-                self.clipboard = Some(Clipboard {
-                    mode: if id == MenuItemId::Cut {
-                        ClipMode::Cut
-                    } else {
-                        ClipMode::Copy
-                    },
-                    paths,
-                });
-                self.notice = Some("Selection placed in rfiles clipboard".into());
-                self.error = None;
-                app.request_repaint(self.layout.status);
-                app.request_repaint(self.layout.list);
+                let mode = if id == MenuItemId::Cut {
+                    ClipMode::Cut
+                } else {
+                    ClipMode::Copy
+                };
+                self.set_clipboard(app, mode, paths);
             }
             MenuItemId::MoveTo | MenuItemId::CopyTo => {
                 let purpose = if id == MenuItemId::MoveTo {
@@ -877,7 +880,13 @@ impl Files {
         app.request_repaint(self.layout.sidebar);
         app.request_repaint(self.layout.status);
     }
-    pub(crate) fn complete_drop(&mut self, app: &mut App, paths: Vec<PathBuf>, dest: PathBuf, cut: bool) {
+    pub(crate) fn complete_drop(
+        &mut self,
+        app: &mut App,
+        paths: Vec<PathBuf>,
+        dest: PathBuf,
+        cut: bool,
+    ) -> Option<u64> {
         let canonical_dest = std::fs::canonicalize(&dest).unwrap_or_else(|_| dest.clone());
         let filtered: Vec<PathBuf> = paths
             .into_iter()
@@ -892,16 +901,16 @@ impl Files {
             self.notice = Some("Already in that folder".into());
             self.error = None;
             app.request_repaint(self.layout.status);
-            return;
+            return None;
         }
-        self.spawn_task(
+        self.queue_task(
             app,
             fs::Task::Transfer {
                 paths: filtered,
                 dest,
                 cut,
             },
-        );
+        )
     }
     fn selected_paths(&self) -> Vec<PathBuf> {
         let Some(dir) = self.current.as_ref() else {
@@ -917,13 +926,19 @@ impl Files {
         self.error = None;
         app.request_repaint(self.layout.status);
     }
-    fn clipboard_from_selection(&mut self, app: &mut App, mode: ClipMode) {
-        let paths = self.selected_paths();
+    fn set_clipboard(&mut self, app: &mut App, mode: ClipMode, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             self.status_notice(app, "Nothing selected");
             return;
         }
-        self.clipboard = Some(Clipboard { mode, paths });
+        let clip = Clipboard { mode, paths };
+        if let Err(error) = clipboard::save(&clip) {
+            self.error = Some(format!("Clipboard: {error}"));
+            self.notice = None;
+            app.request_repaint(self.layout.status);
+            return;
+        }
+        self.clipboard = Some(clip);
         self.status_notice(
             app,
             match mode {
@@ -933,24 +948,42 @@ impl Files {
         );
         app.request_repaint(self.layout.list);
     }
-    fn paste_clipboard(&mut self, app: &mut App) {
-        let Some(dir) = self.current.clone() else {
-            return;
-        };
-        let Some(clip) = self.clipboard.as_ref() else {
+    fn clipboard_from_selection(&mut self, app: &mut App, mode: ClipMode) {
+        let paths = self.selected_paths();
+        self.set_clipboard(app, mode, paths);
+    }
+    fn paste_clipboard_into(&mut self, app: &mut App, dir: PathBuf) {
+        let Some(clip) = clipboard::load() else {
+            self.clipboard = None;
             self.status_notice(app, "Clipboard is empty");
+            app.request_repaint(self.layout.list);
             return;
         };
         if clip.paths.is_empty() {
+            self.clipboard = None;
             self.status_notice(app, "Clipboard is empty");
+            app.request_repaint(self.layout.list);
             return;
         }
-        let task = fs::Task::Transfer {
-            paths: clip.paths.clone(),
-            dest: dir,
-            cut: clip.mode == ClipMode::Cut,
-        };
-        self.spawn_task(app, task);
+        let cut = clip.mode == ClipMode::Cut;
+        self.clipboard = Some(clip.clone());
+        let id = self.queue_task(
+            app,
+            fs::Task::Transfer {
+                paths: clip.paths,
+                dest: dir,
+                cut,
+            },
+        );
+        if cut {
+            self.paste_cut_id = id;
+        }
+        app.request_repaint(self.layout.list);
+    }
+    fn paste_clipboard(&mut self, app: &mut App) {
+        if let Some(dir) = self.current.clone() {
+            self.paste_clipboard_into(app, dir);
+        }
     }
     fn rename_selection(&mut self, app: &mut App) {
         let paths = self.selected_paths();
@@ -992,6 +1025,21 @@ impl Files {
             InputPurpose::NewFolder { dir },
         ));
         self.sync_overlay(app);
+    }
+    fn open_new_window(&mut self, app: &mut App) {
+        let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rfiles"));
+        let mut command = Command::new(executable);
+        if let Some(dir) = self.current.as_ref() {
+            command.arg(dir);
+        }
+        match command.spawn() {
+            Ok(_) => self.status_notice(app, "Opened new window"),
+            Err(error) => {
+                self.error = Some(format!("Cannot open new window: {error}"));
+                self.notice = None;
+                app.request_repaint(self.layout.status);
+            }
+        }
     }
     fn build_ghost(&self, drag: &DragState, rect: Rect) -> GhostIcon {
         let (label, is_dir) = if drag.paths.len() == 1 {
@@ -1044,7 +1092,7 @@ impl Files {
             drag.copy = ctrl;
             if let Some(target) = self.drop_target_now(x, y) {
                 if let Some(dest) = self.drop_target_path(target) {
-                    self.complete_drop(app, drag.paths, dest, !drag.copy);
+                    let _ = self.complete_drop(app, drag.paths, dest, !drag.copy);
                 }
             }
         } else if let Some(row) = drag.collapse {
@@ -1073,8 +1121,9 @@ impl Files {
                     format!("{} items", drag.paths.len())
                 };
                 let payload = vec![("text/uri-list".to_string(), data)];
-                if app.start_drag(drag.serial, payload, &label) {
+                if app.start_drag(drag.serial, payload, &label, true) {
                     self.error = None;
+                    self.exported = Some(drag.paths.clone());
                 } else {
                     self.error = Some("Drag and drop unavailable".into());
                     self.notice = None;
@@ -1134,11 +1183,27 @@ impl Files {
             self.request_drag_repaint(app);
         }
     }
-    pub(crate) fn handle_drop_data(&mut self, app: &mut App, x: f64, y: f64, text: &str) {
+    pub(crate) fn handle_drag_finished(&mut self, app: &mut App, moved: bool) {
+        let Some(paths) = self.exported.take() else {
+            return;
+        };
+        if moved && !paths.is_empty() {
+            self.spawn_task(app, fs::Task::Remove { paths });
+        }
+    }
+    pub(crate) fn handle_drop_data(
+        &mut self,
+        app: &mut App,
+        x: f64,
+        y: f64,
+        text: &str,
+        moved: bool,
+    ) {
         self.external_drag = None;
         if self.dialog.is_some() || self.menu.is_some() {
             self.notice = Some("Drop ignored while a dialog is open".into());
             self.error = None;
+            app.finish_drop(false);
             self.request_drag_repaint(app);
             return;
         }
@@ -1146,6 +1211,7 @@ impl Files {
         if paths.is_empty() {
             self.error = Some("Unsupported drop data".into());
             self.notice = None;
+            app.finish_drop(false);
             self.request_drag_repaint(app);
             return;
         }
@@ -1157,12 +1223,18 @@ impl Files {
         } else {
             None
         };
-        if let Some(dest) = dest {
-            self.complete_drop(app, paths, dest, false);
+        let task_id = if let Some(dest) = dest {
+            self.complete_drop(app, paths, dest, moved)
         } else {
             self.notice = Some("Drop cancelled".into());
             self.error = None;
             app.request_repaint(self.layout.status);
+            None
+        };
+        if let Some(id) = task_id {
+            self.drop_finish_id = Some(id);
+        } else {
+            app.finish_drop(false);
         }
         self.request_drag_repaint(app);
     }
@@ -1607,6 +1679,10 @@ impl Files {
         }
         if ctrl && shift && code == 49 {
             self.new_folder_dialog(app); // Ctrl+Shift+N
+            return;
+        }
+        if ctrl && !shift && code == 49 && !alt {
+            self.open_new_window(app); // Ctrl+N
             return;
         }
         if ctrl && code == 44 && !alt {

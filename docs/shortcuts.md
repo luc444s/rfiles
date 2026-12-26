@@ -11,6 +11,7 @@ Estado: implementados en rfiles v1.3. Lista mínima, sin edición inline.
 | `Ctrl+H` | Mostrar u ocultar archivos ocultos |
 | `Ctrl+A` | Seleccionar todo |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar / cortar / pegar con el portapapeles interno |
+| `Ctrl+N` | Abrir una nueva ventana de rfiles en la carpeta actual |
 | `Ctrl+Shift+N` | Nueva carpeta |
 | `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` | Deshacer / rehacer |
 | `F2` | Renombrar el único elemento seleccionado |

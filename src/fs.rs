@@ -281,6 +281,9 @@ pub enum Task {
         names: Vec<OsString>,
         archive: PathBuf,
     },
+    Remove {
+        paths: Vec<PathBuf>,
+    },
     Undo {
         op: UndoOp,
     },
@@ -388,6 +391,25 @@ pub fn spawn_task(
                     archive: archive.clone(),
                 });
                 (result, undo)
+            }
+            Task::Remove { paths } => {
+                let mut result = Ok("Moved".into());
+                for path in &paths {
+                    match fs::symlink_metadata(path) {
+                        Ok(_) => {
+                            if let Err(error) = remove_path(path) {
+                                result = Err((path.clone(), error.to_string()));
+                                break;
+                            }
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                        Err(error) => {
+                            result = Err((path.clone(), error.to_string()));
+                            break;
+                        }
+                    }
+                }
+                (result, None)
             }
             Task::Undo { op } => (op.undo(), None),
             Task::Redo { op } => (op.redo(), None),
