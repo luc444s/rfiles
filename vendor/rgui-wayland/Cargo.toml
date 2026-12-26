@@ -1,0 +1,18 @@
+[package]
+name = "rfiles-rgui-wayland"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "rgui_wayland"
+path = "src/lib.rs"
+
+[dependencies]
+rgui-core = { package = "rfiles-rgui-core", path = "../rgui-core" }
+rgui-draw = { package = "rfiles-rgui-draw", path = "../rgui-draw" }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
+memmap2 = "0.9.12"
+libc = "0.2"
+

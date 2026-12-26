@@ -1,0 +1,13 @@
+[package]
+name = "rfiles-rgui-fontc"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "rgui_fontc"
+path = "src/lib.rs"
+
+[dependencies]
+fontdue = "0.9"
+

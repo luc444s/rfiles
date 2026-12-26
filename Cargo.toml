@@ -1,14 +1,15 @@
 [package]
 name = "rfiles"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "Native lightweight Wayland file manager built with rGUI"
 build = "build.rs"
 
 [dependencies]
-rgui-core.workspace = true
-rgui-draw.workspace = true
-rgui-wayland.workspace = true
+rgui-core = { package = "rfiles-rgui-core", path = "vendor/rgui-core" }
+rgui-draw = { package = "rfiles-rgui-draw", path = "vendor/rgui-draw" }
+rgui-wayland = { package = "rfiles-rgui-wayland", path = "vendor/rgui-wayland" }
 
 [build-dependencies]
-rgui-fontc = { path = "../crates/rgui-fontc" }
+rgui-fontc = { package = "rfiles-rgui-fontc", path = "vendor/rgui-fontc" }

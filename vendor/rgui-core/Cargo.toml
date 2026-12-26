@@ -1,0 +1,10 @@
+[package]
+name = "rfiles-rgui-core"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "rgui_core"
+path = "src/lib.rs"
+
