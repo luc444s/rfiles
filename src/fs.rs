@@ -281,11 +281,49 @@ pub enum Task {
         names: Vec<OsString>,
         archive: PathBuf,
     },
+    Undo {
+        op: UndoOp,
+    },
+    Redo {
+        op: UndoOp,
+    },
+}
+
+#[derive(Clone)]
+pub struct TrashEntry {
+    pub original: PathBuf,
+    pub trashed: PathBuf,
+    pub info: PathBuf,
+    pub info_content: String,
+}
+
+#[derive(Clone)]
+pub enum UndoOp {
+    NewFolder {
+        path: PathBuf,
+    },
+    Rename {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    Transfer {
+        pairs: Vec<(PathBuf, PathBuf)>,
+        cut: bool,
+    },
+    Trash {
+        entries: Vec<TrashEntry>,
+    },
+    Compress {
+        dir: PathBuf,
+        names: Vec<OsString>,
+        archive: PathBuf,
+    },
 }
 
 pub struct TaskResult {
     pub id: u64,
     pub result: Result<String, (PathBuf, String)>,
+    pub undo: Option<UndoOp>,
 }
 
 pub struct PropertyResult {
@@ -302,18 +340,59 @@ pub fn spawn_task(
     task: Task,
 ) {
     std::thread::spawn(move || {
-        let result = match task {
-            Task::NewFolder { dir, name } => new_folder(&dir, &name),
-            Task::Rename { from, to } => rename_path(&from, &to),
-            Task::Transfer { paths, dest, cut } => transfer(&paths, &dest, cut),
-            Task::Trash { paths } => trash(&paths),
+        let (result, undo) = match task {
+            Task::NewFolder { dir, name } => {
+                let path = dir.join(&name);
+                let result = new_folder(&dir, &name);
+                let undo = result.as_ref().ok().map(|_| UndoOp::NewFolder { path });
+                (result, undo)
+            }
+            Task::Rename { from, to } => {
+                let result = rename_path(&from, &to);
+                let undo = result.as_ref().ok().map(|_| UndoOp::Rename {
+                    from: from.clone(),
+                    to: to.clone(),
+                });
+                (result, undo)
+            }
+            Task::Transfer { paths, dest, cut } => {
+                let result = transfer(&paths, &dest, cut);
+                let undo = result.as_ref().ok().map(|_| {
+                    let pairs = paths
+                        .iter()
+                        .filter_map(|src| {
+                            src.file_name()
+                                .map(|name| (src.clone(), dest.join(name)))
+                        })
+                        .collect();
+                    UndoOp::Transfer { pairs, cut }
+                });
+                (result, undo)
+            }
+            Task::Trash { paths } => {
+                let outcome = trash(&paths);
+                let undo = outcome.as_ref().ok().map(|(_, entries)| UndoOp::Trash {
+                    entries: entries.clone(),
+                });
+                (outcome.map(|(message, _)| message), undo)
+            }
             Task::Compress {
                 dir,
                 names,
                 archive,
-            } => compress(&dir, &names, &archive),
+            } => {
+                let result = compress(&dir, &names, &archive);
+                let undo = result.as_ref().ok().map(|_| UndoOp::Compress {
+                    dir: dir.clone(),
+                    names: names.clone(),
+                    archive: archive.clone(),
+                });
+                (result, undo)
+            }
+            Task::Undo { op } => (op.undo(), None),
+            Task::Redo { op } => (op.redo(), None),
         };
-        let _ = sender.send(TaskResult { id, result });
+        let _ = sender.send(TaskResult { id, result, undo });
         use std::io::Write;
         let _ = (&wake).write(&[1]);
     });
@@ -538,7 +617,7 @@ pub fn parse_uri_list(bytes: &[u8]) -> Vec<PathBuf> {
     out
 }
 
-fn trash(paths: &[PathBuf]) -> Result<String, (PathBuf, String)> {
+fn trash(paths: &[PathBuf]) -> Result<(String, Vec<TrashEntry>), (PathBuf, String)> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
@@ -547,6 +626,7 @@ fn trash(paths: &[PathBuf]) -> Result<String, (PathBuf, String)> {
         .unwrap_or_else(|| home.join(".local/share"));
     let files = data.join("Trash/files");
     let info = data.join("Trash/info");
+    let mut entries = Vec::with_capacity(paths.len());
     for path in paths {
         if fs::symlink_metadata(path).is_err() {
             return Err((path.clone(), "file no longer exists".into()));
@@ -587,8 +667,170 @@ fn trash(paths: &[PathBuf]) -> Result<String, (PathBuf, String)> {
             let _ = fs::remove_file(&info_path);
             return Err((path.clone(), e.to_string()));
         }
+        entries.push(TrashEntry {
+            original: path.clone(),
+            trashed: candidate,
+            info: info_path,
+            info_content: content,
+        });
     }
-    Ok("Moved to Trash".into())
+    Ok(("Moved to Trash".into(), entries))
+}
+
+fn remove_path(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+fn move_path_exact(from: &Path, to: &Path) -> Result<(), (PathBuf, String)> {
+    if fs::symlink_metadata(from).is_err() {
+        return Err((from.to_path_buf(), "source no longer exists".into()));
+    }
+    if fs::symlink_metadata(to).is_ok() {
+        return Err((to.to_path_buf(), "destination already exists".into()));
+    }
+    if let Some(parent) = to.parent() {
+        if !parent.is_dir() {
+            return Err((
+                parent.to_path_buf(),
+                "destination folder no longer exists".into(),
+            ));
+        }
+    }
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(error) if error.raw_os_error() == Some(18) => {
+            copy_one(from, to).map_err(|error| (from.to_path_buf(), error.to_string()))?;
+            remove_path(from).map_err(|error| (from.to_path_buf(), error.to_string()))
+        }
+        Err(error) => Err((from.to_path_buf(), error.to_string())),
+    }
+}
+
+impl UndoOp {
+    pub fn undo(&self) -> Result<String, (PathBuf, String)> {
+        match self {
+            UndoOp::NewFolder { path } => {
+                if fs::symlink_metadata(path).is_err() {
+                    return Err((path.clone(), "folder no longer exists".into()));
+                }
+                if fs::read_dir(path)
+                    .map(|mut entries| entries.next().is_some())
+                    .unwrap_or(false)
+                {
+                    return Err((path.clone(), "folder is not empty".into()));
+                }
+                fs::remove_dir(path).map_err(|error| (path.clone(), error.to_string()))?;
+                Ok("Undid New Folder".into())
+            }
+            UndoOp::Rename { from, to } => {
+                rename_path(to, from)?;
+                Ok("Undid Rename".into())
+            }
+            UndoOp::Transfer { pairs, cut } => {
+                if *cut {
+                    for (source, target) in pairs.iter().rev() {
+                        move_path_exact(target, source)?;
+                    }
+                    Ok("Undid Move".into())
+                } else {
+                    for (_, target) in pairs.iter().rev() {
+                        match fs::symlink_metadata(target) {
+                            Ok(_) => remove_path(target)
+                                .map_err(|error| (target.clone(), error.to_string()))?,
+                            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                            Err(error) => return Err((target.clone(), error.to_string())),
+                        }
+                    }
+                    Ok("Undid Copy".into())
+                }
+            }
+            UndoOp::Trash { entries } => {
+                for entry in entries.iter().rev() {
+                    move_path_exact(&entry.trashed, &entry.original)?;
+                    let _ = fs::remove_file(&entry.info);
+                }
+                Ok("Undid Move to Trash".into())
+            }
+            UndoOp::Compress { archive, .. } => {
+                if fs::symlink_metadata(archive).is_err() {
+                    return Err((archive.clone(), "archive no longer exists".into()));
+                }
+                fs::remove_file(archive).map_err(|error| (archive.clone(), error.to_string()))?;
+                Ok("Undid Compress".into())
+            }
+        }
+    }
+
+    pub fn redo(&self) -> Result<String, (PathBuf, String)> {
+        match self {
+            UndoOp::NewFolder { path } => {
+                if fs::symlink_metadata(path).is_ok() {
+                    return Err((path.clone(), "destination already exists".into()));
+                }
+                fs::create_dir(path).map_err(|error| (path.clone(), error.to_string()))?;
+                Ok("Redid New Folder".into())
+            }
+            UndoOp::Rename { from, to } => {
+                rename_path(from, to)?;
+                Ok("Redid Rename".into())
+            }
+            UndoOp::Transfer { pairs, cut } => {
+                if *cut {
+                    for (source, target) in pairs {
+                        move_path_exact(source, target)?;
+                    }
+                    Ok("Redid Move".into())
+                } else {
+                    for (source, target) in pairs {
+                        if fs::symlink_metadata(target).is_ok() {
+                            return Err((target.clone(), "destination already exists".into()));
+                        }
+                        copy_one(source, target)
+                            .map_err(|error| (source.clone(), error.to_string()))?;
+                    }
+                    Ok("Redid Copy".into())
+                }
+            }
+            UndoOp::Trash { entries } => {
+                for entry in entries {
+                    if fs::symlink_metadata(&entry.original).is_err() {
+                        return Err((entry.original.clone(), "file no longer exists".into()));
+                    }
+                    if fs::symlink_metadata(&entry.trashed).is_ok() {
+                        return Err((entry.trashed.clone(), "trash target already exists".into()));
+                    }
+                    if let Some(parent) = entry.trashed.parent() {
+                        fs::create_dir_all(parent)
+                            .map_err(|error| (parent.to_path_buf(), error.to_string()))?;
+                    }
+                    if let Some(parent) = entry.info.parent() {
+                        fs::create_dir_all(parent)
+                            .map_err(|error| (parent.to_path_buf(), error.to_string()))?;
+                    }
+                    fs::write(&entry.info, entry.info_content.as_bytes())
+                        .map_err(|error| (entry.info.clone(), error.to_string()))?;
+                    if let Err(error) = move_path_exact(&entry.original, &entry.trashed) {
+                        let _ = fs::remove_file(&entry.info);
+                        return Err(error);
+                    }
+                }
+                Ok("Redid Move to Trash".into())
+            }
+            UndoOp::Compress {
+                dir,
+                names,
+                archive,
+            } => {
+                compress(dir, names, archive)?;
+                Ok("Redid Compress".into())
+            }
+        }
+    }
 }
 
 fn compress(dir: &Path, names: &[OsString], archive: &Path) -> Result<String, (PathBuf, String)> {
@@ -789,6 +1031,95 @@ mod tests {
         assert_eq!(parsed, vec![PathBuf::from("/tmp/a b")]);
         assert!(parse_uri_list(b"text/plain\r\n").is_empty());
         assert!(uri_list(&[PathBuf::from("relative")]).is_empty());
+    }
+
+    #[test]
+    fn undo_redo_new_folder_rename_and_transfers() {
+        let base = std::env::temp_dir().join(format!("rfiles-undo-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let dir = base.join("work");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        fs::write(&file, b"hello").unwrap();
+
+        let folder = dir.join("created");
+        new_folder(&dir, "created").unwrap();
+        let folder_op = UndoOp::NewFolder {
+            path: folder.clone(),
+        };
+        folder_op.undo().unwrap();
+        assert!(!folder.exists());
+        folder_op.redo().unwrap();
+        assert!(folder.is_dir());
+
+        let renamed = dir.join("b.txt");
+        rename_path(&file, &renamed).unwrap();
+        let rename_op = UndoOp::Rename {
+            from: file.clone(),
+            to: renamed.clone(),
+        };
+        rename_op.undo().unwrap();
+        assert!(file.exists() && !renamed.exists());
+        rename_op.redo().unwrap();
+        assert!(renamed.exists() && !file.exists());
+
+        let copy_dest = base.join("copy");
+        fs::create_dir_all(&copy_dest).unwrap();
+        transfer(std::slice::from_ref(&renamed), &copy_dest, false).unwrap();
+        let copied = copy_dest.join("b.txt");
+        assert!(copied.exists());
+        let copy_op = UndoOp::Transfer {
+            pairs: vec![(renamed.clone(), copied.clone())],
+            cut: false,
+        };
+        copy_op.undo().unwrap();
+        assert!(!copied.exists() && renamed.exists());
+        copy_op.redo().unwrap();
+        assert_eq!(fs::read(&copied).unwrap(), b"hello");
+
+        let move_dest = base.join("move");
+        fs::create_dir_all(&move_dest).unwrap();
+        transfer(std::slice::from_ref(&renamed), &move_dest, true).unwrap();
+        let moved = move_dest.join("b.txt");
+        assert!(moved.exists() && !renamed.exists());
+        let move_op = UndoOp::Transfer {
+            pairs: vec![(renamed.clone(), moved.clone())],
+            cut: true,
+        };
+        move_op.undo().unwrap();
+        assert!(renamed.exists() && !moved.exists());
+        move_op.redo().unwrap();
+        assert!(moved.exists() && !renamed.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn undo_redo_trash_restores_file_and_info() {
+        let base = std::env::temp_dir().join(format!("rfiles-trash-undo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("files")).unwrap();
+        fs::create_dir_all(base.join("info")).unwrap();
+        let original = base.join("doc.txt");
+        let trashed = base.join("files/doc.txt");
+        let info = base.join("info/doc.txt.trashinfo");
+        fs::write(&original, b"content").unwrap();
+        let content = "[Trash Info]\nPath=/tmp/doc.txt\nDeletionDate=2026-01-01T00:00:00\n".to_string();
+        fs::write(&info, &content).unwrap();
+        fs::rename(&original, &trashed).unwrap();
+        let op = UndoOp::Trash {
+            entries: vec![TrashEntry {
+                original: original.clone(),
+                trashed: trashed.clone(),
+                info: info.clone(),
+                info_content: content.clone(),
+            }],
+        };
+        op.undo().unwrap();
+        assert!(original.exists() && !trashed.exists() && !info.exists());
+        op.redo().unwrap();
+        assert!(trashed.exists() && !original.exists());
+        assert_eq!(fs::read_to_string(&info).unwrap(), content);
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

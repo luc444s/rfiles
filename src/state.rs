@@ -47,6 +47,11 @@ pub(crate) enum Action {
     Back,
     Forward,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HistoryDirection {
+    Undo,
+    Redo,
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Layout {
@@ -497,6 +502,9 @@ pub(crate) struct Files {
     pub(crate) menu: Option<Menu>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) overlay_rect: Option<Rect>,
+    pub(crate) undo_stack: Vec<fs::UndoOp>,
+    pub(crate) redo_stack: Vec<fs::UndoOp>,
+    pub(crate) history_pending: Option<(u64, HistoryDirection)>,
     pub(crate) task_id: u64,
     pub(crate) task_sender: Sender<fs::TaskResult>,
     pub(crate) task_receiver: Receiver<fs::TaskResult>,

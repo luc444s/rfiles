@@ -103,6 +103,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         menu: None,
         dialog: None,
         overlay_rect: None,
+        undo_stack: Vec::new(),
+        redo_stack: Vec::new(),
+        history_pending: None,
         task_id: 0,
         task_sender: task_sender0,
         task_receiver: task_receiver0,
@@ -173,22 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 state.apply_result(app, result);
             }
             while let Ok(result) = state.task_receiver.try_recv() {
-                let _ = result.id;
-                let (is_error, message) = match result.result {
-                    Ok(message) => (false, message),
-                    Err((path, error)) => (true, format!("{}: {error}", path.display())),
-                };
-                if let Some(path) = state.current.clone() {
-                    state.request_load(app, path, Action::Reload);
-                }
-                if is_error {
-                    state.error = Some(message);
-                    state.notice = None;
-                } else {
-                    state.notice = Some(message);
-                    state.error = None;
-                }
-                app.request_repaint(state.layout.status);
+                state.handle_task_result(app, result);
             }
             while let Ok(prop) = state.prop_receiver.try_recv() {
                 let _ = prop.id;

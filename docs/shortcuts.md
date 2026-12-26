@@ -12,6 +12,7 @@ Estado: implementados en rfiles v1.3. Lista mínima, sin edición inline.
 | `Ctrl+A` | Seleccionar todo |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar / cortar / pegar con el portapapeles interno |
 | `Ctrl+Shift+N` | Nueva carpeta |
+| `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` | Deshacer / rehacer |
 | `F2` | Renombrar el único elemento seleccionado |
 | `Delete` | Mover la selección a la papelera |
 | `F5` | Recargar |

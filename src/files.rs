@@ -41,17 +41,95 @@ impl Files {
             app.set_overlay(None);
         }
     }
-    fn spawn_task(&mut self, app: &mut App, task: fs::Task) {
+    fn queue_task(&mut self, app: &mut App, task: fs::Task) -> Option<u64> {
         self.task_id = self.task_id.wrapping_add(1).max(1);
+        let id = self.task_id;
         let Ok(wake) = self.wake_writer.try_clone() else {
             self.error = Some("Could not create worker wake channel".into());
+            self.notice = None;
             app.request_repaint(self.layout.status);
-            return;
+            return None;
         };
-        fs::spawn_task(self.task_sender.clone(), wake, self.task_id, task);
+        fs::spawn_task(self.task_sender.clone(), wake, id, task);
         self.notice = Some("Working...".into());
         self.error = None;
         app.request_repaint(self.layout.status);
+        Some(id)
+    }
+    fn spawn_task(&mut self, app: &mut App, task: fs::Task) {
+        let _ = self.queue_task(app, task);
+    }
+    pub(crate) fn handle_task_result(&mut self, app: &mut App, result: fs::TaskResult) {
+        let id = result.id;
+        let is_error = result.result.is_err();
+        let message = match result.result {
+            Ok(message) => message,
+            Err((path, error)) => format!("{}: {error}", path.display()),
+        };
+        if let Some((pending_id, direction)) = self.history_pending.take() {
+            if pending_id == id {
+                if !is_error {
+                    match direction {
+                        HistoryDirection::Undo => {
+                            if let Some(op) = self.undo_stack.pop() {
+                                self.redo_stack.push(op);
+                            }
+                        }
+                        HistoryDirection::Redo => {
+                            if let Some(op) = self.redo_stack.pop() {
+                                self.undo_stack.push(op);
+                            }
+                        }
+                    }
+                }
+            } else {
+                self.history_pending = Some((pending_id, direction));
+            }
+        }
+        if !is_error {
+            if let Some(op) = result.undo {
+                self.undo_stack.push(op);
+                self.redo_stack.clear();
+            }
+        }
+        if let Some(path) = self.current.clone() {
+            self.request_load(app, path, Action::Reload);
+        }
+        if is_error {
+            self.error = Some(message);
+            self.notice = None;
+        } else {
+            self.notice = Some(message);
+            self.error = None;
+        }
+        app.request_repaint(self.layout.status);
+    }
+    fn apply_history(&mut self, app: &mut App, direction: HistoryDirection) {
+        if self.history_pending.is_some() {
+            self.status_notice(app, "History operation already in progress");
+            return;
+        }
+        let op = match direction {
+            HistoryDirection::Undo => self.undo_stack.last().cloned(),
+            HistoryDirection::Redo => self.redo_stack.last().cloned(),
+        };
+        let Some(op) = op else {
+            self.status_notice(
+                app,
+                match direction {
+                    HistoryDirection::Undo => "Nothing to undo",
+                    HistoryDirection::Redo => "Nothing to redo",
+                },
+            );
+            return;
+        };
+        let task = match direction {
+            HistoryDirection::Undo => fs::Task::Undo { op },
+            HistoryDirection::Redo => fs::Task::Redo { op },
+        };
+        if let Some(id) = self.queue_task(app, task) {
+            self.history_pending = Some((id, direction));
+        }
     }
     fn open_paths_default(&mut self, app: &mut App, paths: Vec<PathBuf>) {
         let mut failed = false;
@@ -1529,6 +1607,21 @@ impl Files {
         }
         if ctrl && shift && code == 49 {
             self.new_folder_dialog(app); // Ctrl+Shift+N
+            return;
+        }
+        if ctrl && code == 44 && !alt {
+            self.apply_history(
+                app,
+                if shift {
+                    HistoryDirection::Redo
+                } else {
+                    HistoryDirection::Undo
+                },
+            ); // Ctrl+Z / Ctrl+Shift+Z
+            return;
+        }
+        if ctrl && !shift && code == 21 && !alt {
+            self.apply_history(app, HistoryDirection::Redo); // Ctrl+Y
             return;
         }
         if code == 60 && !ctrl && !alt {
