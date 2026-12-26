@@ -1,0 +1,701 @@
+use crate::fs::{self, Entry, LoadResult, Place, SortKey};
+use rgui_core::{Color, Rect};
+use rgui_draw::font::Strike;
+use std::{
+    collections::BTreeSet,
+    ffi::OsString,
+    os::unix::net::UnixStream,
+    path::PathBuf,
+    sync::mpsc::{Receiver, Sender},
+    time::Instant,
+};
+
+pub(crate) const TOP_BG: Color = Color::rgb(244, 246, 249);
+pub(crate) const SIDE_BG: Color = Color::rgb(238, 240, 245);
+pub(crate) const LIST_BG: Color = Color::rgb(255, 255, 255);
+pub(crate) const STATUS_BG: Color = Color::rgb(246, 247, 250);
+pub(crate) const BORDER: Color = Color::rgb(220, 224, 231);
+pub(crate) const TEXT: Color = Color::rgb(35, 40, 48);
+pub(crate) const MUTED: Color = Color::rgb(116, 123, 136);
+pub(crate) const FAINT: Color = Color::rgb(188, 194, 203);
+pub(crate) const ACCENT: Color = Color::rgb(53, 132, 228);
+pub(crate) const SELECT: Color = Color::rgb(202, 224, 252);
+pub(crate) const FIELD: Color = Color::rgb(229, 233, 240);
+pub(crate) const FOLDER: Color = Color::rgb(224, 171, 72);
+pub(crate) const FOLDER_TAB: Color = Color::rgb(204, 148, 50);
+pub(crate) const PAPER: Color = Color::rgb(238, 241, 246);
+pub(crate) const PAPER_EDGE: Color = Color::rgb(154, 164, 180);
+pub(crate) const CLOSE_BG: Color = Color::rgb(232, 235, 241);
+pub(crate) const CLOSE_INK: Color = Color::rgb(82, 89, 102);
+
+pub(crate) const TOP_H: i32 = 44;
+pub(crate) const STATUS_H: i32 = 24;
+pub(crate) const SIDE_W: i32 = 188;
+pub(crate) const HEADER_H: i32 = 30;
+pub(crate) const ROW_H: i32 = 28;
+pub(crate) const SIZE_W: i32 = 82;
+pub(crate) const MOD_W: i32 = 142;
+pub(crate) const MENU_W: i32 = 240;
+pub(crate) const SUBMENU_W: i32 = 220;
+pub(crate) const MENU_ITEM_H: i32 = 28;
+pub(crate) const MENU_SEP_H: i32 = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Action {
+    Normal,
+    Reload,
+    Back,
+    Forward,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Layout {
+    pub(crate) width: i32,
+    pub(crate) height: i32,
+    pub(crate) top: Rect,
+    pub(crate) sidebar: Rect,
+    pub(crate) list: Rect,
+    pub(crate) status: Rect,
+    pub(crate) header: Rect,
+    pub(crate) rows: Rect,
+}
+impl Layout {
+    pub(crate) fn new(width: u32, height: u32, top_offset: i32) -> Self {
+        let width = width.min(i32::MAX as u32) as i32;
+        let height = height.min(i32::MAX as u32) as i32;
+        let y0 = top_offset.clamp(0, height);
+        let top_h = TOP_H.min((height - y0).max(0));
+        let status_h = STATUS_H.min((height - y0 - top_h).max(0));
+        let body_y = y0 + top_h;
+        let body_h = (height - body_y - status_h).max(0);
+        let side_w = SIDE_W.min(width);
+        let sidebar = Rect::new(0, body_y, side_w as u32, body_h as u32);
+        let list = Rect::new(
+            side_w,
+            body_y,
+            (width - side_w).max(0) as u32,
+            body_h as u32,
+        );
+        let header_h = HEADER_H.min(body_h);
+        let header = Rect::new(list.x, list.y, list.w, header_h as u32);
+        let rows = Rect::new(
+            list.x,
+            list.y + header_h,
+            list.w,
+            (body_h - header_h).max(0) as u32,
+        );
+        Self {
+            width,
+            height,
+            top: Rect::new(0, y0, width as u32, top_h as u32),
+            sidebar,
+            list,
+            status: Rect::new(0, height - status_h, width as u32, status_h as u32),
+            header,
+            rows,
+        }
+    }
+    pub(crate) fn regions(&self) -> Vec<Rect> {
+        let mut regions = Vec::with_capacity(4);
+        if self.top.w > 0 && self.top.h > 0 {
+            regions.push(self.top);
+        }
+        if self.sidebar.w > 0 && self.sidebar.h > 0 {
+            regions.push(self.sidebar);
+        }
+        if self.list.w > 0 && self.list.h > 0 {
+            regions.push(self.list);
+        }
+        if self.status.w > 0 && self.status.h > 0 {
+            regions.push(self.status);
+        }
+        regions
+    }
+    pub(crate) fn back_rect(&self) -> Rect {
+        Rect::new(12, self.top.y + 8, 28, 28)
+    }
+    pub(crate) fn forward_rect(&self) -> Rect {
+        Rect::new(46, self.top.y + 8, 28, 28)
+    }
+    pub(crate) fn up_rect(&self) -> Rect {
+        Rect::new(80, self.top.y + 8, 28, 28)
+    }
+    pub(crate) fn close_rect(&self) -> Rect {
+        Rect::new((self.width - 40).max(0), self.top.y + 8, 28, 28)
+    }
+    pub(crate) fn path_rect(&self) -> Rect {
+        let x = 118;
+        let w = (self.width - x - 76).max(0);
+        Rect::new(x, self.top.y + 8, w as u32, 28)
+    }
+    pub(crate) fn move_rect(&self) -> Option<Rect> {
+        let w = self.width - 72 - 42;
+        (w > 0).then(|| Rect::new(self.width - 72, self.top.y, 30, self.top.h.min(44)))
+    }
+    pub(crate) fn side_item_rect(&self, index: usize) -> Rect {
+        Rect::new(
+            self.sidebar.x + 8,
+            self.sidebar.y + 8 + index as i32 * 32,
+            self.sidebar.w.saturating_sub(16),
+            28,
+        )
+    }
+    pub(crate) fn name_x(&self) -> i32 {
+        self.list.x + 38
+    }
+    pub(crate) fn name_w(&self) -> i32 {
+        (self.list.w as i32 - 38 - SIZE_W - MOD_W - 8).max(0)
+    }
+    pub(crate) fn size_x(&self) -> i32 {
+        self.list.x + (self.list.w as i32 - MOD_W - SIZE_W).max(0)
+    }
+    pub(crate) fn modified_x(&self) -> i32 {
+        self.list.x + (self.list.w as i32 - MOD_W).max(0)
+    }
+    pub(crate) fn row_at(&self, x: f64, y: f64, scroll: i32, count: usize) -> Option<usize> {
+        if !self.rows.contains(x, y) || x < self.rows.x as f64 {
+            return None;
+        }
+        let local = (y as i32 - self.rows.y + scroll).max(0);
+        let index = (local / ROW_H) as usize;
+        (index < count && x >= self.rows.x as f64).then_some(index)
+    }
+}
+
+pub(crate) fn menu_height(items: &[MenuEntry]) -> i32 {
+    items
+        .iter()
+        .map(|item| MENU_ITEM_H + if item.separator { MENU_SEP_H } else { 0 })
+        .sum::<i32>()
+        + 8
+}
+pub(crate) fn menu_rects(menu: &Menu, layout: &Layout) -> (Rect, Option<Rect>) {
+    let h = menu_height(&menu.items);
+    let x = menu.x.clamp(0, (layout.width - MENU_W).max(0));
+    let y = menu.y.clamp(0, (layout.height - h).max(0));
+    let main = Rect::new(x, y, MENU_W as u32, h as u32);
+    let sub = if menu.submenu_open {
+        let sh = menu_height(&menu.submenu);
+        let sx = if x + MENU_W + SUBMENU_W <= layout.width {
+            x + MENU_W
+        } else {
+            (x - SUBMENU_W).max(0)
+        };
+        let sy = y.clamp(0, (layout.height - sh).max(0));
+        Some(Rect::new(sx, sy, SUBMENU_W as u32, sh as u32))
+    } else {
+        None
+    };
+    (main, sub)
+}
+pub(crate) fn menu_hit(items: &[MenuEntry], rect: Rect, x: f64, y: f64) -> Option<usize> {
+    if !rect.contains(x, y) {
+        return None;
+    }
+    let mut yy = rect.y + 4;
+    for (index, item) in items.iter().enumerate() {
+        if (yy..yy + MENU_ITEM_H).contains(&(y as i32)) {
+            return Some(index);
+        }
+        yy += MENU_ITEM_H + if item.separator { MENU_SEP_H } else { 0 };
+    }
+    None
+}
+pub(crate) fn dialog_rect(layout: &Layout, dialog: &Dialog) -> Rect {
+    let w = 440.min(layout.width - 16).max(200);
+    let wanted = match dialog.kind {
+        DialogKind::Input { .. } => 168,
+        DialogKind::Properties => 300,
+    };
+    let h = wanted.min(layout.height - 16).max(120);
+    Rect::new(
+        (layout.width - w) / 2,
+        (layout.height - h) / 2,
+        w as u32,
+        h as u32,
+    )
+}
+pub(crate) fn dialog_buttons(layout: &Layout, dialog: &Dialog) -> (Rect, Rect) {
+    let r = dialog_rect(layout, dialog);
+    let ok = Rect::new(
+        r.x + r.w as i32 - 12 - 96,
+        r.y + r.h as i32 - 12 - 28,
+        96,
+        28,
+    );
+    let cancel = Rect::new(ok.x - 8 - 96, ok.y, 96, 28);
+    (cancel, ok)
+}
+pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
+    vec![
+        MenuEntry {
+            id: MenuItemId::NewFolder,
+            label: "New Folder...",
+            enabled: true,
+            submenu: false,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::OpenDefault,
+            label: "Open With",
+            enabled: true,
+            submenu: true,
+            separator: false,
+        },
+        MenuEntry {
+            id: MenuItemId::Paste,
+            label: "Paste",
+            enabled: paste,
+            submenu: false,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::Properties,
+            label: "Properties",
+            enabled: true,
+            submenu: false,
+            separator: false,
+        },
+    ]
+}
+pub(crate) fn menu_entries_files() -> Vec<MenuEntry> {
+    vec![
+        MenuEntry {
+            id: MenuItemId::OpenDefault,
+            label: "Open With",
+            enabled: true,
+            submenu: true,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::Cut,
+            label: "Cut",
+            enabled: true,
+            submenu: false,
+            separator: false,
+        },
+        MenuEntry {
+            id: MenuItemId::Copy,
+            label: "Copy",
+            enabled: true,
+            submenu: false,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::MoveTo,
+            label: "Move To...",
+            enabled: true,
+            submenu: false,
+            separator: false,
+        },
+        MenuEntry {
+            id: MenuItemId::CopyTo,
+            label: "Copy To...",
+            enabled: true,
+            submenu: false,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::Rename,
+            label: "Rename...",
+            enabled: true,
+            submenu: false,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::Compress,
+            label: "Compress...",
+            enabled: true,
+            submenu: false,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::Trash,
+            label: "Move to Trash",
+            enabled: true,
+            submenu: false,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::Properties,
+            label: "Properties",
+            enabled: true,
+            submenu: false,
+            separator: false,
+        },
+    ]
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClipMode {
+    Copy,
+    Cut,
+}
+pub(crate) struct Clipboard {
+    pub(crate) mode: ClipMode,
+    pub(crate) paths: Vec<PathBuf>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DropTarget {
+    Row(usize),
+    Place(usize),
+}
+pub(crate) struct DragState {
+    pub(crate) paths: Vec<PathBuf>,
+    pub(crate) primary_row: usize,
+    pub(crate) serial: u32,
+    pub(crate) start: (f64, f64),
+    pub(crate) active: bool,
+    pub(crate) target: Option<DropTarget>,
+    pub(crate) copy: bool,
+    pub(crate) collapse: Option<usize>,
+}
+pub(crate) struct ExternalDrag {
+    pub(crate) accepts: bool,
+    pub(crate) target: Option<DropTarget>,
+}
+pub(crate) struct GhostIcon {
+    pub(crate) rect: Rect,
+    pub(crate) label: String,
+    pub(crate) is_dir: bool,
+    pub(crate) multiple: bool,
+}
+pub(crate) const GHOST_W: u32 = 176;
+pub(crate) const GHOST_H: u32 = 32;
+pub(crate) fn ghost_rect_at(layout: &Layout, x: f64, y: f64) -> Rect {
+    let w = GHOST_W.min(layout.width.max(1) as u32);
+    let h = GHOST_H.min(layout.height.max(1) as u32);
+    let max_x = (layout.width - w as i32).max(0);
+    let max_y = (layout.height - h as i32).max(0);
+    let gx = (x.round() as i32 + 14).clamp(0, max_x);
+    let gy = (y.round() as i32 + 10).clamp(0, max_y);
+    Rect::new(gx, gy, w, h)
+}
+pub(crate) fn drop_target_at(
+    layout: &Layout,
+    places: &[Place],
+    entries: &[Entry],
+    scroll: i32,
+    x: f64,
+    y: f64,
+) -> Option<DropTarget> {
+    if let Some(place) = (0..places.len()).find(|index| layout.side_item_rect(*index).contains(x, y)) {
+        return Some(DropTarget::Place(place));
+    }
+    if let Some(row) = layout.row_at(x, y, scroll, entries.len()) {
+        let entry = &entries[row];
+        if entry.is_dir && !entry.broken {
+            return Some(DropTarget::Row(row));
+        }
+    }
+    None
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuItemId {
+    NewFolder,
+    OpenDefault,
+    RunProgram,
+    Paste,
+    Cut,
+    Copy,
+    MoveTo,
+    CopyTo,
+    Rename,
+    Compress,
+    Trash,
+    Properties,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct MenuEntry {
+    pub(crate) id: MenuItemId,
+    pub(crate) label: &'static str,
+    pub(crate) enabled: bool,
+    pub(crate) submenu: bool,
+    pub(crate) separator: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuTarget {
+    Background,
+    Entries,
+}
+pub(crate) struct Menu {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) target: MenuTarget,
+    pub(crate) paths: Vec<PathBuf>,
+    pub(crate) dir: PathBuf,
+    pub(crate) items: Vec<MenuEntry>,
+    pub(crate) submenu: Vec<MenuEntry>,
+    pub(crate) submenu_open: bool,
+    pub(crate) hover: Option<usize>,
+    pub(crate) submenu_hover: Option<usize>,
+}
+
+pub(crate) enum InputPurpose {
+    NewFolder { dir: PathBuf },
+    Rename { from: PathBuf },
+    MoveTo { paths: Vec<PathBuf> },
+    CopyTo { paths: Vec<PathBuf> },
+    Compress { dir: PathBuf, names: Vec<OsString> },
+}
+pub(crate) enum DialogKind {
+    Input {
+        purpose: InputPurpose,
+        action: &'static str,
+    },
+    Properties,
+}
+pub(crate) struct Dialog {
+    pub(crate) kind: DialogKind,
+    pub(crate) title: String,
+    pub(crate) text: String,
+    pub(crate) error: Option<String>,
+    pub(crate) lines: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Fonts {
+    pub(crate) small: Strike<'static>,
+    pub(crate) body: Strike<'static>,
+    pub(crate) title: Strike<'static>,
+}
+
+pub(crate) struct Files {
+    pub(crate) layout: Layout,
+    pub(crate) fonts: Fonts,
+    pub(crate) places: Vec<Place>,
+    pub(crate) current: Option<PathBuf>,
+    pub(crate) current_display: String,
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) sort: SortKey,
+    pub(crate) descending: bool,
+    pub(crate) show_hidden: bool,
+    pub(crate) selected: BTreeSet<usize>,
+    pub(crate) anchor: Option<usize>,
+    pub(crate) cursor: Option<usize>,
+    pub(crate) scroll: i32,
+    pub(crate) editing: bool,
+    pub(crate) edit_text: String,
+    pub(crate) error: Option<String>,
+    pub(crate) notice: Option<String>,
+    pub(crate) loading: bool,
+    pub(crate) pending_id: u64,
+    pub(crate) pending_action: Action,
+    pub(crate) last_click: Option<(Instant, usize, f64, f64)>,
+    pub(crate) back: Vec<PathBuf>,
+    pub(crate) forward: Vec<PathBuf>,
+    pub(crate) sender: Sender<LoadResult>,
+    pub(crate) receiver: Receiver<LoadResult>,
+    pub(crate) wake_reader: UnixStream,
+    pub(crate) wake_writer: UnixStream,
+    pub(crate) trace: bool,
+    pub(crate) clipboard: Option<Clipboard>,
+    pub(crate) drag: Option<DragState>,
+    pub(crate) external_drag: Option<ExternalDrag>,
+    pub(crate) ghost: Option<GhostIcon>,
+    pub(crate) menu: Option<Menu>,
+    pub(crate) dialog: Option<Dialog>,
+    pub(crate) overlay_rect: Option<Rect>,
+    pub(crate) task_id: u64,
+    pub(crate) task_sender: Sender<fs::TaskResult>,
+    pub(crate) task_receiver: Receiver<fs::TaskResult>,
+    pub(crate) prop_id: u64,
+    pub(crate) prop_sender: Sender<fs::PropertyResult>,
+    pub(crate) prop_receiver: Receiver<fs::PropertyResult>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+        fn layout_regions_partition_the_window_without_overlap() {
+        let l = Layout::new(900, 600, 0);
+        let regions = l.regions();
+        assert_eq!(regions.len(), 4);
+        let total: u32 = regions.iter().map(|r| r.w * r.h).sum();
+        assert_eq!(total, 900 * 600);
+        for (i, a) in regions.iter().enumerate() {
+            for b in &regions[..i] {
+                let overlap = a.intersect(*b);
+                assert_eq!(overlap.w * overlap.h, 0);
+            }
+        }
+        assert_eq!(l.row_at(260.0, 75.0, 0, 10), Some(0));
+        assert_eq!(l.row_at(260.0, 75.0, 28, 10), Some(1));
+        assert_eq!(l.row_at(260.0, 10.0, 0, 10), None);
+        // Whole row width and fractional scroll offset stay aligned.
+        assert_eq!(
+            l.row_at(l.list.x as f64 + 1.0, l.rows.y as f64 + 1.0, 0, 10),
+            Some(0)
+        );
+        assert_eq!(
+            l.row_at(
+                l.list.x as f64 + l.list.w as f64 - 1.0,
+                l.rows.y as f64 + ROW_H as f64 - 1.0,
+                0,
+                10
+            ),
+            Some(0)
+        );
+        assert_eq!(
+            l.row_at(l.list.x as f64 + 20.0, l.rows.y as f64 + 1.0, 10, 10),
+            Some(0)
+        );
+        assert_eq!(
+            l.row_at(
+                l.list.x as f64 + 20.0,
+                l.rows.y as f64 + ROW_H as f64 - 9.0,
+                10,
+                10
+            ),
+            Some(1)
+        );
+    }
+    #[test]
+        fn context_menu_geometry_stays_inside_window_and_hit_tests() {
+        let layout = Layout::new(760, 500, 0);
+        let menu = Menu {
+            x: 750,
+            y: 490,
+            target: MenuTarget::Entries,
+            paths: Vec::new(),
+            dir: PathBuf::from("/"),
+            items: menu_entries_files(),
+            submenu: vec![
+                MenuEntry {
+                    id: MenuItemId::OpenDefault,
+                    label: "Default Application",
+                    enabled: true,
+                    submenu: false,
+                    separator: false,
+                },
+                MenuEntry {
+                    id: MenuItemId::RunProgram,
+                    label: "Run as Program",
+                    enabled: false,
+                    submenu: false,
+                    separator: false,
+                },
+            ],
+            submenu_open: true,
+            hover: None,
+            submenu_hover: None,
+        };
+        let (main, sub) = menu_rects(&menu, &layout);
+        assert!(main.intersect(Rect::new(0, 0, 760, 500)) == main);
+        let sub = sub.unwrap();
+        assert!(sub.intersect(Rect::new(0, 0, 760, 500)) == sub);
+        assert_eq!(main.x + main.w as i32, 760);
+        assert!(menu_hit(
+            &menu.items,
+            main,
+            main.x as f64 + 10.0,
+            main.y as f64 + 10.0
+        )
+        .is_some());
+        let labels: Vec<_> = menu_entries_background(true)
+            .iter()
+            .map(|e| e.label)
+            .collect();
+        assert_eq!(
+            labels,
+            ["New Folder...", "Open With", "Paste", "Properties"]
+        );
+    }
+    #[test]
+        fn drop_targets_resolve_sidebar_folders_and_reject_files_and_background() {
+        let layout = Layout::new(900, 600, 0);
+        let places = vec![
+            Place {
+                label: "Home",
+                path: PathBuf::from("/home"),
+            },
+            Place {
+                label: "Documents",
+                path: PathBuf::from("/home/Documents"),
+            },
+        ];
+        let entry = |name: &str, is_dir: bool, broken: bool| Entry {
+            name: OsString::from(name),
+            lossy_display: None,
+            is_dir,
+            is_symlink: broken,
+            broken,
+            executable: false,
+            size: is_dir.then_some(None).flatten().or(Some(1)),
+            modified: None,
+        };
+        let entries = vec![
+            entry("Folder", true, false),
+            entry("file.txt", false, false),
+            entry("broken-link", true, true),
+        ];
+        assert_eq!(
+            drop_target_at(&layout, &places, &entries, 0, 20.0, 60.0),
+            Some(DropTarget::Place(0))
+        );
+        assert_eq!(
+            drop_target_at(&layout, &places, &entries, 0, 20.0, 92.0),
+            Some(DropTarget::Place(1))
+        );
+        let row_y = layout.rows.y as f64 + ROW_H as f64 * 0.5;
+        assert_eq!(
+            drop_target_at(&layout, &places, &entries, 0, 300.0, row_y),
+            Some(DropTarget::Row(0))
+        );
+        assert_eq!(
+            drop_target_at(
+                &layout,
+                &places,
+                &entries,
+                0,
+                300.0,
+                row_y + ROW_H as f64
+            ),
+            None
+        );
+        assert_eq!(
+            drop_target_at(
+                &layout,
+                &places,
+                &entries,
+                0,
+                300.0,
+                row_y + ROW_H as f64 * 2.0
+            ),
+            None
+        );
+        assert_eq!(
+            drop_target_at(&layout, &places, &entries, 0, 300.0, 300.0),
+            None
+        );
+        assert_eq!(
+            drop_target_at(&layout, &places, &entries, 0, 20.0, 300.0),
+            None
+        );
+    }
+    #[test]
+    fn ghost_rect_follows_cursor_and_clamps_inside_window() {
+        let layout = Layout::new(760, 500, 0);
+        let ghost = ghost_rect_at(&layout, 300.0, 200.0);
+        assert_eq!(ghost, Rect::new(314, 210, GHOST_W, GHOST_H));
+        let right = ghost_rect_at(&layout, 759.0, 499.0);
+        assert_eq!(right.x + right.w as i32, 760);
+        assert_eq!(right.y + right.h as i32, 500);
+        let tiny = Layout::new(1, 1, 0);
+        assert_eq!(ghost_rect_at(&tiny, 50.0, 50.0), Rect::new(0, 0, 1, 1));
+    }
+    #[test]
+        fn very_small_windows_never_produce_empty_regions() {
+        for (w, h) in [(1, 1), (100, 20), (200, 60), (320, 120)] {
+            let layout = Layout::new(w, h, 0);
+            let regions = layout.regions();
+            assert!(!regions.is_empty());
+            assert!(regions.iter().all(|r| r.w > 0 && r.h > 0));
+            assert!(regions
+                .iter()
+                .all(|r| r.intersect(Rect::new(0, 0, w, h)) == *r));
+        }
+    }
+}

@@ -1,0 +1,1715 @@
+use crate::fs::{self, Entry, LoadResult, SortKey};
+use crate::state::*;
+use rgui_core::Rect;
+use rgui_wayland::App;
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{Duration, Instant},
+};
+
+impl Files {
+    pub(crate) fn sync_overlay(&mut self, app: &mut App) {
+        let rect = if let Some(menu) = &self.menu {
+            let (main, sub) = menu_rects(menu, &self.layout);
+            Some(sub.map_or(main, |sub| main.union(sub)))
+        } else if let Some(dialog) = &self.dialog {
+            Some(dialog_rect(&self.layout, dialog))
+        } else {
+            None
+        };
+        self.overlay_rect = rect;
+        if rect.is_some() {
+            if !app.set_overlay(rect) {
+                self.menu = None;
+                self.dialog = None;
+                self.overlay_rect = None;
+                app.set_overlay(None);
+                return;
+            }
+            app.request_overlay_repaint();
+        } else {
+            app.set_overlay(None);
+        }
+    }
+    fn close_popups(&mut self, app: &mut App) {
+        if self.menu.is_some() || self.dialog.is_some() || self.overlay_rect.is_some() {
+            self.menu = None;
+            self.dialog = None;
+            self.overlay_rect = None;
+            app.set_overlay(None);
+        }
+    }
+    fn spawn_task(&mut self, app: &mut App, task: fs::Task) {
+        self.task_id = self.task_id.wrapping_add(1).max(1);
+        let Ok(wake) = self.wake_writer.try_clone() else {
+            self.error = Some("Could not create worker wake channel".into());
+            app.request_repaint(self.layout.status);
+            return;
+        };
+        fs::spawn_task(self.task_sender.clone(), wake, self.task_id, task);
+        self.notice = Some("Working...".into());
+        self.error = None;
+        app.request_repaint(self.layout.status);
+    }
+    fn open_paths_default(&mut self, app: &mut App, paths: Vec<PathBuf>) {
+        let mut failed = false;
+        for path in paths {
+            match Command::new("xdg-open").arg(&path).spawn() {
+                Ok(_) => {}
+                Err(error) => {
+                    self.error = Some(format!("Cannot open {}: {error}", path.display()));
+                    self.notice = None;
+                    failed = true;
+                }
+            }
+        }
+        if !failed {
+            self.error = None;
+            self.notice = Some("Opened with default application".into());
+        }
+        app.request_repaint(self.layout.status);
+    }
+    fn open_run_program(&mut self, app: &mut App, path: PathBuf) {
+        let mut command = Command::new(&path);
+        if let Some(parent) = path.parent() {
+            command.current_dir(parent);
+        }
+        match command.spawn() {
+            Ok(_) => {
+                self.notice = Some(format!("Started {}", path.display()));
+                self.error = None;
+            }
+            Err(error) => self.error = Some(format!("Cannot run {}: {error}", path.display())),
+        }
+        app.request_repaint(self.layout.status);
+    }
+    fn open_context_menu(&mut self, app: &mut App, x: f64, y: f64) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let Some(dir) = self.current.clone() else {
+            return;
+        };
+        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.entries.len()) {
+            if !self.selected.contains(&row) {
+                self.select_single(row);
+                self.selection_changed(app);
+            }
+            let indices: Vec<usize> = self
+                .selected
+                .iter()
+                .copied()
+                .filter(|index| *index < self.entries.len())
+                .collect();
+            if indices.is_empty() {
+                return;
+            }
+            let paths: Vec<PathBuf> = indices
+                .iter()
+                .map(|i| self.entries[*i].path(&dir))
+                .collect();
+            let run_enabled = indices.len() == 1
+                && self.entries[indices[0]].executable
+                && !self.entries[indices[0]].is_dir
+                && !self.entries[indices[0]].broken;
+            let submenu = vec![
+                MenuEntry {
+                    id: MenuItemId::OpenDefault,
+                    label: "Default Application",
+                    enabled: true,
+                    submenu: false,
+                    separator: false,
+                },
+                MenuEntry {
+                    id: MenuItemId::RunProgram,
+                    label: "Run as Program",
+                    enabled: run_enabled,
+                    submenu: false,
+                    separator: false,
+                },
+            ];
+            self.menu = Some(Menu {
+                x: x as i32,
+                y: y as i32,
+                target: MenuTarget::Entries,
+                paths,
+                dir,
+                items: menu_entries_files(),
+                submenu,
+                submenu_open: false,
+                hover: None,
+                submenu_hover: None,
+            });
+        } else if self.layout.rows.contains(x, y) {
+            let paste = self.clipboard.as_ref().is_some_and(|c| !c.paths.is_empty());
+            let submenu = vec![MenuEntry {
+                id: MenuItemId::OpenDefault,
+                label: "Default Application",
+                enabled: true,
+                submenu: false,
+                separator: false,
+            }];
+            self.menu = Some(Menu {
+                x: x as i32,
+                y: y as i32,
+                target: MenuTarget::Background,
+                paths: vec![dir.clone()],
+                dir,
+                items: menu_entries_background(paste),
+                submenu,
+                submenu_open: false,
+                hover: None,
+                submenu_hover: None,
+            });
+        } else {
+            return;
+        }
+        self.sync_overlay(app);
+    }
+    fn dialog_input(
+        app: &mut App,
+        title: &str,
+        text: String,
+        action: &'static str,
+        purpose: InputPurpose,
+    ) -> Dialog {
+        let _ = app;
+        Dialog {
+            kind: DialogKind::Input { purpose, action },
+            title: title.into(),
+            text,
+            error: None,
+            lines: Vec::new(),
+        }
+    }
+    fn activate_menu(&mut self, app: &mut App, id: MenuItemId) {
+        let Some(menu) = self.menu.take() else { return };
+        let paths = menu.paths.clone();
+        let dir = menu.dir.clone();
+        match id {
+            MenuItemId::NewFolder => {
+                self.dialog = Some(Self::dialog_input(
+                    app,
+                    "New Folder",
+                    String::new(),
+                    "Create",
+                    InputPurpose::NewFolder { dir },
+                ));
+            }
+            MenuItemId::OpenDefault => {
+                self.open_paths_default(app, paths);
+            }
+            MenuItemId::RunProgram => {
+                if let Some(path) = paths.first().cloned() {
+                    self.open_run_program(app, path);
+                }
+            }
+            MenuItemId::Paste => {
+                if let Some(clip) = self.clipboard.as_ref() {
+                    let task = fs::Task::Transfer {
+                        paths: clip.paths.clone(),
+                        dest: dir,
+                        cut: clip.mode == ClipMode::Cut,
+                    };
+                    self.spawn_task(app, task);
+                }
+            }
+            MenuItemId::Cut | MenuItemId::Copy => {
+                let paths: Vec<PathBuf> = if menu.target == MenuTarget::Entries {
+                    paths
+                } else {
+                    Vec::new()
+                };
+                self.clipboard = Some(Clipboard {
+                    mode: if id == MenuItemId::Cut {
+                        ClipMode::Cut
+                    } else {
+                        ClipMode::Copy
+                    },
+                    paths,
+                });
+                self.notice = Some("Selection placed in rfiles clipboard".into());
+                self.error = None;
+                app.request_repaint(self.layout.status);
+                app.request_repaint(self.layout.list);
+            }
+            MenuItemId::MoveTo | MenuItemId::CopyTo => {
+                let purpose = if id == MenuItemId::MoveTo {
+                    InputPurpose::MoveTo { paths }
+                } else {
+                    InputPurpose::CopyTo { paths }
+                };
+                self.dialog = Some(Self::dialog_input(
+                    app,
+                    if id == MenuItemId::MoveTo {
+                        "Move To"
+                    } else {
+                        "Copy To"
+                    },
+                    self.current_display.clone(),
+                    if id == MenuItemId::MoveTo {
+                        "Move Here"
+                    } else {
+                        "Copy Here"
+                    },
+                    purpose,
+                ));
+            }
+            MenuItemId::Rename => {
+                if let Some(from) = paths.first().cloned() {
+                    let name = from
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.dialog = Some(Self::dialog_input(
+                        app,
+                        "Rename",
+                        name,
+                        "Rename",
+                        InputPurpose::Rename { from },
+                    ));
+                }
+            }
+            MenuItemId::Compress => {
+                let names: Vec<OsString> = if menu.target == MenuTarget::Entries {
+                    if paths.len() == 1 {
+                        paths[0]
+                            .file_name()
+                            .map(OsString::from)
+                            .into_iter()
+                            .collect()
+                    } else {
+                        paths
+                            .iter()
+                            .filter_map(|p| p.file_name().map(OsString::from))
+                            .collect()
+                    }
+                } else {
+                    dir.file_name().map(OsString::from).into_iter().collect()
+                };
+                let default = if names.len() == 1 {
+                    format!("{}.tar.gz", names[0].to_string_lossy())
+                } else {
+                    "archive.tar.gz".into()
+                };
+                if names.is_empty() {
+                    self.error = Some("Nothing to compress".into());
+                    app.request_repaint(self.layout.status);
+                } else {
+                    self.dialog = Some(Self::dialog_input(
+                        app,
+                        "Compress (.tar.gz)",
+                        default,
+                        "Compress",
+                        InputPurpose::Compress { dir, names },
+                    ));
+                }
+            }
+            MenuItemId::Trash => {
+                if !paths.is_empty() {
+                    self.spawn_task(app, fs::Task::Trash { paths });
+                }
+            }
+            MenuItemId::Properties => {
+                if menu.target == MenuTarget::Background || paths.len() == 1 {
+                    let path = paths.first().cloned().unwrap_or(dir);
+                    self.prop_id = self.prop_id.wrapping_add(1).max(1);
+                    if let Ok(wake) = self.wake_writer.try_clone() {
+                        fs::spawn_properties(self.prop_sender.clone(), wake, self.prop_id, path);
+                        self.notice = Some("Reading properties...".into());
+                        app.request_repaint(self.layout.status);
+                    }
+                } else {
+                    let mut lines = vec![format!("Selected items: {}", paths.len())];
+                    let mut total = 0u64;
+                    for path in &paths {
+                        if let Ok(meta) = std::fs::symlink_metadata(path) {
+                            if meta.is_file() {
+                                total = total.saturating_add(meta.len());
+                            }
+                        }
+                    }
+                    lines.push(format!("Total regular-file size: {total} bytes"));
+                    for path in paths.iter().take(3) {
+                        lines.push(
+                            path.file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                        );
+                    }
+                    if paths.len() > 3 {
+                        lines.push(format!("... and {} more", paths.len() - 3));
+                    }
+                    self.dialog = Some(Dialog {
+                        kind: DialogKind::Properties,
+                        title: "Properties".into(),
+                        text: String::new(),
+                        error: None,
+                        lines,
+                    });
+                }
+            }
+        }
+        self.sync_overlay(app);
+    }
+    fn submit_dialog(&mut self, app: &mut App) {
+        let Some(mut dialog) = self.dialog.take() else {
+            return;
+        };
+        let text = dialog.text.trim().to_string();
+        let result = match &dialog.kind {
+            DialogKind::Properties => {
+                self.sync_overlay(app);
+                return;
+            }
+            DialogKind::Input { purpose, .. } => match purpose {
+                InputPurpose::NewFolder { dir } => {
+                    if text.is_empty() || text == "." || text == ".." || text.contains('/') {
+                        Err("Invalid folder name".to_string())
+                    } else {
+                        let task = fs::Task::NewFolder {
+                            dir: dir.clone(),
+                            name: text.clone(),
+                        };
+                        self.spawn_task(app, task);
+                        Ok(())
+                    }
+                }
+                InputPurpose::Rename { from } => {
+                    if text.is_empty() || text == "." || text == ".." || text.contains('/') {
+                        Err("Invalid file name".to_string())
+                    } else if let (Some(parent), Some(old)) = (from.parent(), from.file_name()) {
+                        if text == old.to_string_lossy() {
+                            Ok(())
+                        } else {
+                            let task = fs::Task::Rename {
+                                from: from.clone(),
+                                to: parent.join(&text),
+                            };
+                            self.spawn_task(app, task);
+                            Ok(())
+                        }
+                    } else {
+                        Err("Invalid source path".to_string())
+                    }
+                }
+                InputPurpose::MoveTo { paths } | InputPurpose::CopyTo { paths } => {
+                    let home = std::env::var_os("HOME")
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| PathBuf::from("/"));
+                    let raw = if text == "~" {
+                        home.clone()
+                    } else if let Some(rest) = text.strip_prefix("~/") {
+                        home.join(rest)
+                    } else {
+                        PathBuf::from(&text)
+                    };
+                    let dest = if raw.is_absolute() {
+                        raw
+                    } else {
+                        self.current.clone().unwrap_or(home).join(raw)
+                    };
+                    if !dest.is_dir() {
+                        Err("Destination is not an existing directory".into())
+                    } else {
+                        let cut = matches!(
+                            dialog.kind,
+                            DialogKind::Input {
+                                purpose: InputPurpose::MoveTo { .. },
+                                ..
+                            }
+                        );
+                        let task = fs::Task::Transfer {
+                            paths: paths.clone(),
+                            dest,
+                            cut,
+                        };
+                        self.spawn_task(app, task);
+                        Ok(())
+                    }
+                }
+                InputPurpose::Compress { dir, names } => {
+                    if text.is_empty() || text.contains('/') {
+                        Err("Invalid archive name".into())
+                    } else {
+                        let archive = if Path::new(&text).is_absolute() {
+                            PathBuf::from(&text)
+                        } else {
+                            dir.join(&text)
+                        };
+                        let task = fs::Task::Compress {
+                            dir: dir.clone(),
+                            names: names.clone(),
+                            archive,
+                        };
+                        self.spawn_task(app, task);
+                        Ok(())
+                    }
+                }
+            },
+        };
+        match result {
+            Ok(()) => {
+                self.sync_overlay(app);
+            }
+            Err(message) => {
+                dialog.error = Some(message);
+                self.dialog = Some(dialog);
+                self.sync_overlay(app);
+            }
+        }
+    }
+    pub(crate) fn request_load(&mut self, app: &mut App, path: PathBuf, action: Action) {
+        self.pending_id = self.pending_id.wrapping_add(1).max(1);
+        let id = self.pending_id;
+        self.pending_action = action;
+        self.loading = true;
+        self.error = None;
+        self.notice = None;
+        let Ok(wake) = self.wake_writer.try_clone() else {
+            self.loading = false;
+            self.error = Some("Could not create worker wake channel".into());
+            app.request_repaint(self.layout.status);
+            return;
+        };
+        fs::spawn_load(
+            self.sender.clone(),
+            wake,
+            id,
+            path,
+            self.show_hidden,
+            self.sort,
+            self.descending,
+        );
+        app.request_repaint(self.layout.status);
+    }
+    fn refresh_path(&mut self, app: &mut App) {
+        if let Some(path) = self.current.clone() {
+            self.request_load(app, path, Action::Reload);
+        }
+    }
+    fn navigate(&mut self, app: &mut App, path: PathBuf, action: Action) {
+        self.editing = false;
+        self.request_load(app, path, action);
+    }
+    fn go_back(&mut self, app: &mut App) {
+        if let Some(path) = self.back.last().cloned() {
+            self.navigate(app, path, Action::Back);
+        }
+    }
+    fn go_forward(&mut self, app: &mut App) {
+        if let Some(path) = self.forward.last().cloned() {
+            self.navigate(app, path, Action::Forward);
+        }
+    }
+    fn go_up(&mut self, app: &mut App) {
+        if let Some(parent) = self
+            .current
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf)
+        {
+            self.navigate(app, parent, Action::Normal);
+        }
+    }
+    pub(crate) fn apply_result(&mut self, app: &mut App, result: LoadResult) {
+        if result.id != self.pending_id {
+            return;
+        }
+        self.loading = false;
+        match result.result {
+            Ok(data) => {
+                self.close_popups(app);
+                let old = self.current.take();
+                match self.pending_action {
+                    Action::Normal => {
+                        if let Some(old) = old.as_ref() {
+                            if old != &data.path {
+                                self.back.push(old.clone());
+                                self.forward.clear();
+                            }
+                        }
+                    }
+                    Action::Back => {
+                        if self.back.last().is_some_and(|p| p == &data.path) {
+                            self.back.pop();
+                        }
+                        if let Some(old) = old.filter(|p| p != &data.path) {
+                            self.forward.push(old);
+                        }
+                    }
+                    Action::Forward => {
+                        if self.forward.last().is_some_and(|p| p == &data.path) {
+                            self.forward.pop();
+                        }
+                        if let Some(old) = old.filter(|p| p != &data.path) {
+                            self.back.push(old);
+                        }
+                    }
+                    Action::Reload => {}
+                }
+                self.current_display = data.path.to_string_lossy().into_owned();
+                self.current = Some(data.path.clone());
+                self.entries = data.entries;
+                self.selected.clear();
+                self.anchor = None;
+                self.cursor = None;
+                self.scroll = 0;
+                self.editing = false;
+                self.last_click = None;
+                if self.trace {
+                    eprintln!(
+                        "rfiles load path={} entries={} scan_us={}",
+                        data.path.display(),
+                        self.entries.len(),
+                        data.elapsed_us
+                    );
+                }
+                app.request_layout();
+            }
+            Err((path, error)) => {
+                self.error = Some(format!("{}: {}", path.display(), error));
+                app.request_repaint(self.layout.status);
+                app.request_repaint(self.layout.top);
+            }
+        }
+    }
+    fn clamp_scroll(&mut self) {
+        let content = self.entries.len().saturating_mul(ROW_H as usize);
+        let max = (content as i32 - self.layout.rows.h as i32).max(0);
+        self.scroll = self.scroll.clamp(0, max);
+    }
+    fn scroll_by(&mut self, delta: i32, app: &mut App) {
+        let before = self.scroll;
+        self.scroll = self.scroll.saturating_add(delta);
+        self.clamp_scroll();
+        if self.scroll != before {
+            self.last_click = None;
+            app.request_repaint(self.layout.list);
+        }
+    }
+    fn ensure_visible(&mut self, index: usize) {
+        let top = index as i32 * ROW_H;
+        let bottom = top + ROW_H;
+        let view_top = self.scroll;
+        let view_bottom = view_top + self.layout.rows.h as i32;
+        if top < view_top {
+            self.scroll = top;
+        } else if bottom > view_bottom {
+            self.scroll = bottom - self.layout.rows.h as i32;
+        }
+        self.clamp_scroll();
+    }
+    fn selection_changed(&self, app: &mut App) {
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+    }
+    fn select_single(&mut self, index: usize) {
+        self.selected.clear();
+        self.selected.insert(index);
+        self.anchor = Some(index);
+        self.cursor = Some(index);
+    }
+    fn select_range(&mut self, index: usize) {
+        let anchor = self.anchor.unwrap_or(index);
+        self.selected.clear();
+        let (low, high) = if anchor <= index {
+            (anchor, index)
+        } else {
+            (index, anchor)
+        };
+        for i in low..=high {
+            self.selected.insert(i);
+        }
+        self.cursor = Some(index);
+    }
+    fn toggle(&mut self, index: usize) {
+        if !self.selected.remove(&index) {
+            self.selected.insert(index);
+        }
+        self.anchor = Some(index);
+        self.cursor = Some(index);
+    }
+    fn open_entry(&mut self, app: &mut App, index: usize) {
+        let Some(dir) = self.current.clone() else {
+            return;
+        };
+        let Some(entry) = self.entries.get(index) else {
+            return;
+        };
+        let path = entry.path(&dir);
+        if entry.is_dir && !entry.broken {
+            self.navigate(app, path, Action::Normal);
+        } else if entry.broken {
+            self.error = Some(format!("{}: broken symbolic link", entry.display()));
+            app.request_repaint(self.layout.status);
+        } else {
+            match Command::new("xdg-open").arg(&path).spawn() {
+                Ok(_) => {
+                    self.error = None;
+                    self.notice = Some(format!("Opened {}", entry.display()));
+                }
+                Err(error) => {
+                    self.error = Some(format!("Cannot open {}: {error}", entry.display()));
+                    self.notice = None;
+                }
+            }
+            app.request_repaint(self.layout.status);
+        }
+    }
+    fn sort_by(&mut self, app: &mut App, key: SortKey) {
+        if self.sort == key {
+            self.descending = !self.descending;
+        } else {
+            self.sort = key;
+            self.descending = false;
+        }
+        fs::sort_entries(&mut self.entries, self.sort, self.descending);
+        self.selected.clear();
+        self.anchor = None;
+        self.cursor = None;
+        self.last_click = None;
+        self.clamp_scroll();
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+        if self.trace {
+            eprintln!(
+                "rfiles sort key={} descending={}",
+                match key {
+                    SortKey::Name => "name",
+                    SortKey::Size => "size",
+                    SortKey::Modified => "modified",
+                },
+                self.descending
+            );
+        }
+    }
+    fn begin_edit(&mut self, app: &mut App) {
+        self.last_click = None;
+        self.editing = true;
+        self.edit_text = self.current_display.clone();
+        app.request_repaint(self.layout.top);
+    }
+    fn submit_edit(&mut self, app: &mut App) {
+        let input = self.edit_text.trim().to_string();
+        if input.is_empty() {
+            self.editing = false;
+            app.request_repaint(self.layout.top);
+            return;
+        }
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        let raw = if input == "~" {
+            home.clone()
+        } else if let Some(rest) = input.strip_prefix("~/") {
+            home.join(rest)
+        } else {
+            PathBuf::from(input)
+        };
+        let path = if raw.is_absolute() {
+            raw
+        } else {
+            self.current.as_ref().unwrap_or(&home).join(raw)
+        };
+        self.editing = false;
+        self.navigate(app, path, Action::Normal);
+    }
+    fn move_cursor(&mut self, index: i32, extend: bool, app: &mut App) {
+        if self.entries.is_empty() {
+            return;
+        }
+        let index = index.max(0).min(self.entries.len() as i32 - 1) as usize;
+        if extend {
+            if self.anchor.is_none() {
+                self.anchor = self.cursor.or(Some(index));
+            }
+            self.select_range(index);
+        } else {
+            self.select_single(index);
+        }
+        self.ensure_visible(index);
+        self.selection_changed(app);
+    }
+    pub(crate) fn drop_target_now(&self, x: f64, y: f64) -> Option<DropTarget> {
+        drop_target_at(
+            &self.layout,
+            &self.places,
+            &self.entries,
+            self.scroll,
+            x,
+            y,
+        )
+    }
+    pub(crate) fn drop_target_path(&self, target: DropTarget) -> Option<PathBuf> {
+        match target {
+            DropTarget::Row(index) => {
+                let dir = self.current.as_ref()?;
+                let entry = self.entries.get(index)?;
+                (entry.is_dir && !entry.broken).then(|| entry.path(dir))
+            }
+            DropTarget::Place(index) => self.places.get(index).map(|place| place.path.clone()),
+        }
+    }
+    fn target_name(&self, target: DropTarget) -> Option<&str> {
+        match target {
+            DropTarget::Row(index) => self.entries.get(index).map(Entry::display),
+            DropTarget::Place(index) => self.places.get(index).map(|place| place.label),
+        }
+    }
+    pub(crate) fn drop_highlight(&self) -> Option<DropTarget> {
+        if let Some(drag) = &self.drag {
+            if drag.active {
+                return drag.target;
+            }
+        }
+        if let Some(external) = &self.external_drag {
+            if external.accepts {
+                return external.target;
+            }
+        }
+        None
+    }
+    pub(crate) fn drag_hint(&self) -> Option<String> {
+        if let Some(drag) = &self.drag {
+            if drag.active {
+                let count = drag.paths.len();
+                let verb = if drag.copy { "Copy" } else { "Move" };
+                let items = if count == 1 { "item" } else { "items" };
+                if let Some(name) = drag.target.and_then(|target| self.target_name(target)) {
+                    return Some(format!("{verb} {count} {items} to {name}"));
+                }
+                return Some(format!("{verb} {count} {items} — drop on a folder"));
+            }
+        }
+        if let Some(external) = &self.external_drag {
+            if external.accepts {
+                if let Some(name) = external.target.and_then(|target| self.target_name(target)) {
+                    return Some(format!("Drop to copy into {name}"));
+                }
+                return Some("Drop files to copy here".into());
+            }
+        }
+        None
+    }
+    pub(crate) fn request_drag_repaint(&self, app: &mut App) {
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.sidebar);
+        app.request_repaint(self.layout.status);
+    }
+    pub(crate) fn complete_drop(&mut self, app: &mut App, paths: Vec<PathBuf>, dest: PathBuf, cut: bool) {
+        let canonical_dest = std::fs::canonicalize(&dest).unwrap_or_else(|_| dest.clone());
+        let filtered: Vec<PathBuf> = paths
+            .into_iter()
+            .filter(|path| {
+                path.parent()
+                    .and_then(|parent| std::fs::canonicalize(parent).ok())
+                    .as_deref()
+                    != Some(canonical_dest.as_path())
+            })
+            .collect();
+        if filtered.is_empty() {
+            self.notice = Some("Already in that folder".into());
+            self.error = None;
+            app.request_repaint(self.layout.status);
+            return;
+        }
+        self.spawn_task(
+            app,
+            fs::Task::Transfer {
+                paths: filtered,
+                dest,
+                cut,
+            },
+        );
+    }
+    fn selected_paths(&self) -> Vec<PathBuf> {
+        let Some(dir) = self.current.as_ref() else {
+            return Vec::new();
+        };
+        self.selected
+            .iter()
+            .filter_map(|index| self.entries.get(*index).map(|entry| entry.path(dir)))
+            .collect()
+    }
+    fn status_notice(&mut self, app: &mut App, message: &str) {
+        self.notice = Some(message.to_owned());
+        self.error = None;
+        app.request_repaint(self.layout.status);
+    }
+    fn clipboard_from_selection(&mut self, app: &mut App, mode: ClipMode) {
+        let paths = self.selected_paths();
+        if paths.is_empty() {
+            self.status_notice(app, "Nothing selected");
+            return;
+        }
+        self.clipboard = Some(Clipboard { mode, paths });
+        self.status_notice(
+            app,
+            match mode {
+                ClipMode::Copy => "Copied selection",
+                ClipMode::Cut => "Cut selection",
+            },
+        );
+        app.request_repaint(self.layout.list);
+    }
+    fn paste_clipboard(&mut self, app: &mut App) {
+        let Some(dir) = self.current.clone() else {
+            return;
+        };
+        let Some(clip) = self.clipboard.as_ref() else {
+            self.status_notice(app, "Clipboard is empty");
+            return;
+        };
+        if clip.paths.is_empty() {
+            self.status_notice(app, "Clipboard is empty");
+            return;
+        }
+        let task = fs::Task::Transfer {
+            paths: clip.paths.clone(),
+            dest: dir,
+            cut: clip.mode == ClipMode::Cut,
+        };
+        self.spawn_task(app, task);
+    }
+    fn rename_selection(&mut self, app: &mut App) {
+        let paths = self.selected_paths();
+        if paths.len() != 1 {
+            self.status_notice(app, "Select one item to rename");
+            return;
+        }
+        let from = paths[0].clone();
+        let name = from
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.dialog = Some(Self::dialog_input(
+            app,
+            "Rename",
+            name,
+            "Rename",
+            InputPurpose::Rename { from },
+        ));
+        self.sync_overlay(app);
+    }
+    fn trash_selection(&mut self, app: &mut App) {
+        let paths = self.selected_paths();
+        if paths.is_empty() {
+            self.status_notice(app, "Nothing selected");
+            return;
+        }
+        self.spawn_task(app, fs::Task::Trash { paths });
+    }
+    fn new_folder_dialog(&mut self, app: &mut App) {
+        let Some(dir) = self.current.clone() else {
+            return;
+        };
+        self.dialog = Some(Self::dialog_input(
+            app,
+            "New Folder",
+            String::new(),
+            "Create",
+            InputPurpose::NewFolder { dir },
+        ));
+        self.sync_overlay(app);
+    }
+    fn build_ghost(&self, drag: &DragState, rect: Rect) -> GhostIcon {
+        let (label, is_dir) = if drag.paths.len() == 1 {
+            if let Some(entry) = self.entries.get(drag.primary_row) {
+                (entry.display().to_string(), entry.is_dir)
+            } else {
+                (
+                    drag.paths[0]
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    false,
+                )
+            }
+        } else {
+            (format!("{} items", drag.paths.len()), false)
+        };
+        GhostIcon {
+            rect,
+            label,
+            is_dir,
+            multiple: drag.paths.len() > 1,
+        }
+    }
+    fn clear_ghost(&mut self, app: &mut App) {
+        self.ghost = None;
+        app.set_ghost(None);
+    }
+    fn update_ghost(&mut self, app: &mut App, x: f64, y: f64) {
+        let rect = ghost_rect_at(&self.layout, x, y);
+        if let Some(ghost) = self.ghost.as_mut() {
+            ghost.rect = rect;
+            app.set_ghost(Some(rect));
+            return;
+        }
+        let Some(drag) = self.drag.as_ref() else {
+            return;
+        };
+        let ghost = self.build_ghost(drag, rect);
+        if app.set_ghost(Some(ghost.rect)) {
+            self.ghost = Some(ghost);
+        }
+    }
+    pub(crate) fn handle_pointer_up(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        self.clear_ghost(app);
+        let Some(mut drag) = self.drag.take() else {
+            return;
+        };
+        if drag.active {
+            drag.copy = ctrl;
+            if let Some(target) = self.drop_target_now(x, y) {
+                if let Some(dest) = self.drop_target_path(target) {
+                    self.complete_drop(app, drag.paths, dest, !drag.copy);
+                }
+            }
+        } else if let Some(row) = drag.collapse {
+            self.select_single(row);
+            self.selection_changed(app);
+        }
+        self.request_drag_repaint(app);
+    }
+    pub(crate) fn handle_pointer_leave(&mut self, app: &mut App) {
+        self.clear_ghost(app);
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+        if drag.active {
+            let data = fs::uri_list(&drag.paths);
+            if data.is_empty() {
+                self.error = Some("Cannot export selection".into());
+                self.notice = None;
+            } else {
+                let label = if drag.paths.len() == 1 {
+                    drag.paths[0]
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                } else {
+                    format!("{} items", drag.paths.len())
+                };
+                let payload = vec![("text/uri-list".to_string(), data)];
+                if app.start_drag(drag.serial, payload, &label) {
+                    self.error = None;
+                } else {
+                    self.error = Some("Drag and drop unavailable".into());
+                    self.notice = None;
+                }
+            }
+        } else if let Some(row) = drag.collapse {
+            self.select_single(row);
+            self.selection_changed(app);
+        }
+        self.request_drag_repaint(app);
+    }
+    pub(crate) fn handle_drag_enter(&mut self, app: &mut App, x: f64, y: f64, accepts: bool) {
+        if self.dialog.is_some() || self.menu.is_some() {
+            self.external_drag = Some(ExternalDrag {
+                accepts: false,
+                target: None,
+            });
+            self.request_drag_repaint(app);
+            return;
+        }
+        let target = if accepts {
+            self.drop_target_now(x, y)
+        } else {
+            None
+        };
+        let changed = self
+            .external_drag
+            .as_ref()
+            .is_none_or(|current| current.accepts != accepts || current.target != target);
+        self.external_drag = Some(ExternalDrag { accepts, target });
+        if changed {
+            self.request_drag_repaint(app);
+        }
+    }
+    pub(crate) fn handle_drag_move(&mut self, app: &mut App, x: f64, y: f64) {
+        let Some(accepts) = self.external_drag.as_ref().map(|drag| drag.accepts) else {
+            return;
+        };
+        let target = if accepts && self.dialog.is_none() && self.menu.is_none() {
+            self.drop_target_now(x, y)
+        } else {
+            None
+        };
+        let mut changed = false;
+        if let Some(external) = self.external_drag.as_mut() {
+            if external.target != target {
+                external.target = target;
+                changed = true;
+            }
+        }
+        if changed {
+            self.request_drag_repaint(app);
+        }
+    }
+    pub(crate) fn handle_drag_leave(&mut self, app: &mut App) {
+        if self.external_drag.take().is_some() {
+            self.request_drag_repaint(app);
+        }
+    }
+    pub(crate) fn handle_drop_data(&mut self, app: &mut App, x: f64, y: f64, text: &str) {
+        self.external_drag = None;
+        if self.dialog.is_some() || self.menu.is_some() {
+            self.notice = Some("Drop ignored while a dialog is open".into());
+            self.error = None;
+            self.request_drag_repaint(app);
+            return;
+        }
+        let paths = fs::parse_uri_list(text.as_bytes());
+        if paths.is_empty() {
+            self.error = Some("Unsupported drop data".into());
+            self.notice = None;
+            self.request_drag_repaint(app);
+            return;
+        }
+        let target = self.drop_target_now(x, y);
+        let dest = if let Some(target) = target {
+            self.drop_target_path(target)
+        } else if self.layout.list.contains(x, y) {
+            self.current.clone()
+        } else {
+            None
+        };
+        if let Some(dest) = dest {
+            self.complete_drop(app, paths, dest, false);
+        } else {
+            self.notice = Some("Drop cancelled".into());
+            self.error = None;
+            app.request_repaint(self.layout.status);
+        }
+        self.request_drag_repaint(app);
+    }
+    pub(crate) fn handle_right_click(&mut self, app: &mut App, x: f64, y: f64) {
+        if self.dialog.is_some() {
+            return;
+        }
+        self.menu = None;
+        self.open_context_menu(app, x, y);
+    }
+    pub(crate) fn handle_pointer_move(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        if self.drag.is_some() {
+            let target = self.drop_target_now(x, y);
+            let mut changed = false;
+            let mut active = false;
+            if let Some(drag) = self.drag.as_mut() {
+                let old_target = drag.target;
+                let old_copy = drag.copy;
+                let was_active = drag.active;
+                drag.copy = ctrl;
+                if !drag.active {
+                    let dx = x - drag.start.0;
+                    let dy = y - drag.start.1;
+                    if dx * dx + dy * dy >= 36.0 {
+                        drag.active = true;
+                    }
+                }
+                if drag.active {
+                    drag.target = target;
+                }
+                changed =
+                    drag.active != was_active || drag.target != old_target || drag.copy != old_copy;
+                if !drag.active {
+                    drag.target = None;
+                }
+                active = drag.active;
+            }
+            if active {
+                self.update_ghost(app, x, y);
+            }
+            if changed {
+                self.request_drag_repaint(app);
+            }
+            return;
+        }
+        let Some(menu) = self.menu.as_mut() else {
+            return;
+        };
+        let layout = self.layout;
+        let (main, sub) = menu_rects(menu, &layout);
+        let new_main = menu_hit(&menu.items, main, x, y);
+        let new_sub = if let Some(sub) = sub {
+            menu_hit(&menu.submenu, sub, x, y)
+        } else {
+            None
+        };
+        if menu.hover != new_main || menu.submenu_hover != new_sub {
+            menu.hover = new_main;
+            menu.submenu_hover = new_sub;
+            app.request_overlay_repaint();
+        }
+    }
+    fn handle_menu_click(&mut self, app: &mut App, x: f64, y: f64) {
+        let Some(menu) = self.menu.as_ref() else {
+            return;
+        };
+        let (main, sub) = menu_rects(menu, &self.layout);
+        let mut activate: Option<MenuItemId> = None;
+        if let Some(sub) = sub {
+            if let Some(index) = menu_hit(&menu.submenu, sub, x, y) {
+                let entry = menu.submenu[index];
+                if entry.enabled {
+                    activate = Some(entry.id);
+                }
+            }
+        }
+        if activate.is_none() {
+            if let Some(index) = menu_hit(&menu.items, main, x, y) {
+                let entry = menu.items[index];
+                if entry.submenu {
+                    if let Some(menu) = self.menu.as_mut() {
+                        menu.submenu_open = true;
+                        menu.hover = Some(index);
+                        menu.submenu_hover = None;
+                    }
+                    self.sync_overlay(app);
+                    return;
+                }
+                if entry.enabled {
+                    activate = Some(entry.id);
+                }
+            }
+        }
+        if let Some(id) = activate {
+            self.activate_menu(app, id);
+            if self.menu.is_none() && self.dialog.is_none() {
+                self.overlay_rect = None;
+                app.set_overlay(None);
+            }
+        } else if !main.contains(x, y) && sub.is_none_or(|r| !r.contains(x, y)) {
+            self.menu = None;
+            self.overlay_rect = None;
+            app.set_overlay(None);
+        } else if self.menu.as_ref().is_some_and(|m| !m.submenu_open) {
+            // Clicking a disabled item keeps the menu open without action.
+            self.sync_overlay(app);
+        }
+    }
+    fn handle_dialog_click(&mut self, app: &mut App, x: f64, y: f64) {
+        let Some(dialog) = self.dialog.as_ref() else {
+            return;
+        };
+        let rect = dialog_rect(&self.layout, dialog);
+        let (cancel, ok) = dialog_buttons(&self.layout, dialog);
+        let is_properties = matches!(dialog.kind, DialogKind::Properties);
+        if ok.contains(x, y) {
+            if is_properties {
+                self.dialog = None;
+                self.sync_overlay(app);
+            } else {
+                self.submit_dialog(app);
+            }
+        } else if cancel.contains(x, y) || (is_properties && !rect.contains(x, y)) {
+            self.dialog = None;
+            self.sync_overlay(app);
+        }
+    }
+    fn handle_menu_key(&mut self, app: &mut App, code: u32) {
+        let Some(menu) = self.menu.as_mut() else {
+            return;
+        };
+        let in_sub = menu.submenu_open;
+        let items = if in_sub { &menu.submenu } else { &menu.items };
+        let hover = if in_sub {
+            menu.submenu_hover
+        } else {
+            menu.hover
+        };
+        match code {
+            1 => {
+                if in_sub {
+                    menu.submenu_open = false;
+                    menu.submenu_hover = None;
+                } else {
+                    self.menu = None;
+                    self.overlay_rect = None;
+                    app.set_overlay(None);
+                    return;
+                }
+            }
+            103 => {
+                let current = hover.unwrap_or(0) as i32;
+                let len = items.len() as i32;
+                for step in 1..=len {
+                    let idx = (current - step).rem_euclid(len) as usize;
+                    if items[idx].enabled {
+                        if in_sub {
+                            menu.submenu_hover = Some(idx);
+                        } else {
+                            menu.hover = Some(idx);
+                        }
+                        break;
+                    }
+                }
+            }
+            108 => {
+                let current = hover.map_or(-1, |v| v as i32);
+                let len = items.len() as i32;
+                for step in 1..=len {
+                    let idx = (current + step).rem_euclid(len) as usize;
+                    if items[idx].enabled {
+                        if in_sub {
+                            menu.submenu_hover = Some(idx);
+                        } else {
+                            menu.hover = Some(idx);
+                        }
+                        break;
+                    }
+                }
+            }
+            102 | 107 => {
+                let range: Vec<usize> = if code == 102 {
+                    (0..items.len()).collect()
+                } else {
+                    (0..items.len()).rev().collect()
+                };
+                for idx in range {
+                    if items[idx].enabled {
+                        if in_sub {
+                            menu.submenu_hover = Some(idx);
+                        } else {
+                            menu.hover = Some(idx);
+                        }
+                        break;
+                    }
+                }
+            }
+            105 | 28 | 96 => {
+                let entry = if in_sub {
+                    menu.submenu_hover
+                } else {
+                    menu.hover
+                }
+                .map(|i| items[i]);
+                match entry {
+                    Some(entry) if entry.submenu && !in_sub => {
+                        menu.submenu_open = true;
+                        menu.submenu_hover = Some(0);
+                    }
+                    Some(entry) if entry.enabled => {
+                        let id = entry.id;
+                        self.activate_menu(app, id);
+                        if self.menu.is_none() && self.dialog.is_none() {
+                            self.overlay_rect = None;
+                            app.set_overlay(None);
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            106 if !in_sub => {
+                let is_sub = hover
+                    .and_then(|i| menu.items.get(i))
+                    .is_some_and(|e| e.submenu);
+                if is_sub {
+                    menu.submenu_open = true;
+                    menu.submenu_hover = Some(0);
+                }
+            }
+            _ => {}
+        }
+        self.sync_overlay(app);
+    }
+    fn handle_dialog_key(&mut self, app: &mut App, code: u32, ctrl: bool, shift: bool, alt: bool) {
+        let Some(dialog) = self.dialog.as_ref() else {
+            return;
+        };
+        if matches!(dialog.kind, DialogKind::Properties) {
+            if code == 1 || code == 28 || code == 96 {
+                self.dialog = None;
+                self.sync_overlay(app);
+            }
+            return;
+        }
+        match code {
+            1 => {
+                self.dialog = None;
+                self.sync_overlay(app);
+            }
+            28 | 96 => self.submit_dialog(app),
+            14 => {
+                if let Some(dialog) = self.dialog.as_mut() {
+                    dialog.text.pop();
+                }
+                self.sync_overlay(app);
+            }
+            22 if ctrl => {
+                if let Some(dialog) = self.dialog.as_mut() {
+                    dialog.text.clear();
+                }
+                self.sync_overlay(app);
+            }
+            _ if !ctrl && !alt => {
+                if let Some(ch) = evdev_char(code, shift) {
+                    if let Some(dialog) = self.dialog.as_mut() {
+                        dialog.text.push(ch);
+                    }
+                    self.sync_overlay(app);
+                }
+            }
+            _ => {}
+        }
+    }
+    pub(crate) fn handle_click(
+        &mut self,
+        app: &mut App,
+        serial: u32,
+        x: f64,
+        y: f64,
+        ctrl: bool,
+        shift: bool,
+    ) {
+        self.drag = None;
+        self.clear_ghost(app);
+        if self.dialog.is_some() {
+            self.handle_dialog_click(app, x, y);
+            return;
+        }
+        if self.menu.is_some() {
+            self.handle_menu_click(app, x, y);
+            return;
+        }
+        if self.layout.close_rect().contains(x, y) {
+            app.close();
+            return;
+        }
+        if self.layout.path_rect().contains(x, y) {
+            self.begin_edit(app);
+            return;
+        }
+        if self.layout.back_rect().contains(x, y) {
+            self.go_back(app);
+            return;
+        }
+        if self.layout.forward_rect().contains(x, y) {
+            self.go_forward(app);
+            return;
+        }
+        if self.layout.up_rect().contains(x, y) {
+            self.go_up(app);
+            return;
+        }
+        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.entries.len()) {
+            let now = Instant::now();
+            let double = !ctrl
+                && !shift
+                && self.last_click.is_some_and(|(then, last, lx, ly)| {
+                    last == row
+                        && now.duration_since(then) < Duration::from_millis(350)
+                        && (x - lx).abs() <= 6.0
+                        && (y - ly).abs() <= 6.0
+                });
+            self.last_click = if double { None } else { Some((now, row, x, y)) };
+            let mut collapse = None;
+            if double {
+                self.select_single(row);
+                self.selection_changed(app);
+                self.open_entry(app, row);
+            } else if ctrl {
+                self.toggle(row);
+                self.selection_changed(app);
+            } else if shift {
+                self.select_range(row);
+                self.ensure_visible(row);
+                self.selection_changed(app);
+            } else if self.selected.contains(&row) {
+                collapse = Some(row);
+            } else {
+                self.select_single(row);
+                self.selection_changed(app);
+            }
+            if !double {
+                let paths: Vec<PathBuf> = self
+                    .selected
+                    .iter()
+                    .filter_map(|index| {
+                        let entry = self.entries.get(*index)?;
+                        let dir = self.current.as_ref()?;
+                        Some(entry.path(dir))
+                    })
+                    .collect();
+                if !paths.is_empty() {
+                    self.drag = Some(DragState {
+                        paths,
+                        primary_row: row,
+                        serial,
+                        start: (x, y),
+                        active: false,
+                        target: None,
+                        copy: ctrl,
+                        collapse,
+                    });
+                }
+            }
+            return;
+        }
+        if self.layout.header.contains(x, y) {
+            let key = if x >= self.layout.modified_x() as f64 {
+                SortKey::Modified
+            } else if x >= self.layout.size_x() as f64 {
+                SortKey::Size
+            } else {
+                SortKey::Name
+            };
+            self.sort_by(app, key);
+            return;
+        }
+        if self.layout.sidebar.contains(x, y) {
+            if let Some(index) = self
+                .places
+                .iter()
+                .enumerate()
+                .find(|(i, _)| self.layout.side_item_rect(*i).contains(x, y))
+                .map(|(i, _)| i)
+            {
+                let path = self.places[index].path.clone();
+                self.navigate(app, path, Action::Normal);
+            }
+            return;
+        }
+        if self.layout.list.contains(x, y) && !self.selected.is_empty() {
+            self.selected.clear();
+            self.anchor = None;
+            self.cursor = None;
+            self.selection_changed(app);
+        }
+    }
+    pub(crate) fn handle_key(&mut self, app: &mut App, code: u32, ctrl: bool, shift: bool, alt: bool) {
+        if self.dialog.is_some() {
+            self.handle_dialog_key(app, code, ctrl, shift, alt);
+            return;
+        }
+        if self.menu.is_some() {
+            self.handle_menu_key(app, code);
+            return;
+        }
+        if self.editing {
+            self.handle_edit_key(app, code, ctrl, shift, alt);
+            return;
+        }
+        if ctrl && code == 38 {
+            self.begin_edit(app); // Ctrl+L
+            return;
+        }
+        if ctrl && code == 35 {
+            self.show_hidden = !self.show_hidden; // Ctrl+H
+            self.refresh_path(app);
+            return;
+        }
+        if ctrl && code == 30 {
+            self.selected.clear(); // Ctrl+A
+            for i in 0..self.entries.len() {
+                self.selected.insert(i);
+            }
+            self.cursor = (!self.entries.is_empty()).then_some(0);
+            self.anchor = self.cursor;
+            self.selection_changed(app);
+            return;
+        }
+        if ctrl && !shift && code == 46 {
+            self.clipboard_from_selection(app, ClipMode::Copy); // Ctrl+C
+            return;
+        }
+        if ctrl && !shift && code == 45 {
+            self.clipboard_from_selection(app, ClipMode::Cut); // Ctrl+X
+            return;
+        }
+        if ctrl && !shift && code == 47 {
+            self.paste_clipboard(app); // Ctrl+V
+            return;
+        }
+        if ctrl && shift && code == 49 {
+            self.new_folder_dialog(app); // Ctrl+Shift+N
+            return;
+        }
+        if code == 60 && !ctrl && !alt {
+            self.rename_selection(app); // F2
+            return;
+        }
+        if code == 111 && !ctrl && !alt {
+            self.trash_selection(app); // Delete
+            return;
+        }
+        if (code == 14 && !ctrl && !alt) || (alt && code == 103) {
+            self.go_up(app); // Backspace / Alt+Up
+            return;
+        }
+        if alt && code == 105 {
+            self.go_back(app); // Alt+Left
+            return;
+        }
+        if alt && code == 106 {
+            self.go_forward(app); // Alt+Right
+            return;
+        }
+        if (code == 68 && shift) || code == 139 {
+            let x = self.layout.rows.x as f64 + 24.0;
+            let y = if let Some(index) = self.cursor {
+                self.layout.rows.y as f64 + index as f64 * ROW_H as f64 - self.scroll as f64 + 10.0
+            } else {
+                self.layout.rows.y as f64 + 120.0
+            };
+            self.open_context_menu(app, x, y);
+            return;
+        }
+        if ctrl || alt {
+            return;
+        }
+        let page = (self.layout.rows.h as usize / ROW_H as usize).max(1) as i32;
+        let current = self.cursor.unwrap_or(0) as i32;
+        let last = self.entries.len().saturating_sub(1) as i32;
+        match code {
+            1 => {
+                if !self.selected.is_empty() {
+                    self.selected.clear();
+                    self.anchor = None;
+                    self.cursor = None;
+                    self.selection_changed(app);
+                }
+            }
+            28 | 96 => {
+                if let Some(index) = self.cursor.or_else(|| self.selected.iter().next().copied()) {
+                    self.open_entry(app, index);
+                }
+            }
+            63 => self.refresh_path(app), // F5
+            103 => self.move_cursor(current.saturating_sub(1), shift, app),
+            108 => self.move_cursor(current.saturating_add(1), shift, app),
+            104 => self.move_cursor(current.saturating_sub(page), shift, app),
+            109 => self.move_cursor(current.saturating_add(page), shift, app),
+            102 => self.move_cursor(0, shift, app),
+            107 => self.move_cursor(last, shift, app),
+            57 => {
+                if let Some(index) = self.cursor {
+                    self.toggle(index);
+                    self.selection_changed(app);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn handle_edit_key(&mut self, app: &mut App, code: u32, ctrl: bool, shift: bool, alt: bool) {
+        match code {
+            1 => {
+                self.editing = false;
+            }
+            28 | 96 => {
+                self.submit_edit(app);
+                return;
+            }
+            14 => {
+                self.edit_text.pop();
+            }
+            22 if ctrl => self.edit_text.clear(), // Ctrl+U
+            _ if !ctrl && !alt => {
+                if let Some(ch) = evdev_char(code, shift) {
+                    self.edit_text.push(ch);
+                }
+            }
+            _ => {}
+        }
+        app.request_repaint(self.layout.top);
+    }
+    pub(crate) fn handle_scroll(&mut self, app: &mut App, x: f64, y: f64, dy: f64) {
+        if self.menu.is_some() || self.dialog.is_some() {
+            return;
+        }
+        if self.layout.list.contains(x, y) {
+            let delta = (dy * 24.0).round() as i32;
+            self.scroll_by(delta, app);
+        }
+    }
+    pub(crate) fn handle_resize(&mut self, app: &mut App, width: u32, height: u32) {
+        self.close_popups(app);
+        self.drag = None;
+        self.clear_ghost(app);
+        self.external_drag = None;
+        self.layout = Layout::new(width, height, app.content_top());
+        self.last_click = None;
+        app.set_borderless_move_zone(self.layout.move_rect());
+        if !app.set_paint_regions(&self.layout.regions()) {
+            app.request_layout();
+        }
+        self.clamp_scroll();
+        app.request_layout();
+    }
+}
+
+
+pub(crate) fn evdev_char(code: u32, shift: bool) -> Option<char> {
+    let (plain, shifted) = match code {
+        2 => ('1', '!'),
+        3 => ('2', '@'),
+        4 => ('3', '#'),
+        5 => ('4', '$'),
+        6 => ('5', '%'),
+        7 => ('6', '^'),
+        8 => ('7', '&'),
+        9 => ('8', '*'),
+        10 => ('9', '('),
+        11 => ('0', ')'),
+        12 => ('-', '_'),
+        13 => ('=', '+'),
+        16 => ('q', 'Q'),
+        17 => ('w', 'W'),
+        18 => ('e', 'E'),
+        19 => ('r', 'R'),
+        20 => ('t', 'T'),
+        21 => ('y', 'Y'),
+        22 => ('u', 'U'),
+        23 => ('i', 'I'),
+        24 => ('o', 'O'),
+        25 => ('p', 'P'),
+        26 => ('[', '{'),
+        27 => (']', '}'),
+        30 => ('a', 'A'),
+        31 => ('s', 'S'),
+        32 => ('d', 'D'),
+        33 => ('f', 'F'),
+        34 => ('g', 'G'),
+        35 => ('h', 'H'),
+        36 => ('j', 'J'),
+        37 => ('k', 'K'),
+        38 => ('l', 'L'),
+        39 => (';', ':'),
+        40 => ('\'', '"'),
+        41 => ('`', '~'),
+        43 => ('\\', '|'),
+        44 => ('z', 'Z'),
+        45 => ('x', 'X'),
+        46 => ('c', 'C'),
+        47 => ('v', 'V'),
+        48 => ('b', 'B'),
+        49 => ('n', 'N'),
+        50 => ('m', 'M'),
+        51 => (',', '<'),
+        52 => ('.', '>'),
+        53 => ('/', '?'),
+        57 => (' ', ' '),
+        _ => return None,
+    };
+    Some(if shift { shifted } else { plain })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+        fn evdev_text_mapping_supports_paths_and_shift() {
+        assert_eq!(evdev_char(53, false), Some('/'));
+        assert_eq!(evdev_char(53, true), Some('?'));
+        assert_eq!(evdev_char(20, true), Some('T'));
+        assert_eq!(evdev_char(43, false), Some('\\'));
+        assert_eq!(evdev_char(29, false), None);
+    }
+}

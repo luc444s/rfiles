@@ -1,6 +1,6 @@
 # rfiles — Especificación de arrastrar y soltar (fases 1–3)
 
-Estado: **implementada en rfiles v1.2 y rgui-wayland v0.0.1**.  
+Estado: **implementada en rfiles v1.3 y rgui-wayland v0.0.1**.  
 Extiende `context-menus-spec.md`; no cambia el portapapeles interno existente.
 
 ## 1. Objetivo
@@ -122,10 +122,18 @@ DropData { x: f64, y: f64, text: String }
   - ítem de la barra lateral → ese lugar;
   - cualquier otra zona (cabecera, barra superior, estado, fila no carpeta) →
     sin destino, se cancela al soltar.
-- El borrador visual se limita a resaltar el destino (borde `ACCENT` sobre
-  relleno `SELECT`) y mostrar en la barra de estado
-  `Move N items to <nombre>` / `Copy N items to <nombre>`; no se crean
-  superficies por fila ni animaciones.
+- El borrador visual resalta el destino (borde `ACCENT` sobre relleno
+  `SELECT`), muestra en la barra de estado
+  `Move N items to <nombre>` / `Copy N items to <nombre>` y arrastra un
+  **fantasma** junto al cursor (`GhostIcon`, 176×32 lógicos) con el icono y
+  nombre del archivo, o la carpeta y `N items` para selección múltiple.
+- El fantasma usa una única superficie SHM del toolkit (`App::set_ghost`),
+  hermana del overlay y con id de slots propio. Al moverse solo se actualiza
+  su posición de subsurface, sin recrear buffers; se destruye al soltar,
+  cancelar o salir de la ventana. Si el modo híbrido no está disponible, el
+  arrastre sigue funcionando sin fantasma.
+- Atajos de teclado asociados en `docs/shortcuts.md` (`Ctrl+C/X/V`,
+  `Ctrl+Shift+N`, `F2`, `Delete`, `Backspace`, `Alt+flechas`).
 - `PointerUp`: si había arrastre activo y destino válido, lanza
   `Task::Transfer { paths, dest, cut: !ctrl }` en el worker existente,
   cerrando menús y recargando al terminar. Con Ctrl se copia; sin Ctrl se
@@ -184,6 +192,8 @@ En `fs.rs`, con pruebas unitarias:
   - resolución de destino de drop (fila carpeta, fila archivo, sidebar,
     listado, barra) mediante una función pura testeable.
 - `cargo check --workspace` sin warnings nuevos.
+- `state::tests::ghost_rect_follows_cursor_and_clamps_inside_window`
+  comprueba el seguimiento y el recorte del fantasma dentro de la ventana.
 - Prueba manual en Mutter (GNOME Shell) y, si está disponible, wlroots:
   1. Arrastrar un archivo a una subcarpeta del listado → se mueve; Ctrl →
      se copia.
