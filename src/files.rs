@@ -133,6 +133,11 @@ impl Files {
         }
     }
     fn queue_task(&mut self, app: &mut App, task: fs::Task) -> Option<u64> {
+        if self.history_pending.is_some() {
+            self.error = Some("Wait for Undo/Redo before starting another file operation".into());
+            app.request_repaint(self.layout.status);
+            return None;
+        }
         self.task_id = self.task_id.wrapping_add(1).max(1);
         let id = self.task_id;
         let Ok(wake) = self.wake_writer.try_clone() else {
@@ -153,6 +158,7 @@ impl Files {
     pub(crate) fn handle_task_result(&mut self, app: &mut App, result: fs::TaskResult) {
         let id = result.id;
         let is_error = result.result.is_err();
+        let mut refreshed_history = result.undo;
         let (message, confirm_message) = match result.result {
             Ok(message) => (message, None),
             Err((path, error)) => match error.strip_prefix(fs::CONFIRM_DELETE_PREFIX) {
@@ -172,31 +178,31 @@ impl Files {
                 app.request_repaint(self.layout.list);
             }
         }
-        if let Some((pending_id, direction)) = self.history_pending.take() {
+        if let Some((pending_id, direction, position)) = self.history_pending.take() {
             if pending_id == id {
                 if !is_error {
                     match direction {
                         HistoryDirection::Undo => {
-                            if let Some(op) = self.undo_stack.pop() {
+                            if position < self.undo_stack.len() {
+                                let op = self.undo_stack.remove(position);
                                 self.redo_stack.push(op);
                             }
                         }
                         HistoryDirection::Redo => {
-                            if let Some(op) = self.redo_stack.pop() {
-                                self.undo_stack.push(op);
+                            if position < self.redo_stack.len() {
+                                let op = self.redo_stack.remove(position);
+                                self.undo_stack.push(refreshed_history.take().unwrap_or(op));
                             }
                         }
                     }
                 }
             } else {
-                self.history_pending = Some((pending_id, direction));
+                self.history_pending = Some((pending_id, direction, position));
             }
         }
-        if !is_error {
-            if let Some(op) = result.undo {
-                self.undo_stack.push(op);
-                self.redo_stack.clear();
-            }
+        if let Some(op) = refreshed_history {
+            self.undo_stack.push(op);
+            self.redo_stack.clear();
         }
         if let Some(reason) = confirm_message {
             self.history_pending = None;
@@ -253,7 +259,11 @@ impl Files {
             HistoryDirection::Redo => fs::Task::Redo { op },
         };
         if let Some(id) = self.queue_task(app, task) {
-            self.history_pending = Some((id, direction));
+            let position = match direction {
+                HistoryDirection::Undo => self.undo_stack.len() - 1,
+                HistoryDirection::Redo => self.redo_stack.len() - 1,
+            };
+            self.history_pending = Some((id, direction, position));
         }
     }
     fn open_paths_default(&mut self, app: &mut App, paths: Vec<PathBuf>) {
@@ -562,7 +572,7 @@ impl Files {
                     Err("History operation already in progress".to_string())
                 } else if let Some(op) = self.undo_stack.last().cloned() {
                     if let Some(id) = self.queue_task(app, fs::Task::ForceUndo { op }) {
-                        self.history_pending = Some((id, HistoryDirection::Undo));
+                        self.history_pending = Some((id, HistoryDirection::Undo, self.undo_stack.len() - 1));
                     }
                     Ok(())
                 } else {

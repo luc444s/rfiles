@@ -3,6 +3,7 @@ mod clipboard;
 mod files;
 mod format;
 mod fs;
+mod rfs;
 mod paint;
 mod search;
 mod state;

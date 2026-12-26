@@ -669,7 +669,7 @@ pub(crate) struct Files {
     pub(crate) overlay_rect: Option<Rect>,
     pub(crate) undo_stack: Vec<fs::UndoOp>,
     pub(crate) redo_stack: Vec<fs::UndoOp>,
-    pub(crate) history_pending: Option<(u64, HistoryDirection)>,
+    pub(crate) history_pending: Option<(u64, HistoryDirection, usize)>,
     pub(crate) drop_finish_id: Option<u64>,
     pub(crate) paste_cut_id: Option<u64>,
     pub(crate) task_id: u64,
