@@ -1,4 +1,5 @@
 use crate::fs::{self, Entry, LoadResult, Place, SortKey};
+use rfiles::rsearch::{FuzzyMatcher, Ranked, RecursiveCorpus};
 use crate::theme::Theme;
 use rgui_core::{Color, Rect};
 use rgui_draw::font::Strike;
@@ -7,7 +8,11 @@ use std::{
     ffi::OsString,
     os::unix::net::UnixStream,
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender},
+    sync::{
+        atomic::AtomicBool,
+        mpsc::{Receiver, Sender},
+        Arc,
+    },
     time::Instant,
 };
 
@@ -41,6 +46,53 @@ pub(crate) const SUBMENU_W: i32 = 220;
 pub(crate) const MENU_ITEM_H: i32 = 28;
 pub(crate) const MENU_SEP_H: i32 = 8;
 
+pub(crate) struct SavedView {
+    pub(crate) selected: BTreeSet<usize>,
+    pub(crate) anchor: Option<usize>,
+    pub(crate) cursor: Option<usize>,
+    pub(crate) scroll: i32,
+}
+
+pub(crate) struct RecursiveSearch {
+    pub(crate) corpus: Option<Arc<RecursiveCorpus>>,
+    pub(crate) ranked: Arc<Vec<Ranked>>,
+    pub(crate) query: String,
+    pub(crate) show_hidden: bool,
+}
+impl Default for RecursiveSearch {
+    fn default() -> Self {
+        Self {
+            corpus: None,
+            ranked: Arc::new(Vec::new()),
+            query: String::new(),
+            show_hidden: false,
+        }
+    }
+}
+
+pub(crate) struct SearchState {
+    pub(crate) open: bool,
+    pub(crate) query: String,
+    pub(crate) recursive: RecursiveSearch,
+    pub(crate) matcher: FuzzyMatcher,
+    pub(crate) saved: Option<SavedView>,
+    pub(crate) searching: bool,
+    pub(crate) error: Option<String>,
+}
+impl Default for SearchState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            query: String::new(),
+            recursive: RecursiveSearch::default(),
+            matcher: FuzzyMatcher::new(),
+            saved: None,
+            searching: false,
+            error: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action {
     Normal,
@@ -64,6 +116,7 @@ pub(crate) struct Layout {
     pub(crate) status: Rect,
     pub(crate) header: Rect,
     pub(crate) rows: Rect,
+    search_open: bool,
 }
 impl Layout {
     pub(crate) fn new(width: u32, height: u32, top_offset: i32) -> Self {
@@ -99,7 +152,11 @@ impl Layout {
             status: Rect::new(0, height - status_h, width as u32, status_h as u32),
             header,
             rows,
+            search_open: false,
         }
+    }
+    pub(crate) fn set_search_open(&mut self, open: bool) {
+        self.search_open = open;
     }
     pub(crate) fn regions(&self) -> Vec<Rect> {
         let mut regions = Vec::with_capacity(4);
@@ -129,9 +186,30 @@ impl Layout {
     pub(crate) fn close_rect(&self) -> Rect {
         Rect::new((self.width - 40).max(0), self.top.y + 8, 28, 28)
     }
+    pub(crate) fn search_area(&self) -> Rect {
+        let left = 118;
+        let right = self.width - 48;
+        let available = (right - left).max(0);
+        if available == 0 {
+            return Rect::new(left, self.top.y + 8, 0, 28);
+        }
+        // Responsive field: compact when closed, wider while searching, and
+        // always leaving room for the directory bar and window controls.
+        let ratio = if self.search_open { 52 } else { 34 };
+        let desired = available * ratio / 100;
+        let minimum_path = 88.min(available / 3);
+        let cap = 420.min((available - 8 - minimum_path).max(0));
+        let minimum_search = 96.min(cap);
+        let width = desired.min(cap).max(minimum_search);
+        Rect::new((right - width).max(left), self.top.y + 8, width as u32, 28)
+    }
+    pub(crate) fn search_field_rect(&self) -> Rect {
+        self.search_area()
+    }
     pub(crate) fn path_rect(&self) -> Rect {
         let x = 118;
-        let w = (self.width - x - 76).max(0);
+        let search = self.search_area();
+        let w = (search.x - 8 - x).max(0);
         Rect::new(x, self.top.y + 8, w as u32, 28)
     }
     pub(crate) fn move_rect(&self) -> Option<Rect> {
@@ -452,6 +530,7 @@ pub(crate) fn ghost_rect_at(layout: &Layout, x: f64, y: f64) -> Rect {
     let gy = (y.round() as i32 + 10).clamp(0, max_y);
     Rect::new(gx, gy, w, h)
 }
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn drop_target_at(
     layout: &Layout,
     places: &[Place],
@@ -554,7 +633,7 @@ pub(crate) struct Files {
     pub(crate) theme_scroll: usize,
     pub(crate) current: Option<PathBuf>,
     pub(crate) current_display: String,
-    pub(crate) entries: Vec<Entry>,
+    pub(crate) entries: Arc<Vec<Entry>>,
     pub(crate) sort: SortKey,
     pub(crate) descending: bool,
     pub(crate) show_hidden: bool,
@@ -597,6 +676,12 @@ pub(crate) struct Files {
     pub(crate) prop_id: u64,
     pub(crate) prop_sender: Sender<fs::PropertyResult>,
     pub(crate) prop_receiver: Receiver<fs::PropertyResult>,
+    pub(crate) search: SearchState,
+    pub(crate) search_highlight: Vec<usize>,
+    pub(crate) search_sender: Sender<rfiles::rsearch::JobResult>,
+    pub(crate) search_receiver: Receiver<rfiles::rsearch::JobResult>,
+    pub(crate) search_job_id: u64,
+    pub(crate) search_cancel: Option<Arc<AtomicBool>>,
 }
 
 #[cfg(test)]
@@ -838,6 +923,26 @@ mod tests {
         let tiny = Layout::new(1, 1, 0);
         assert_eq!(ghost_rect_at(&tiny, 50.0, 50.0), Rect::new(0, 0, 1, 1));
     }
+    #[test]
+    fn search_field_is_responsive_and_leaves_room_for_path() {
+        let mut layout = Layout::new(760, 500, 0);
+        let closed = layout.search_field_rect().w;
+        layout.set_search_open(true);
+        let open = layout.search_field_rect().w;
+        assert!(open > closed);
+        assert!(layout.path_rect().x + layout.path_rect().w as i32 + 8 <= layout.search_area().x);
+        assert!(layout.search_area().x + layout.search_area().w as i32 <= layout.close_rect().x);
+        for width in [320, 520, 1200] {
+            let mut layout = Layout::new(width, 500, 0);
+            layout.set_search_open(true);
+            let path = layout.path_rect();
+            let search = layout.search_area();
+            assert!(search.x >= path.x + path.w as i32 + 8);
+            assert!(search.x + search.w as i32 <= layout.close_rect().x);
+            assert!(search.w > 0);
+        }
+    }
+
     #[test]
         fn very_small_windows_never_produce_empty_regions() {
         for (w, h) in [(1, 1), (100, 20), (200, 60), (320, 120)] {

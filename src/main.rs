@@ -4,6 +4,7 @@ mod files;
 mod format;
 mod fs;
 mod paint;
+mod search;
 mod state;
 mod theme;
 
@@ -16,7 +17,8 @@ use std::{
     io::Read,
     os::unix::net::UnixStream,
     path::PathBuf,
-    sync::mpsc,
+    sync::{mpsc, Arc},
+    time::Duration,
 };
 
 static FONT_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rfiles.rfont"));
@@ -47,6 +49,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     app.set_compiled_text_scale(scale);
     app.set_single_buffer(true);
+    // Event-driven UI: after one second without frames, drop released SHM
+    // backing (one-shot wake, no periodic timer). The next repaint allocates
+    // and paints fresh buffers on demand.
+    app.set_release_idle_buffers(Some(Duration::from_millis(1000)));
     let layout = Layout::new(760, 500, 0);
     app.set_borderless_move_zone(layout.move_rect());
     if hybrid && !app.set_paint_regions(&layout.regions()) {
@@ -66,6 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (sender, receiver) = mpsc::channel();
     let (task_sender0, task_receiver0) = mpsc::channel();
     let (prop_sender0, prop_receiver0) = mpsc::channel();
+    let (search_sender0, search_receiver0) = mpsc::channel();
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
@@ -79,7 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         theme_scroll: 0,
         current: None,
         current_display: String::new(),
-        entries: Vec::new(),
+        entries: Arc::new(Vec::new()),
         sort: SortKey::Name,
         descending: false,
         show_hidden: false,
@@ -122,6 +129,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         prop_id: 0,
         prop_sender: prop_sender0,
         prop_receiver: prop_receiver0,
+        search: SearchState::default(),
+        search_highlight: Vec::new(),
+        search_sender: search_sender0,
+        search_receiver: search_receiver0,
+        search_job_id: 0,
+        search_cancel: None,
     };
     state.request_load(&mut app, initial, Action::Normal);
     let wake_fd = {
@@ -210,6 +223,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     lines: prop.lines,
                 });
                 state.sync_overlay(app);
+            }
+            while let Ok(result) = state.search_receiver.try_recv() {
+                state.handle_search_result(app, result);
             }
         },
         paint::paint_files,

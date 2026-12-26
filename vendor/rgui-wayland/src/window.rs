@@ -299,6 +299,8 @@ impl App {
             ghost_rect: None,
             ghost_dirty: false,
             wake_deadline: None,
+            idle_release_delay: None,
+            idle_release_deadline: None,
             drop_reader: Some(drop_reader),
         })
     }

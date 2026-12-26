@@ -20,4 +20,5 @@ Estado: implementados en rfiles v1.3. Lista mínima, sin edición inline.
 | `Menú` / `Shift+F10` | Menú contextual |
 | Flechas / `PageUp` / `PageDown` / `Home` / `End` | Mover cursor; con `Shift`, extender selección |
 | `Espacio` | Alternar selección del cursor |
-| `Esc` | Limpiar selección o cerrar menú/diálogo |
+| `Ctrl+F` | Abrir/enfocar la búsqueda (barra junto a la ruta) |
+| `Esc` | Limpiar selección, cerrar búsqueda o cerrar menú/diálogo |

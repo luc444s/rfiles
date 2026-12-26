@@ -256,6 +256,67 @@ impl App {
     pub fn set_single_buffer(&mut self, enabled: bool) {
         self.single_buffer = enabled;
     }
+    /// Release SHM buffers after `delay` without a new frame. The one-shot
+    /// deadline runs in `run_state` through the existing poll timeout, so an
+    /// idle process performs no periodic wakeups. Buffers are only dropped
+    /// after their `wl_buffer.release`; the next repaint allocates and paints
+    /// a fresh buffer on demand. `None` disables the policy.
+    pub fn set_release_idle_buffers(&mut self, delay: Option<Duration>) {
+        self.idle_release_delay = delay;
+        if delay.is_none() {
+            self.idle_release_deadline = None;
+        }
+    }
+    pub(super) fn note_frame(&mut self) {
+        if let Some(delay) = self.idle_release_delay {
+            self.idle_release_deadline = Some(Instant::now() + delay);
+        }
+    }
+    /// Drop every released SHM slot and its memfd backing. Planes with a slot
+    /// still owned by the compositor are left untouched, preserving release
+    /// IDs; clearing a whole plane keeps slot IDs and accounting consistent.
+    /// Returns the number of mapped SHM bytes released.
+    pub fn release_idle_buffers(&mut self) -> usize {
+        let mut freed = 0;
+        fn clear_plane(plane: &mut Plane, freed: &mut usize) {
+            if plane.slots.is_empty() || plane.slots.iter().any(|slot| slot.busy) {
+                return;
+            }
+            for slot in plane.slots.drain(..) {
+                *freed += slot.map.len();
+                slot.buffer.destroy();
+            }
+        }
+        if !self.slots.is_empty() && self.slots.iter().all(|slot| !slot.busy) {
+            for slot in self.slots.drain(..) {
+                freed += slot.map.len();
+                slot.buffer.destroy();
+            }
+        }
+        if let Some(hybrid) = &mut self.hybrid {
+            if let Some(plane) = &mut hybrid.title {
+                clear_plane(plane, &mut freed);
+            }
+            if let Some(plane) = &mut hybrid.text {
+                clear_plane(plane, &mut freed);
+            }
+            if let Some(plane) = &mut hybrid.overlay {
+                clear_plane(plane, &mut freed);
+            }
+            if let Some(plane) = &mut hybrid.ghost {
+                clear_plane(plane, &mut freed);
+            }
+            for plane in hybrid.panels.iter_mut().flatten() {
+                clear_plane(plane, &mut freed);
+            }
+        }
+        for card in &mut self.solid_cards {
+            for plane in card.corners.iter_mut().flatten() {
+                clear_plane(plane, &mut freed);
+            }
+        }
+        freed
+    }
     pub(super) fn hybrid_eligible(&self) -> bool {
         self.single_pixel_available()
             && self.state.globals.subcompositor.is_some()
@@ -1277,8 +1338,8 @@ impl App {
                 } else {
                     reusable += slot.map.len();
                 }
-                eprintln!("rgui_diag buffer={name}/{i} dimensions={}x{} mapped_bytes={} busy={} release_queued={}",
-                    slot.width, slot.height, slot.map.len(), slot.busy,
+                eprintln!("rgui_diag buffer={name}/{i} dimensions={}x{} stride={} format=argb8888 mapped_bytes={} busy={} initialized={} owner=plane release_queued={}",
+                    slot.width, slot.height, slot.width * 4, slot.map.len(), slot.busy, slot.initialized,
                     self.state.released.contains(&(base + i)));
             }
             eprintln!("rgui_diag plane={name} logical=({},{} {}x{}) commits={commits} raster_pixels={raster_pixels} shm_bytes={bytes}",

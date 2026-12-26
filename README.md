@@ -11,6 +11,11 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
 - List view with sortable name/size/modified columns, hidden files, sidebar
   places, path editing, context menus, move/copy dialogs, rename, compress,
   trash and properties.
+- Native fuzzy recursive search (`rsearch`) in a responsive bar next to the
+  path field (`Ctrl+F`): empty query lists the current directory, first typed
+  character starts a cancellable recursive scan in one short-lived worker
+  thread, with match highlighting and result count. See
+  [docs/search.md](docs/search.md).
 - Internal drag-and-drop with ghost icon, drop onto folders or sidebar places,
   `Ctrl` to copy, multi-selection support.
 - Wayland drag-and-drop (`wl_data_device`) with `text/uri-list` both as source
@@ -42,6 +47,14 @@ measurements. Results vary by system and workload. See the
 [measurement notes](https://github.com/luc444s/rGUI/blob/main/docs/measurements.md#rfiles-idle-rss-and-pss-2026-12-26)
 for methodology and shared-memory figures.
 
+Since the graphics memory audit, released SHM buffers are dropped after one
+idle second and recreated on demand by the next repaint. On the same
+1584×1020 logical window at 2× scale, idle PSS drops from ~13.8 MiB to
+~1.2 MiB (`PSS_Shmem` 12.3 MiB → 0) while active peak memory is unchanged.
+Windows that are maximized have twice the panel area of half-width windows;
+compare memory only at the same logical geometry and scale. See
+[docs/memory-audit.md](docs/memory-audit.md).
+
 ## Install
 
 Requires Rust (edition 2021), a Wayland compositor and Linux. Runtime helpers
@@ -72,8 +85,8 @@ rfiles [DIRECTORY] [--trace]
 
 `--trace` prints directory loads and drag-and-drop diagnostics to stderr.
 
-See `docs/` for the drag-and-drop, undo/redo, shortcuts, clipboard and context
-menu specifications.
+See `docs/` for the search engine and benchmarks, drag-and-drop, undo/redo,
+shortcuts, clipboard and context menu specifications.
 
 ## License
 

@@ -262,7 +262,11 @@ impl App {
         }
         let drop_fd = self.drop_reader.as_ref().map(|stream| stream.as_raw_fd());
         if let Some(guard) = self.queue.prepare_read() {
-            if wake_fd.is_none() && drop_fd.is_none() && self.wake_deadline.is_none() {
+            if wake_fd.is_none()
+                && drop_fd.is_none()
+                && self.wake_deadline.is_none()
+                && self.idle_release_deadline.is_none()
+            {
                 guard.read()?;
             } else {
                 let wl_fd = guard.connection_fd().as_raw_fd();
@@ -286,7 +290,14 @@ impl App {
                     ];
                     let count = if drop_fd.is_some() { 3 } else { 2 };
                     // SAFETY: fds is a valid poll array; entries with fd -1 are ignored by poll.
-                    let timeout = self.wake_deadline.map_or(-1, |deadline| {
+                    let next_deadline = [
+                        self.wake_deadline,
+                        self.idle_release_deadline,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .min();
+                    let timeout = next_deadline.map_or(-1, |deadline| {
                         let remaining = deadline.saturating_duration_since(Instant::now());
                         if remaining.is_zero() {
                             0
@@ -303,9 +314,23 @@ impl App {
                         return Err(error.into());
                     }
                     if ready == 0 {
-                        self.wake_deadline = None;
+                        let now = Instant::now();
+                        let wake_due =
+                            self.wake_deadline.is_some_and(|deadline| now >= deadline);
+                        if wake_due {
+                            self.wake_deadline = None;
+                        }
+                        let release_due = self
+                            .idle_release_deadline
+                            .is_some_and(|deadline| now >= deadline);
+                        if release_due {
+                            self.idle_release_deadline = None;
+                            self.release_idle_buffers();
+                        }
                         drop(guard);
-                        wake(self);
+                        if wake_due || release_due {
+                            wake(self);
+                        }
                         return Ok(());
                     }
                     if let Some(fd) = drop_fd {
@@ -558,7 +583,9 @@ impl App {
             let mut painted = |canvas: &mut Canvas<'_>, region: Rect, scale: u32| {
                 paint(state, canvas, region, scale);
             };
-            self.render_custom(&mut painted)?;
+            if self.render_custom(&mut painted)? {
+                self.note_frame();
+            }
             if !diagnostics_printed && std::env::var_os("RGUI_DIAGNOSTICS").is_some() {
                 self.print_render_diagnostics();
                 diagnostics_printed = true;

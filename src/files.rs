@@ -1,5 +1,5 @@
 use crate::clipboard;
-use crate::fs::{self, Entry, LoadResult, SortKey};
+use crate::fs::{self, LoadResult, SortKey};
 use crate::state::*;
 use crate::theme::Theme;
 use rgui_core::Rect;
@@ -8,6 +8,7 @@ use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     process::Command,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -265,14 +266,14 @@ impl Files {
         }
         app.request_repaint(self.layout.status);
     }
-    fn open_context_menu(&mut self, app: &mut App, x: f64, y: f64) {
+    pub(crate) fn open_context_menu(&mut self, app: &mut App, x: f64, y: f64) {
         if self.dialog.is_some() {
             return;
         }
         let Some(dir) = self.current.clone() else {
             return;
         };
-        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.entries.len()) {
+        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.view_len()) {
             if !self.selected.contains(&row) {
                 self.select_single(row);
                 self.selection_changed(app);
@@ -281,19 +282,19 @@ impl Files {
                 .selected
                 .iter()
                 .copied()
-                .filter(|index| *index < self.entries.len())
+                .filter(|index| *index < self.view_len())
                 .collect();
             if indices.is_empty() {
                 return;
             }
             let paths: Vec<PathBuf> = indices
                 .iter()
-                .map(|i| self.entries[*i].path(&dir))
+                .filter_map(|i| self.view_path(*i))
                 .collect();
-            let run_enabled = indices.len() == 1
-                && self.entries[indices[0]].executable
-                && !self.entries[indices[0]].is_dir
-                && !self.entries[indices[0]].broken;
+            if paths.is_empty() {
+                return;
+            }
+            let run_enabled = indices.len() == 1 && self.view_executable(indices[0]);
             let submenu = vec![
                 MenuEntry {
                     id: MenuItemId::OpenDefault,
@@ -722,7 +723,7 @@ impl Files {
                 }
                 self.current_display = data.path.to_string_lossy().into_owned();
                 self.current = Some(data.path.clone());
-                self.entries = data.entries;
+                self.entries = Arc::new(data.entries);
                 self.selected.clear();
                 self.anchor = None;
                 self.cursor = None;
@@ -737,6 +738,10 @@ impl Files {
                         data.elapsed_us
                     );
                 }
+                if self.search.open {
+                    self.search.saved = None;
+                    self.refresh_search_after_navigation(app);
+                }
                 app.request_layout();
             }
             Err((path, error)) => {
@@ -746,8 +751,8 @@ impl Files {
             }
         }
     }
-    fn clamp_scroll(&mut self) {
-        let content = self.entries.len().saturating_mul(ROW_H as usize);
+    pub(crate) fn clamp_scroll(&mut self) {
+        let content = self.view_len().saturating_mul(ROW_H as usize);
         let max = (content as i32 - self.layout.rows.h as i32).max(0);
         self.scroll = self.scroll.clamp(0, max);
     }
@@ -772,17 +777,17 @@ impl Files {
         }
         self.clamp_scroll();
     }
-    fn selection_changed(&self, app: &mut App) {
+    pub(crate) fn selection_changed(&self, app: &mut App) {
         app.request_repaint(self.layout.list);
         app.request_repaint(self.layout.status);
     }
-    fn select_single(&mut self, index: usize) {
+    pub(crate) fn select_single(&mut self, index: usize) {
         self.selected.clear();
         self.selected.insert(index);
         self.anchor = Some(index);
         self.cursor = Some(index);
     }
-    fn select_range(&mut self, index: usize) {
+    pub(crate) fn select_range(&mut self, index: usize) {
         let anchor = self.anchor.unwrap_or(index);
         self.selected.clear();
         let (low, high) = if anchor <= index {
@@ -795,34 +800,31 @@ impl Files {
         }
         self.cursor = Some(index);
     }
-    fn toggle(&mut self, index: usize) {
+    pub(crate) fn toggle(&mut self, index: usize) {
         if !self.selected.remove(&index) {
             self.selected.insert(index);
         }
         self.anchor = Some(index);
         self.cursor = Some(index);
     }
-    fn open_entry(&mut self, app: &mut App, index: usize) {
-        let Some(dir) = self.current.clone() else {
+    pub(crate) fn open_entry(&mut self, app: &mut App, index: usize) {
+        let Some(path) = self.view_path(index) else {
             return;
         };
-        let Some(entry) = self.entries.get(index) else {
-            return;
-        };
-        let path = entry.path(&dir);
-        if entry.is_dir && !entry.broken {
+        let name = self.view_display(index).unwrap_or("?").to_owned();
+        if self.view_is_dir(index) {
             self.navigate(app, path, Action::Normal);
-        } else if entry.broken {
-            self.error = Some(format!("{}: broken symbolic link", entry.display()));
+        } else if self.view_broken(index) {
+            self.error = Some(format!("{name}: broken symbolic link"));
             app.request_repaint(self.layout.status);
         } else {
             match Command::new("xdg-open").arg(&path).spawn() {
                 Ok(_) => {
                     self.error = None;
-                    self.notice = Some(format!("Opened {}", entry.display()));
+                    self.notice = Some(format!("Opened {name}"));
                 }
                 Err(error) => {
-                    self.error = Some(format!("Cannot open {}: {error}", entry.display()));
+                    self.error = Some(format!("Cannot open {name}: {error}"));
                     self.notice = None;
                 }
             }
@@ -836,7 +838,7 @@ impl Files {
             self.sort = key;
             self.descending = false;
         }
-        fs::sort_entries(&mut self.entries, self.sort, self.descending);
+        fs::sort_entries(Arc::<Vec<crate::fs::Entry>>::make_mut(&mut self.entries), self.sort, self.descending);
         self.selected.clear();
         self.anchor = None;
         self.cursor = None;
@@ -856,7 +858,10 @@ impl Files {
             );
         }
     }
-    fn begin_edit(&mut self, app: &mut App) {
+    pub(crate) fn begin_edit(&mut self, app: &mut App) {
+        if self.search.open {
+            self.close_search(app);
+        }
         self.last_click = None;
         self.editing = true;
         self.edit_text = self.current_display.clone();
@@ -887,11 +892,12 @@ impl Files {
         self.editing = false;
         self.navigate(app, path, Action::Normal);
     }
-    fn move_cursor(&mut self, index: i32, extend: bool, app: &mut App) {
-        if self.entries.is_empty() {
+    pub(crate) fn move_cursor(&mut self, index: i32, extend: bool, app: &mut App) {
+        let len = self.view_len();
+        if len == 0 {
             return;
         }
-        let index = index.max(0).min(self.entries.len() as i32 - 1) as usize;
+        let index = index.max(0).min(len as i32 - 1) as usize;
         if extend {
             if self.anchor.is_none() {
                 self.anchor = self.cursor.or(Some(index));
@@ -907,28 +913,28 @@ impl Files {
         if self.settings_open && self.layout.themes_rect().contains(x, y) {
             return None;
         }
-        drop_target_at(
-            &self.layout,
-            &self.places,
-            &self.entries,
-            self.scroll,
-            x,
-            y,
-        )
+        if let Some(place) = (0..self.places.len()).find(|index| {
+            self.layout.place_visible(*index, false)
+                && self.layout.side_item_rect(*index).contains(x, y)
+        }) {
+            return Some(DropTarget::Place(place));
+        }
+        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.view_len()) {
+            if self.view_is_dir(row) {
+                return Some(DropTarget::Row(row));
+            }
+        }
+        None
     }
     pub(crate) fn drop_target_path(&self, target: DropTarget) -> Option<PathBuf> {
         match target {
-            DropTarget::Row(index) => {
-                let dir = self.current.as_ref()?;
-                let entry = self.entries.get(index)?;
-                (entry.is_dir && !entry.broken).then(|| entry.path(dir))
-            }
+            DropTarget::Row(index) => self.view_is_dir(index).then(|| self.view_path(index))?,
             DropTarget::Place(index) => self.places.get(index).map(|place| place.path.clone()),
         }
     }
     fn target_name(&self, target: DropTarget) -> Option<&str> {
         match target {
-            DropTarget::Row(index) => self.entries.get(index).map(Entry::display),
+            DropTarget::Row(index) => self.view_display(index),
             DropTarget::Place(index) => self.places.get(index).map(|place| place.label),
         }
     }
@@ -1005,12 +1011,9 @@ impl Files {
         )
     }
     fn selected_paths(&self) -> Vec<PathBuf> {
-        let Some(dir) = self.current.as_ref() else {
-            return Vec::new();
-        };
         self.selected
             .iter()
-            .filter_map(|index| self.entries.get(*index).map(|entry| entry.path(dir)))
+            .filter_map(|index| self.view_path(*index))
             .collect()
     }
     fn status_notice(&mut self, app: &mut App, message: &str) {
@@ -1040,7 +1043,7 @@ impl Files {
         );
         app.request_repaint(self.layout.list);
     }
-    fn clipboard_from_selection(&mut self, app: &mut App, mode: ClipMode) {
+    pub(crate) fn clipboard_from_selection(&mut self, app: &mut App, mode: ClipMode) {
         let paths = self.selected_paths();
         self.set_clipboard(app, mode, paths);
     }
@@ -1072,12 +1075,12 @@ impl Files {
         }
         app.request_repaint(self.layout.list);
     }
-    fn paste_clipboard(&mut self, app: &mut App) {
+    pub(crate) fn paste_clipboard(&mut self, app: &mut App) {
         if let Some(dir) = self.current.clone() {
             self.paste_clipboard_into(app, dir);
         }
     }
-    fn rename_selection(&mut self, app: &mut App) {
+    pub(crate) fn rename_selection(&mut self, app: &mut App) {
         let paths = self.selected_paths();
         if paths.len() != 1 {
             self.status_notice(app, "Select one item to rename");
@@ -1097,7 +1100,7 @@ impl Files {
         ));
         self.sync_overlay(app);
     }
-    fn trash_selection(&mut self, app: &mut App) {
+    pub(crate) fn trash_selection(&mut self, app: &mut App) {
         let paths = self.selected_paths();
         if paths.is_empty() {
             self.status_notice(app, "Nothing selected");
@@ -1135,8 +1138,8 @@ impl Files {
     }
     fn build_ghost(&self, drag: &DragState, rect: Rect) -> GhostIcon {
         let (label, is_dir) = if drag.paths.len() == 1 {
-            if let Some(entry) = self.entries.get(drag.primary_row) {
-                (entry.display().to_string(), entry.is_dir)
+            if let Some(display) = self.view_display(drag.primary_row) {
+                (display.to_string(), self.view_is_dir(drag.primary_row))
             } else {
                 (
                     drag.paths[0]
@@ -1660,6 +1663,9 @@ impl Files {
             self.handle_menu_click(app, x, y);
             return;
         }
+        if self.handle_search_click(app, x, y) {
+            return;
+        }
         if self.layout.settings_rect().contains(x, y) {
             self.settings_open = !self.settings_open;
             app.request_repaint(self.layout.sidebar);
@@ -1713,7 +1719,7 @@ impl Files {
             self.go_up(app);
             return;
         }
-        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.entries.len()) {
+        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.view_len()) {
             let now = Instant::now();
             let double = !ctrl
                 && !shift
@@ -1746,11 +1752,7 @@ impl Files {
                 let paths: Vec<PathBuf> = self
                     .selected
                     .iter()
-                    .filter_map(|index| {
-                        let entry = self.entries.get(*index)?;
-                        let dir = self.current.as_ref()?;
-                        Some(entry.path(dir))
-                    })
+                    .filter_map(|index| self.view_path(*index))
                     .collect();
                 if !paths.is_empty() {
                     self.drag = Some(DragState {
@@ -1768,6 +1770,9 @@ impl Files {
             return;
         }
         if self.layout.header.contains(x, y) {
+            if self.search.open {
+                return;
+            }
             let key = if x >= self.layout.modified_x() as f64 {
                 SortKey::Modified
             } else if x >= self.layout.size_x() as f64 {
@@ -1807,6 +1812,14 @@ impl Files {
             self.handle_menu_key(app, code);
             return;
         }
+        if ctrl && !alt && code == 33 {
+            self.open_search(app); // Ctrl+F
+            return;
+        }
+        if self.search.open && !self.editing {
+            self.handle_search_key(app, code, ctrl, shift, alt);
+            return;
+        }
         if self.settings_open && code == 1 {
             self.settings_open = false;
             app.request_repaint(self.layout.sidebar);
@@ -1827,10 +1840,10 @@ impl Files {
         }
         if ctrl && code == 30 {
             self.selected.clear(); // Ctrl+A
-            for i in 0..self.entries.len() {
+            for i in 0..self.view_len() {
                 self.selected.insert(i);
             }
-            self.cursor = (!self.entries.is_empty()).then_some(0);
+            self.cursor = (self.view_len() > 0).then_some(0);
             self.anchor = self.cursor;
             self.selection_changed(app);
             return;
@@ -1905,7 +1918,7 @@ impl Files {
         }
         let page = (self.layout.rows.h as usize / ROW_H as usize).max(1) as i32;
         let current = self.cursor.unwrap_or(0) as i32;
-        let last = self.entries.len().saturating_sub(1) as i32;
+        let last = self.view_len().saturating_sub(1) as i32;
         match code {
             1 => {
                 if !self.selected.is_empty() {
@@ -1990,6 +2003,7 @@ impl Files {
         self.clear_ghost(app);
         self.external_drag = None;
         self.layout = Layout::new(width, height, app.content_top());
+        self.layout.set_search_open(self.search.open);
         self.last_click = None;
         app.set_borderless_move_zone(self.layout.move_rect());
         if !app.set_paint_regions(&self.layout.regions()) {

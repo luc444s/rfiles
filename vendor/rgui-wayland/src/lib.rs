@@ -11,7 +11,7 @@ use std::{
         unix::net::UnixStream,
     },
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 use wayland_client::{
     event_created_child,
@@ -580,6 +580,8 @@ pub struct App {
     ghost_rect: Option<Rect>,
     ghost_dirty: bool,
     wake_deadline: Option<Instant>,
+    idle_release_delay: Option<Duration>,
+    idle_release_deadline: Option<Instant>,
     drop_reader: Option<UnixStream>,
 }
 impl App {

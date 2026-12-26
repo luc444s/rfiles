@@ -135,6 +135,50 @@ impl Painter<'_, '_> {
             self.text(font, right - w, baseline, text, color);
         }
     }
+    fn text_fit_highlighted(
+        &mut self,
+        font: &Strike<'_>,
+        x: i32,
+        baseline: i32,
+        text: &str,
+        max_w: i32,
+        color: Color,
+        highlight_color: Color,
+        indices: &[usize],
+    ) {
+        if indices.is_empty() {
+            self.text_fit(font, x, baseline, text, max_w, color);
+            return;
+        }
+        let (prefix, cut) = self.fit(font, text, max_w);
+        let mut cursor = x;
+        let mut run_start = 0usize;
+        let mut run_highlight = false;
+        let mut hi = 0usize;
+        for (char_pos, (byte_pos, _)) in prefix.char_indices().enumerate() {
+            while hi < indices.len() && indices[hi] < char_pos {
+                hi += 1;
+            }
+            let is_hi = indices.get(hi) == Some(&char_pos);
+            if is_hi != run_highlight && byte_pos > run_start {
+                let run = &prefix[run_start..byte_pos];
+                let ink = if run_highlight { highlight_color } else { color };
+                self.text(font, cursor, baseline, run, ink);
+                cursor += self.text_width(font, run);
+                run_start = byte_pos;
+            }
+            run_highlight = is_hi;
+        }
+        if run_start < prefix.len() {
+            let run = &prefix[run_start..];
+            let ink = if run_highlight { highlight_color } else { color };
+            self.text(font, cursor, baseline, run, ink);
+            cursor += self.text_width(font, run);
+        }
+        if cut {
+            self.text(font, cursor, baseline, "...", color);
+        }
+    }
 }
 
 // `Strike` borrows immutable bytes but its lifetime parameter is tied to the
@@ -144,8 +188,15 @@ fn strike_copy<'a>(font: &Strike<'a>) -> Strike<'a> {
     *font
 }
 
-fn draw_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, entry: &Entry) {
-    if entry.is_dir {
+fn draw_icon_flags(
+    p: &mut Painter<'_, '_>,
+    x: i32,
+    y: i32,
+    is_dir: bool,
+    is_symlink: bool,
+    broken: bool,
+) {
+    if is_dir {
         p.rounded(x + 1, y + 2, 8, 5, 2, FOLDER_TAB);
         p.rounded(x, y + 4, 16, 10, 2, FOLDER);
     } else {
@@ -154,12 +205,12 @@ fn draw_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, entry: &Entry) {
         p.fill(x + 5, y + 6, 6, 1, PAPER_EDGE);
         p.fill(x + 5, y + 9, 6, 1, PAPER_EDGE);
     }
-    if entry.is_symlink {
+    if is_symlink {
         p.circle(
             x + 10,
             y + 10,
             8,
-            if entry.broken {
+            if broken {
                 Color::rgb(210, 86, 86)
             } else {
                 ACCENT
@@ -167,6 +218,17 @@ fn draw_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, entry: &Entry) {
         );
         p.fill(x + 12, y + 12, 3, 3, Color::rgb(255, 255, 255));
     }
+}
+
+fn draw_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, entry: &Entry) {
+    draw_icon_flags(
+        p,
+        x,
+        y,
+        entry.is_dir,
+        entry.is_symlink,
+        entry.broken,
+    );
 }
 
 fn draw_side_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, label: &str) {
@@ -349,10 +411,87 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
             }
         }
     }
+    draw_search_bar(state, &mut p, &l, &fonts);
     draw_close(state, &mut p, &l);
     draw_sidebar(state, &mut p, &l, &fonts);
     draw_list(state, &mut p, &l, &fonts);
     draw_status(state, &mut p, &l, &fonts);
+}
+
+fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
+    let area = l.search_area();
+    if area.w == 0 || !p.intersects(area.x, area.y, area.w as i32, area.h as i32) {
+        return;
+    }
+    let field = l.search_field_rect();
+    if field.w > 0 {
+        p.rounded(
+            field.x,
+            field.y,
+            field.w as i32,
+            field.h as i32,
+            8,
+            if state.search.open {
+                Color::rgb(255, 255, 255)
+            } else {
+                FIELD
+            },
+        );
+        if state.search.open {
+            p.border_rect(
+                field.x,
+                field.y,
+                field.w as i32,
+                field.h as i32,
+                1,
+                ACCENT,
+            );
+        }
+        let text_x = field.x + 9;
+        let baseline = field.y + 19;
+        let max_w = (field.w as i32 - 18).max(0);
+        if state.search.open {
+            let cursor = "|";
+            if state.search.query.is_empty() {
+                p.text(&fonts.body, text_x, baseline, cursor, TEXT);
+                let placeholder_x = text_x + p.text_width(&fonts.body, cursor) + 2;
+                let placeholder_w = (field.x + field.w as i32 - 8 - placeholder_x).max(0);
+                p.text_fit(
+                    &fonts.body,
+                    placeholder_x,
+                    baseline,
+                    "Search recursively",
+                    placeholder_w,
+                    MUTED,
+                );
+            } else {
+                let mut cutoff = 0;
+                while p.text_width(&fonts.body, &state.search.query[cutoff..])
+                    + p.text_width(&fonts.body, cursor)
+                    > max_w
+                {
+                    let Some((offset, ch)) = state.search.query[cutoff..].char_indices().next()
+                    else {
+                        break;
+                    };
+                    cutoff += offset + ch.len_utf8();
+                }
+                let mut stack = StackString::new();
+                let _ = write!(&mut stack, "{}{}", &state.search.query[cutoff..], cursor);
+                p.text(&fonts.body, text_x, baseline, stack.as_str(), TEXT);
+            }
+        } else {
+            p.text_fit(
+                &fonts.small,
+                text_x,
+                baseline,
+                "Search  Ctrl+F",
+                max_w,
+                MUTED,
+            );
+        }
+    }
+
 }
 
 fn paint_ghost(
@@ -684,8 +823,13 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
     } else {
         idle
     };
-    p.text(&fonts.body, l.list.x + 12, baseline, "Name", name_color);
-    if state.sort == SortKey::Name {
+    let name_header = if state.search.open && !state.search.query.is_empty() {
+        "Path"
+    } else {
+        "Name"
+    };
+    p.text(&fonts.body, l.list.x + 12, baseline, name_header, name_color);
+    if state.sort == SortKey::Name && !state.search.open {
         draw_chevron(
             p,
             l.list.x + 54,
@@ -738,7 +882,8 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
     let rows_h = l.rows.h as i32;
     let first = (state.scroll.max(0) / ROW_H) as usize;
     let visible = (((rows_h + state.scroll.rem_euclid(ROW_H)) + ROW_H - 1) / ROW_H) as usize + 1;
-    let end = state.entries.len().min(first.saturating_add(visible));
+    let total = state.view_len();
+    let end = total.min(first.saturating_add(visible));
     let row_baseline_offset = 19;
     // Clip row drawing to the viewport by checking y explicitly.
     for index in first..end {
@@ -749,14 +894,6 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         if !p.intersects(l.rows.x, y, l.rows.w as i32, ROW_H) {
             continue;
         }
-        let entry = &state.entries[index];
-        let is_cut = state.clipboard.as_ref().is_some_and(|clip| {
-            clip.mode == ClipMode::Cut
-                && clip
-                    .paths
-                    .iter()
-                    .any(|path| path.file_name() == Some(entry.name.as_os_str()))
-        });
         let selected = state.selected.contains(&index);
         let drop = state.drop_highlight() == Some(DropTarget::Row(index));
         if selected {
@@ -798,41 +935,113 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 SELECT,
             );
         }
-        draw_icon(p, l.rows.x + 12, y + 6, entry);
-        let text_color = if is_cut { MUTED } else { TEXT };
-        p.text_fit(
-            &fonts.body,
-            l.name_x(),
-            y + row_baseline_offset,
-            entry.display(),
-            l.name_w(),
-            text_color,
-        );
-        if let Some(bytes) = entry.size {
-            let size = format::size(bytes);
-            p.text_fit_right(
+        let query_active = state.search.open && !state.search.query.is_empty();
+        if state.search.open && !state.search.query.is_empty() {
+            let Some(source) = state.search.recursive.ranked.get(index).map(|r| r.index) else {
+                continue;
+            };
+            let Some(corpus) = state.search.recursive.corpus.as_ref() else {
+                continue;
+            };
+            let Some(display) = corpus.display(source) else {
+                continue;
+            };
+            let is_dir = corpus.is_dir(source);
+            let indices: &[usize] = if query_active {
+                state
+                    .search
+                    .matcher
+                    .match_indices(display, &mut state.search_highlight);
+                &state.search_highlight
+            } else {
+                &[]
+            };
+            let file_name = corpus.file_name(source);
+            let is_cut = state.clipboard.as_ref().is_some_and(|clip| {
+                clip.mode == ClipMode::Cut
+                    && clip
+                        .paths
+                        .iter()
+                        .any(|path| path.file_name() == file_name)
+            });
+            draw_icon_flags(p, l.rows.x + 12, y + 6, is_dir, false, false);
+            p.text_fit_highlighted(
                 &fonts.body,
-                size_right,
+                l.name_x(),
                 y + row_baseline_offset,
-                size.as_str(),
-                SIZE_W - 20,
-                MUTED,
+                display,
+                l.name_w(),
+                if is_cut { MUTED } else { TEXT },
+                ACCENT,
+                indices,
             );
-        }
-        if let Some(seconds) = entry.modified {
-            let stamp = format::modified(seconds);
-            p.text_fit(
-                &fonts.small,
-                mod_x,
+        } else {
+            let entry = state.entries.get(index);
+            let Some(entry) = entry else { continue };
+            let display = entry.display();
+            let indices: &[usize] = if query_active {
+                state
+                    .search
+                    .matcher
+                    .match_indices(display, &mut state.search_highlight);
+                &state.search_highlight
+            } else {
+                &[]
+            };
+            let is_cut = state.clipboard.as_ref().is_some_and(|clip| {
+                clip.mode == ClipMode::Cut
+                    && clip
+                        .paths
+                        .iter()
+                        .any(|path| path.file_name() == Some(entry.name.as_os_str()))
+            });
+            draw_icon(p, l.rows.x + 12, y + 6, entry);
+            p.text_fit_highlighted(
+                &fonts.body,
+                l.name_x(),
                 y + row_baseline_offset,
-                stamp.as_str(),
-                MOD_W - 18,
-                MUTED,
+                display,
+                l.name_w(),
+                if is_cut { MUTED } else { TEXT },
+                ACCENT,
+                indices,
             );
+            if let Some(bytes) = entry.size {
+                let size = format::size(bytes);
+                p.text_fit_right(
+                    &fonts.body,
+                    size_right,
+                    y + row_baseline_offset,
+                    size.as_str(),
+                    SIZE_W - 20,
+                    MUTED,
+                );
+            }
+            if let Some(seconds) = entry.modified {
+                let stamp = format::modified(seconds);
+                p.text_fit(
+                    &fonts.small,
+                    mod_x,
+                    y + row_baseline_offset,
+                    stamp.as_str(),
+                    MOD_W - 18,
+                    MUTED,
+                );
+            }
         }
     }
-    if state.entries.is_empty() && !state.loading {
-        let message = "This folder is empty";
+    if total == 0 && !state.loading {
+        let message = if state.search.open && !state.search.query.is_empty() {
+            if state.search.searching {
+                "Searching..."
+            } else if state.search.error.is_some() {
+                "Search failed"
+            } else {
+                "No matches"
+            }
+        } else {
+            "This folder is empty"
+        };
         let width = p.text_width(&fonts.body, message);
         p.text(
             &fonts.body,
@@ -843,7 +1052,6 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         );
     }
 }
-
 fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
     if l.status.h == 0
         || !p.intersects(l.status.x, l.status.y, l.status.w as i32, l.status.h as i32)
@@ -860,6 +1068,65 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             l.width - 20,
             ACCENT,
         );
+        return;
+    }
+    if state.search.open {
+        if let Some(error) = &state.search.error {
+            p.text_fit(
+                &fonts.small,
+                l.status.x + 10,
+                baseline,
+                error,
+                l.width - 20,
+                Color::rgb(170, 52, 52),
+            );
+            return;
+        }
+        if state.search.query.is_empty() {
+            let count = state.entries.len();
+            let word = if count == 1 { "item" } else { "items" };
+            let mut text = StackString::new();
+            let _ = write!(&mut text, "{count} {word}  |  Type to search recursively");
+            p.text(
+                &fonts.small,
+                l.status.x + 10,
+                baseline,
+                text.as_str(),
+                MUTED,
+            );
+            return;
+        }
+        if state.search.searching {
+            p.text(
+                &fonts.small,
+                l.status.x + 10,
+                baseline,
+                "Searching...",
+                MUTED,
+            );
+            return;
+        }
+        let count = state.view_len();
+        let selected = state.selected.len();
+        let word = if count == 1 { "result" } else { "results" };
+        let mut text = StackString::new();
+        if selected == 0 {
+            let _ = write!(&mut text, "{count} {word}");
+        } else {
+            let _ = write!(&mut text, "{count} {word}  |  {selected} selected");
+        }
+        p.text(
+            &fonts.small,
+            l.status.x + 10,
+            baseline,
+            text.as_str(),
+            MUTED,
+        );
+        if state.show_hidden {
+            let hint = "Hidden files shown";
+            let w = p.text_width(&fonts.small, hint);
+            p.text(&fonts.small, l.width - w - 10, baseline, hint, MUTED);
+        }
         return;
     }
     let mut text = StackString::new();
@@ -911,4 +1178,3 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         p.text(&fonts.small, l.width - w - 10, baseline, hint, MUTED);
     }
 }
-
