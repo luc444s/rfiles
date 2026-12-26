@@ -1,7 +1,10 @@
 # rfiles
 
-Native, event-driven Wayland file manager built on the rGUI toolkit (CPU-only,
-no GPU or async runtime). Linux + Wayland.
+### Ultra-lightweight file management, built for Wayland.
+
+Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
+
+![rfiles showing the filesystem in list view](assets/screenshot.png)
 
 ## Features
 
