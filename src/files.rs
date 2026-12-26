@@ -1101,11 +1101,8 @@ impl Files {
         }
         self.request_drag_repaint(app);
     }
-    pub(crate) fn handle_pointer_leave(&mut self, app: &mut App) {
+    fn begin_external_drag(&mut self, app: &mut App, drag: DragState) {
         self.clear_ghost(app);
-        let Some(drag) = self.drag.take() else {
-            return;
-        };
         if drag.active {
             let data = fs::uri_list(&drag.paths);
             if data.is_empty() {
@@ -1121,7 +1118,11 @@ impl Files {
                     format!("{} items", drag.paths.len())
                 };
                 let payload = vec![("text/uri-list".to_string(), data)];
-                if app.start_drag(drag.serial, payload, &label, true) {
+                let started = app.start_drag(drag.serial, payload, &label, true);
+                if self.trace {
+                    eprintln!("rfiles dnd start_drag started={started} paths={}", drag.paths.len());
+                }
+                if started {
                     self.error = None;
                     self.exported = Some(drag.paths.clone());
                 } else {
@@ -1135,7 +1136,16 @@ impl Files {
         }
         self.request_drag_repaint(app);
     }
+    pub(crate) fn handle_pointer_leave(&mut self, app: &mut App) {
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+        self.begin_external_drag(app, drag);
+    }
     pub(crate) fn handle_drag_enter(&mut self, app: &mut App, x: f64, y: f64, accepts: bool) {
+        if self.trace {
+            eprintln!("rfiles dnd enter x={x:.1} y={y:.1} accepts={accepts}");
+        }
         if self.dialog.is_some() || self.menu.is_some() {
             self.external_drag = Some(ExternalDrag {
                 accepts: false,
@@ -1179,6 +1189,9 @@ impl Files {
         }
     }
     pub(crate) fn handle_drag_leave(&mut self, app: &mut App) {
+        if self.trace {
+            eprintln!("rfiles dnd leave");
+        }
         if self.external_drag.take().is_some() {
             self.request_drag_repaint(app);
         }
@@ -1187,6 +1200,9 @@ impl Files {
         let Some(paths) = self.exported.take() else {
             return;
         };
+        if self.trace {
+            eprintln!("rfiles dnd finished moved={moved} paths={}", paths.len());
+        }
         if moved && !paths.is_empty() {
             self.spawn_task(app, fs::Task::Remove { paths });
         }
@@ -1200,6 +1216,9 @@ impl Files {
         moved: bool,
     ) {
         self.external_drag = None;
+        if self.trace {
+            eprintln!("rfiles dnd drop data bytes={} moved={moved}", text.len());
+        }
         if self.dialog.is_some() || self.menu.is_some() {
             self.notice = Some("Drop ignored while a dialog is open".into());
             self.error = None;
@@ -1234,6 +1253,9 @@ impl Files {
         if let Some(id) = task_id {
             self.drop_finish_id = Some(id);
         } else {
+            if self.trace {
+                eprintln!("rfiles dnd no transfer; drop rejected");
+            }
             app.finish_drop(false);
         }
         self.request_drag_repaint(app);
@@ -1247,7 +1269,16 @@ impl Files {
     }
     pub(crate) fn handle_pointer_move(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
         if self.drag.is_some() {
-            let target = self.drop_target_now(x, y);
+            let layout = self.layout;
+            let outside = x < 0.0
+                || y < 0.0
+                || x >= f64::from(layout.width)
+                || y >= f64::from(layout.height);
+            let target = if outside {
+                None
+            } else {
+                self.drop_target_now(x, y)
+            };
             let mut changed = false;
             let mut active = false;
             if let Some(drag) = self.drag.as_mut() {
@@ -1271,6 +1302,15 @@ impl Files {
                     drag.target = None;
                 }
                 active = drag.active;
+            }
+            if active && outside {
+                if self.trace {
+                    eprintln!("rfiles dnd export outside x={x:.1} y={y:.1}");
+                }
+                if let Some(drag) = self.drag.take() {
+                    self.begin_external_drag(app, drag);
+                }
+                return;
             }
             if active {
                 self.update_ghost(app, x, y);
