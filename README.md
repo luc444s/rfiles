@@ -1,6 +1,6 @@
 # rfiles
 
-### Ultra-lightweight file management, built for Wayland.
+### Ultra-lightweight file management, without the overhead.
 
 Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
 
@@ -18,6 +18,24 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
 - Shared cross-window clipboard (`Ctrl+C/X/V`), new window (`Ctrl+N`),
   undo/redo history (`Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z`) and keyboard
   shortcuts documented in `docs/shortcuts.md`.
+
+## Benchmarks
+
+Idle memory snapshots with the release binary (1,119,056 bytes), measured
+about two seconds after opening each directory on Linux 6.6.118-4k (AArch64)
+under Wayland:
+
+| Directory | RSS | PSS |
+|---|---:|---:|
+| `/tmp/opencode` | 14,016 KiB | 7,100 KiB |
+| `rfiles/src` | 13,932 KiB | 7,034 KiB |
+| rGUI repository root | 13,972 KiB | 7,056 KiB |
+
+RSS counts shared memory in full; PSS apportions it across processes. These
+are single process-only snapshots, not peak usage or compositor-inclusive
+measurements. Results vary by system and workload. See the
+[measurement notes](https://github.com/luc444s/rGUI/blob/main/docs/measurements.md#rfiles-idle-rss-and-pss-2026-12-26)
+for methodology and shared-memory figures.
 
 ## Install
 
