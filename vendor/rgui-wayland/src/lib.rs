@@ -17,7 +17,7 @@ use wayland_client::{
     protocol::{
         wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager,
         wl_data_offer, wl_data_source, wl_keyboard, wl_output, wl_pointer, wl_region, wl_registry,
-        wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
+        wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface, wl_touch,
     },
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
 };
@@ -58,6 +58,22 @@ struct KeyEvent {
     shift: bool,
     alt: bool,
 }
+#[derive(Clone)]
+enum TouchEvent {
+    Down {
+        serial: u32,
+        surface: wl_surface::WlSurface,
+        x: f64,
+        y: f64,
+    },
+    Motion {
+        surface: wl_surface::WlSurface,
+        x: f64,
+        y: f64,
+    },
+    Up,
+    Cancel,
+}
 /// User input delivered by `App::run_state`. Key codes are Linux evdev codes.
 #[derive(Clone, Debug)]
 pub enum InputEvent {
@@ -88,6 +104,17 @@ pub enum InputEvent {
         alt: bool,
     },
     PointerLeave,
+    TouchDown {
+        serial: u32,
+        x: f64,
+        y: f64,
+    },
+    TouchMove {
+        x: f64,
+        y: f64,
+    },
+    TouchUp,
+    TouchCancel,
     DragEnter {
         x: f64,
         y: f64,
@@ -134,6 +161,9 @@ struct State {
     pointer_offset: (f64, f64),
     pointer_proxy: Option<wl_pointer::WlPointer>,
     keyboard_proxy: Option<wl_keyboard::WlKeyboard>,
+    touch_proxy: Option<wl_touch::WlTouch>,
+    touch_contact: Option<(i32, wl_surface::WlSurface)>,
+    touch_events: Vec<TouchEvent>,
     modifiers: u32,
     keys: Vec<KeyEvent>,
     scrolls: Vec<f64>,
@@ -340,6 +370,70 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
             } else if let Some(keyboard) = state.keyboard_proxy.take() {
                 keyboard.release();
             }
+            if c.contains(wl_seat::Capability::Touch) {
+                if state.touch_proxy.is_none() {
+                    state.touch_proxy = Some(seat.get_touch(q, ()));
+                }
+            } else if let Some(touch) = state.touch_proxy.take() {
+                if state.touch_contact.take().is_some() {
+                    state.touch_events.push(TouchEvent::Cancel);
+                }
+                touch.release();
+            }
+        }
+    }
+}
+impl Dispatch<wl_touch::WlTouch, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_touch::Event::Down {
+                serial,
+                surface,
+                id,
+                x,
+                y,
+                ..
+            } => {
+                if state.touch_contact.is_none() {
+                    state.touch_contact = Some((id, surface.clone()));
+                    state.touch_events.push(TouchEvent::Down {
+                        serial,
+                        surface,
+                        x,
+                        y,
+                    });
+                }
+            }
+            wl_touch::Event::Motion { id, x, y, .. } => {
+                if let Some((active, surface)) = &state.touch_contact {
+                    if *active == id {
+                        state.touch_events.push(TouchEvent::Motion {
+                            surface: surface.clone(),
+                            x,
+                            y,
+                        });
+                    }
+                }
+            }
+            wl_touch::Event::Up { id, .. } => {
+                if state.touch_contact.as_ref().is_some_and(|(active, _)| *active == id) {
+                    state.touch_contact = None;
+                    state.touch_events.push(TouchEvent::Up);
+                }
+            }
+            wl_touch::Event::Cancel => {
+                if state.touch_contact.take().is_some() {
+                    state.touch_events.push(TouchEvent::Cancel);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1083,6 +1177,7 @@ pub struct App {
     scroll_scratch: Vec<f64>,
     right_scratch: Vec<(f64, f64)>,
     motion_scratch: Vec<(f64, f64)>,
+    touch_scratch: Vec<TouchEvent>,
     overlay_rect: Option<Rect>,
     overlay_dirty: bool,
     ghost_rect: Option<Rect>,
@@ -1950,6 +2045,56 @@ impl App {
             hybrid.text_dirty = true;
         }
     }
+    fn touch_position(&self, surface: &wl_surface::WlSurface, x: f64, y: f64) -> Option<(f64, f64)> {
+        let origin = if surface == &self.surface {
+            (0, 0)
+        } else if let Some((_, rect)) = self
+            .state
+            .independent_surface
+            .as_ref()
+            .filter(|(s, _)| s == surface)
+        {
+            (rect.x, rect.y)
+        } else if let Some(card) = self.solid_cards.iter().find(|card| &card.surface == surface) {
+            (card.rect.x, card.rect.y)
+        } else if let Some(rect) = self.solid_cards.iter().find_map(|card| {
+            card.corners.iter().enumerate().find_map(|(index, plane)| {
+                plane
+                    .as_ref()
+                    .filter(|plane| &plane.surface == surface)
+                    .map(|_| card.corner_bounds(index))
+            })
+        }) {
+            (rect.x, rect.y)
+        } else if let Some(hybrid) = &self.hybrid {
+            let planes = [
+                hybrid.title.as_ref(),
+                hybrid.text.as_ref(),
+                hybrid.overlay.as_ref(),
+                hybrid.ghost.as_ref(),
+            ];
+            if let Some(plane) = planes
+                .into_iter()
+                .flatten()
+                .find(|plane| &plane.surface == surface)
+            {
+                (plane.bounds.x, plane.bounds.y)
+            } else if let Some(plane) = hybrid
+                .panels
+                .iter()
+                .flatten()
+                .find(|plane| &plane.surface == surface)
+            {
+                (plane.bounds.x, plane.bounds.y)
+            } else {
+                return None;
+            }
+        } else {
+            return None;
+        };
+        Some((x + f64::from(origin.0), y + f64::from(origin.1)))
+    }
+
     fn handle_press(&mut self, serial: u32, x: f64, y: f64) -> bool {
         if self.borderless {
             if let Some(edge) = resize_edge(self.width, self.height, x, y) {
@@ -2263,6 +2408,7 @@ impl App {
             scroll_scratch: Vec::new(),
             right_scratch: Vec::new(),
             motion_scratch: Vec::new(),
+            touch_scratch: Vec::new(),
             overlay_rect: None,
             overlay_dirty: false,
             ghost_rect: None,
@@ -3313,6 +3459,31 @@ impl App {
             if std::mem::take(&mut self.state.pointer_left) {
                 on_event(state, InputEvent::PointerLeave, &mut self);
             }
+            std::mem::swap(&mut self.state.touch_events, &mut self.touch_scratch);
+            for i in 0..self.touch_scratch.len() {
+                match self.touch_scratch[i].clone() {
+                    TouchEvent::Down { serial, surface, x, y } => {
+                        if let Some((x, y)) = self.touch_position(&surface, x, y) {
+                            if !self.handle_press(serial, x, y) {
+                                on_event(
+                                    state,
+                                    InputEvent::TouchDown { serial, x, y },
+                                    &mut self,
+                                );
+                            }
+                        }
+                    }
+                    TouchEvent::Motion { surface, x, y } => {
+                        if let Some((x, y)) = self.touch_position(&surface, x, y) {
+                            on_event(state, InputEvent::TouchMove { x, y }, &mut self);
+                        }
+                    }
+                    TouchEvent::Up => on_event(state, InputEvent::TouchUp, &mut self),
+                    TouchEvent::Cancel => on_event(state, InputEvent::TouchCancel, &mut self),
+                }
+            }
+            self.touch_scratch.clear();
+            std::mem::swap(&mut self.state.touch_events, &mut self.touch_scratch);
             std::mem::swap(&mut self.state.keys, &mut self.key_scratch);
             for i in 0..self.key_scratch.len() {
                 let key = self.key_scratch[i];
@@ -3374,6 +3545,18 @@ impl App {
             }
             self.press_scratch.clear();
             std::mem::swap(&mut self.state.presses, &mut self.press_scratch);
+            std::mem::swap(&mut self.state.touch_events, &mut self.touch_scratch);
+            for i in 0..self.touch_scratch.len() {
+                if let TouchEvent::Down { serial, surface, x, y } = self.touch_scratch[i].clone() {
+                    if let Some((x, y)) = self.touch_position(&surface, x, y) {
+                        if !self.handle_press(serial, x, y) {
+                            on_click(&mut self, x, y);
+                        }
+                    }
+                }
+            }
+            self.touch_scratch.clear();
+            std::mem::swap(&mut self.state.touch_events, &mut self.touch_scratch);
             if self.state.close {
                 break;
             }

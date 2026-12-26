@@ -1,6 +1,7 @@
 use crate::clipboard;
 use crate::fs::{self, Entry, LoadResult, SortKey};
 use crate::state::*;
+use crate::theme::Theme;
 use rgui_core::Rect;
 use rgui_wayland::App;
 use std::{
@@ -11,6 +12,44 @@ use std::{
 };
 
 impl Files {
+    pub(crate) fn handle_touch_down(&mut self, app: &mut App, serial: u32, x: f64, y: f64) {
+        self.touch = Some(TouchGesture {
+            start: (x, y),
+            last: (x, y),
+            scrolling: false,
+        });
+        self.handle_click(app, serial, x, y, false, false);
+    }
+
+    pub(crate) fn handle_touch_move(&mut self, app: &mut App, x: f64, y: f64) {
+        let Some(gesture) = self.touch.as_mut() else { return };
+        match gesture.advance(x, y, self.layout.rows) {
+            TouchMotion::Scroll(delta) => {
+                self.drag = None;
+                self.last_click = None;
+                self.clear_ghost(app);
+                self.scroll_by(delta, app);
+            }
+            TouchMotion::Move => self.handle_pointer_move(app, x, y, false),
+            TouchMotion::Wait => {}
+        }
+    }
+
+    pub(crate) fn handle_touch_up(&mut self, app: &mut App) {
+        if let Some(gesture) = self.touch.take() {
+            if !gesture.scrolling {
+                self.handle_pointer_up(app, gesture.last.0, gesture.last.1, false);
+            }
+        }
+    }
+
+    pub(crate) fn handle_touch_cancel(&mut self, app: &mut App) {
+        self.touch = None;
+        self.drag = None;
+        self.clear_ghost(app);
+        self.request_drag_repaint(app);
+    }
+
     pub(crate) fn sync_overlay(&mut self, app: &mut App) {
         let rect = if let Some(menu) = &self.menu {
             let (main, sub) = menu_rects(menu, &self.layout);
@@ -815,6 +854,9 @@ impl Files {
         self.selection_changed(app);
     }
     pub(crate) fn drop_target_now(&self, x: f64, y: f64) -> Option<DropTarget> {
+        if self.settings_open && self.layout.themes_rect().contains(x, y) {
+            return None;
+        }
         drop_target_at(
             &self.layout,
             &self.places,
@@ -1568,6 +1610,39 @@ impl Files {
             self.handle_menu_click(app, x, y);
             return;
         }
+        if self.layout.settings_rect().contains(x, y) {
+            self.settings_open = !self.settings_open;
+            app.request_repaint(self.layout.sidebar);
+            return;
+        }
+        if self.settings_open {
+            if self.layout.themes_rect().contains(x, y) {
+                if self.layout.themes_rect().h < 116 {
+                    return;
+                }
+                if let Some(row) = (0..4).find(|row| self.layout.theme_row_rect(*row).contains(x, y)) {
+                    if let Some(theme) = Theme::at(self.theme_scroll + row) {
+                        if theme != self.theme {
+                            self.theme = theme;
+                            app.set_background(theme.palette().list);
+                            if let Err(error) = theme.save_preference() {
+                                self.error = Some(format!("Could not save theme: {error}"));
+                                self.notice = None;
+                            }
+                            for region in self.layout.regions() {
+                                app.request_repaint(region);
+                            }
+                            if self.overlay_rect.is_some() {
+                                app.request_overlay_repaint();
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+            self.settings_open = false;
+            app.request_repaint(self.layout.sidebar);
+        }
         if self.layout.close_rect().contains(x, y) {
             app.close();
             return;
@@ -1658,7 +1733,7 @@ impl Files {
                 .places
                 .iter()
                 .enumerate()
-                .find(|(i, _)| self.layout.side_item_rect(*i).contains(x, y))
+                .find(|(i, _)| self.layout.place_visible(*i, false) && self.layout.side_item_rect(*i).contains(x, y))
                 .map(|(i, _)| i)
             {
                 let path = self.places[index].path.clone();
@@ -1680,6 +1755,11 @@ impl Files {
         }
         if self.menu.is_some() {
             self.handle_menu_key(app, code);
+            return;
+        }
+        if self.settings_open && code == 1 {
+            self.settings_open = false;
+            app.request_repaint(self.layout.sidebar);
             return;
         }
         if self.editing {
@@ -1832,12 +1912,28 @@ impl Files {
         if self.menu.is_some() || self.dialog.is_some() {
             return;
         }
+        if self.settings_open && self.layout.themes_rect().contains(x, y) {
+            let max = Theme::count().saturating_sub(4);
+            let next = if dy > 0.0 {
+                self.theme_scroll.saturating_add(1).min(max)
+            } else if dy < 0.0 {
+                self.theme_scroll.saturating_sub(1)
+            } else {
+                self.theme_scroll
+            };
+            if next != self.theme_scroll {
+                self.theme_scroll = next;
+                app.request_repaint(self.layout.sidebar);
+            }
+            return;
+        }
         if self.layout.list.contains(x, y) {
             let delta = (dy * 24.0).round() as i32;
             self.scroll_by(delta, app);
         }
     }
     pub(crate) fn handle_resize(&mut self, app: &mut App, width: u32, height: u32) {
+        self.touch = None;
         self.close_popups(app);
         self.drag = None;
         self.clear_ghost(app);

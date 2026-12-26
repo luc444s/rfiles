@@ -5,6 +5,7 @@ mod format;
 mod fs;
 mod paint;
 mod state;
+mod theme;
 
 use fs::SortKey;
 use rgui_draw::font::Font;
@@ -28,10 +29,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .find(|arg| !arg.starts_with("--"))
         .map(PathBuf::from);
     let font = Font::from_bytes(FONT_BYTES)?;
+    let theme = theme::Theme::load_preference();
     let mut app = App::new_borderless(760, 500)?;
     app.set_window_title("rfiles");
     app.set_app_id("rfiles");
-    app.set_background(LIST_BG);
+    app.set_background(theme.palette().list);
     let hybrid = app.enable_hybrid();
     let requested_scale = std::env::var("RFILES_SCALE")
         .ok()
@@ -72,6 +74,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         layout,
         fonts: Fonts { small, body, title },
         places: fs::places(),
+        theme,
+        settings_open: false,
+        theme_scroll: 0,
         current: None,
         current_display: String::new(),
         entries: Vec::new(),
@@ -99,6 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         trace,
         clipboard: None,
         drag: None,
+        touch: None,
         external_drag: None,
         ghost: None,
         exported: None,
@@ -146,6 +152,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 state.handle_pointer_up(app, x, y, ctrl)
             }
             InputEvent::PointerLeave => state.handle_pointer_leave(app),
+            InputEvent::TouchDown { serial, x, y } => state.handle_touch_down(app, serial, x, y),
+            InputEvent::TouchMove { x, y } => state.handle_touch_move(app, x, y),
+            InputEvent::TouchUp => state.handle_touch_up(app),
+            InputEvent::TouchCancel => state.handle_touch_cancel(app),
             InputEvent::DragEnter { x, y, accepts } => {
                 state.handle_drag_enter(app, x, y, accepts)
             }

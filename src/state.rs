@@ -1,4 +1,5 @@
 use crate::fs::{self, Entry, LoadResult, Place, SortKey};
+use crate::theme::Theme;
 use rgui_core::{Color, Rect};
 use rgui_draw::font::Strike;
 use std::{
@@ -144,6 +145,33 @@ impl Layout {
             self.sidebar.w.saturating_sub(16),
             28,
         )
+    }
+    pub(crate) fn settings_rect(&self) -> Rect {
+        let h = if self.sidebar.h >= 36 { 28 } else { 0 };
+        Rect::new(
+            self.sidebar.x + 8,
+            self.sidebar.y + (self.sidebar.h as i32 - 36).max(0),
+            self.sidebar.w.saturating_sub(16),
+            h,
+        )
+    }
+    pub(crate) fn themes_rect(&self) -> Rect {
+        let settings = self.settings_rect();
+        let h = 120.min((settings.y - self.sidebar.y - 8).max(0));
+        Rect::new(settings.x, settings.y - h - 4, settings.w, h as u32)
+    }
+    pub(crate) fn theme_row_rect(&self, row: usize) -> Rect {
+        let area = self.themes_rect();
+        Rect::new(area.x + 4, area.y + 14 + row as i32 * 25, area.w.saturating_sub(8), 24)
+    }
+    pub(crate) fn place_visible(&self, index: usize, settings_open: bool) -> bool {
+        let item = self.side_item_rect(index);
+        let limit = if settings_open {
+            self.themes_rect().y
+        } else {
+            self.settings_rect().y
+        };
+        item.y + item.h as i32 <= limit
     }
     pub(crate) fn name_x(&self) -> i32 {
         self.list.x + 38
@@ -363,6 +391,33 @@ pub(crate) struct DragState {
     pub(crate) copy: bool,
     pub(crate) collapse: Option<usize>,
 }
+pub(crate) struct TouchGesture {
+    pub(crate) start: (f64, f64),
+    pub(crate) last: (f64, f64),
+    pub(crate) scrolling: bool,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TouchMotion {
+    Scroll(i32),
+    Move,
+    Wait,
+}
+impl TouchGesture {
+    pub(crate) fn advance(&mut self, x: f64, y: f64, rows: Rect) -> TouchMotion {
+        let (dx, dy) = (x - self.start.0, y - self.start.1);
+        let in_rows = rows.contains(self.start.0, self.start.1);
+        let previous_y = self.last.1;
+        self.last = (x, y);
+        if in_rows && (self.scrolling || (dy.abs() > 8.0 && dy.abs() > dx.abs())) {
+            self.scrolling = true;
+            TouchMotion::Scroll((previous_y - y).round() as i32)
+        } else if !in_rows || (dx.abs() > 10.0 && dx.abs() > dy.abs()) {
+            TouchMotion::Move
+        } else {
+            TouchMotion::Wait
+        }
+    }
+}
 pub(crate) struct ExternalDrag {
     pub(crate) accepts: bool,
     pub(crate) target: Option<DropTarget>,
@@ -392,7 +447,9 @@ pub(crate) fn drop_target_at(
     x: f64,
     y: f64,
 ) -> Option<DropTarget> {
-    if let Some(place) = (0..places.len()).find(|index| layout.side_item_rect(*index).contains(x, y)) {
+    if let Some(place) = (0..places.len()).find(|index| {
+        layout.place_visible(*index, false) && layout.side_item_rect(*index).contains(x, y)
+    }) {
         return Some(DropTarget::Place(place));
     }
     if let Some(row) = layout.row_at(x, y, scroll, entries.len()) {
@@ -479,6 +536,9 @@ pub(crate) struct Files {
     pub(crate) layout: Layout,
     pub(crate) fonts: Fonts,
     pub(crate) places: Vec<Place>,
+    pub(crate) theme: Theme,
+    pub(crate) settings_open: bool,
+    pub(crate) theme_scroll: usize,
     pub(crate) current: Option<PathBuf>,
     pub(crate) current_display: String,
     pub(crate) entries: Vec<Entry>,
@@ -506,6 +566,7 @@ pub(crate) struct Files {
     pub(crate) trace: bool,
     pub(crate) clipboard: Option<Clipboard>,
     pub(crate) drag: Option<DragState>,
+    pub(crate) touch: Option<TouchGesture>,
     pub(crate) external_drag: Option<ExternalDrag>,
     pub(crate) ghost: Option<GhostIcon>,
     pub(crate) exported: Option<Vec<PathBuf>>,
@@ -528,6 +589,18 @@ pub(crate) struct Files {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn touch_scroll_uses_initial_row_and_tracks_incremental_motion() {
+        let rows = Rect::new(188, 74, 400, 400);
+        let mut gesture = TouchGesture { start: (240.0, 150.0), last: (240.0, 150.0), scrolling: false };
+        assert_eq!(gesture.advance(242.0, 154.0, rows), TouchMotion::Wait);
+        assert_eq!(gesture.advance(243.0, 170.0, rows), TouchMotion::Scroll(-16));
+        assert_eq!(gesture.advance(244.0, 180.0, rows), TouchMotion::Scroll(-10));
+        assert!(gesture.scrolling);
+        let mut drag = TouchGesture { start: (240.0, 150.0), last: (240.0, 150.0), scrolling: false };
+        assert_eq!(drag.advance(254.0, 152.0, rows), TouchMotion::Move);
+        assert!(!drag.scrolling);
+    }
     #[test]
         fn layout_regions_partition_the_window_without_overlap() {
         let l = Layout::new(900, 600, 0);
@@ -573,7 +646,7 @@ mod tests {
         );
     }
     #[test]
-        fn context_menu_geometry_stays_inside_window_and_hit_tests() {
+    fn context_menu_geometry_stays_inside_window_and_hit_tests() {
         let layout = Layout::new(760, 500, 0);
         let menu = Menu {
             x: 750,
@@ -622,6 +695,28 @@ mod tests {
             labels,
             ["New Folder...", "New Window", "Open With", "Paste", "Properties"]
         );
+    }
+    #[test]
+    fn settings_footer_and_theme_rows_do_not_overlap_visible_places() {
+        let layout = Layout::new(760, 500, 0);
+        let settings = layout.settings_rect();
+        let panel = layout.themes_rect();
+        assert!(layout.sidebar.intersect(settings) == settings);
+        assert!(layout.sidebar.intersect(panel) == panel);
+        assert!(panel.y + panel.h as i32 <= settings.y);
+        for row in 0..4 {
+            let rect = layout.theme_row_rect(row);
+            assert!(panel.intersect(rect) == rect);
+        }
+        for index in 0..20 {
+            let place = layout.side_item_rect(index);
+            if layout.place_visible(index, true) {
+                assert!(place.y + place.h as i32 <= panel.y);
+            }
+            if layout.place_visible(index, false) {
+                assert!(place.y + place.h as i32 <= settings.y);
+            }
+        }
     }
     #[test]
         fn drop_targets_resolve_sidebar_folders_and_reject_files_and_background() {

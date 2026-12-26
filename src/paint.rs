@@ -1,6 +1,7 @@
 use crate::format::{self, StackString};
 use crate::fs::{Entry, SortKey};
 use crate::state::*;
+use crate::theme::{Palette, Theme};
 use rgui_core::{Color, Rect};
 use rgui_draw::font::Strike;
 use rgui_draw::Canvas;
@@ -10,6 +11,7 @@ struct Painter<'a, 'b> {
     canvas: &'a mut Canvas<'b>,
     region: Rect,
     scale: u32,
+    palette: Palette,
 }
 impl Painter<'_, '_> {
     fn sx(&self, x: i32) -> i32 {
@@ -34,7 +36,7 @@ impl Painter<'_, '_> {
         let s = self.scale;
         self.canvas.fill(
             Rect::new(self.sx(x), self.sy(y), w as u32 * s, h as u32 * s),
-            color,
+            self.palette.resolve(color),
         );
     }
     fn rounded(&mut self, x: i32, y: i32, w: i32, h: i32, radius: u32, color: Color) {
@@ -45,7 +47,7 @@ impl Painter<'_, '_> {
         self.canvas.rounded_rect(
             Rect::new(self.sx(x), self.sy(y), w as u32 * s, h as u32 * s),
             radius * s,
-            color,
+            self.palette.resolve(color),
         );
     }
     fn circle(&mut self, x: i32, y: i32, d: i32, color: Color) {
@@ -54,7 +56,7 @@ impl Painter<'_, '_> {
         }
         let s = self.scale;
         self.canvas
-            .circle(self.sx(x), self.sy(y), d as u32 * s, color);
+            .circle(self.sx(x), self.sy(y), d as u32 * s, self.palette.resolve(color));
     }
     fn border_rect(&mut self, x: i32, y: i32, w: i32, h: i32, t: i32, color: Color) {
         self.fill(x, y, w, t, color);
@@ -69,7 +71,12 @@ impl Painter<'_, '_> {
         let sx = self.sx(x);
         let sy = self.sy(baseline);
         self.canvas
-            .draw_text(&strike_copy(font), text, sx, sy, color);
+            .draw_text(&strike_copy(font), text, sx, sy, self.palette.resolve(color));
+    }
+    fn text_on_accent(&mut self, font: &Strike<'_>, x: i32, baseline: i32, text: &str) {
+        let sx = self.sx(x);
+        let sy = self.sy(baseline);
+        self.canvas.draw_text(&strike_copy(font), text, sx, sy, self.palette.on_accent);
     }
     fn text_width(&self, font: &Strike<'_>, text: &str) -> i32 {
         font.measure(text).0.div_ceil(self.scale) as i32
@@ -196,6 +203,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         canvas,
         region,
         scale,
+        palette: state.theme.palette(),
     };
     if let Some(ghost) = state.ghost.as_ref() {
         if ghost.rect == region {
@@ -534,13 +542,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         DialogKind::Input { action, .. } => *action,
     };
     let aw = p.text_width(&fonts.body, action);
-    p.text(
-        &fonts.body,
-        ok.x + (ok.w as i32 - aw) / 2,
-        ok.y + 19,
-        action,
-        Color::rgb(255, 255, 255),
-    );
+    p.text_on_accent(&fonts.body, ok.x + (ok.w as i32 - aw) / 2, ok.y + 19, action);
 }
 
 fn draw_close(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout) {
@@ -576,7 +578,7 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
     }
     for (i, place) in state.places.iter().enumerate() {
         let item = l.side_item_rect(i);
-        if item.y + item.h as i32 > l.sidebar.y + l.sidebar.h as i32 {
+        if !l.place_visible(i, state.settings_open) {
             continue;
         }
         let selected = state
@@ -599,6 +601,47 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
             item.w as i32 - 38,
             if selected || drop { ACCENT } else { TEXT },
         );
+    }
+    let settings = l.settings_rect();
+    if settings.h == 0 || settings.y + settings.h as i32 > l.sidebar.y + l.sidebar.h as i32 {
+        return;
+    }
+    p.fill(settings.x, settings.y - 6, settings.w as i32, 1, BORDER);
+    if state.settings_open {
+        p.rounded(settings.x, settings.y, settings.w as i32, 28, 7, SELECT);
+    }
+    // A tiny gear, drawn without additional assets.
+    let cx = settings.x + 17;
+    let cy = settings.y + 14;
+    p.circle(cx - 6, cy - 6, 12, MUTED);
+    p.circle(cx - 3, cy - 3, 6, SIDE_BG);
+    for (dx, dy, w, h) in [(-1, -9, 3, 4), (-1, 5, 3, 4), (-9, -1, 4, 3), (5, -1, 4, 3)] {
+        p.fill(cx + dx, cy + dy, w, h, MUTED);
+    }
+    p.text(&fonts.body, settings.x + 32, settings.y + 19, "Settings",
+        if state.settings_open { ACCENT } else { TEXT });
+    if !state.settings_open {
+        return;
+    }
+    let area = l.themes_rect();
+    if area.h < 116 {
+        return;
+    }
+    p.rounded(area.x, area.y, area.w as i32, area.h as i32, 8, FIELD);
+    p.text(&fonts.small, area.x + 10, area.y + 12, "THEME", MUTED);
+    for row in 0..4 {
+        let Some(theme) = Theme::at(state.theme_scroll + row) else { break };
+        let r = l.theme_row_rect(row);
+        if state.theme == theme {
+            p.rounded(r.x, r.y, r.w as i32, r.h as i32, 5, SELECT);
+            p.circle(r.x + 8, r.y + 8, 8, ACCENT);
+        } else {
+            p.circle(r.x + 9, r.y + 9, 6, MUTED);
+        }
+        p.text_fit(&fonts.small, r.x + 24, r.y + 17, theme.label(), r.w as i32 - 30, TEXT);
+    }
+    if Theme::count() > 4 {
+        p.text(&fonts.small, area.x + area.w as i32 - 22, area.y + 12, "...", MUTED);
     }
 }
 

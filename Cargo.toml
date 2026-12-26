@@ -13,3 +13,4 @@ rgui-wayland = { package = "rfiles-rgui-wayland", path = "vendor/rgui-wayland" }
 
 [build-dependencies]
 rgui-fontc = { package = "rfiles-rgui-fontc", path = "vendor/rgui-fontc" }
+serde_json = "1"

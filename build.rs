@@ -1,6 +1,117 @@
-use std::{env, fs, path::PathBuf};
+use std::{collections::HashSet, env, fmt::Write, fs, path::PathBuf};
+
+const ROLES: &[&str] = &[
+    "top",
+    "side",
+    "list",
+    "status",
+    "border",
+    "text",
+    "muted",
+    "faint",
+    "accent",
+    "select",
+    "field",
+    "folder",
+    "folder_tab",
+    "paper",
+    "paper_edge",
+    "close_bg",
+    "close_ink",
+    "surface",
+    "header",
+    "cursor",
+    "error",
+    "on_accent",
+];
+
+fn compile_themes(out: &std::path::Path) {
+    println!("cargo:rerun-if-changed=themes");
+    let mut paths: Vec<_> = fs::read_dir("themes")
+        .expect("themes directory is required")
+        .map(|entry| entry.expect("invalid themes directory").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    paths.sort();
+    let mut names: HashSet<String> = ["Light", "Dark", "Catppuccin", "Nord"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let mut code = String::from("const CUSTOM_THEMES: &[(&str, Palette)] = &[\n");
+    for path in paths {
+        println!("cargo:rerun-if-changed={}", path.display());
+        let data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap())
+            .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        let obj = data
+            .as_object()
+            .unwrap_or_else(|| panic!("{}: expected object", path.display()));
+        assert!(
+            obj.keys().all(|key| key == "name" || key == "colors"),
+            "{}: unknown top-level key",
+            path.display()
+        );
+        let name = obj
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or_else(|| panic!("{}: missing name", path.display()));
+        assert!(
+            !name.trim().is_empty() && name.len() <= 32 && !name.chars().any(char::is_control),
+            "{}: name must be 1–32 characters without control characters",
+            path.display()
+        );
+        assert!(
+            names.insert(name.to_owned()),
+            "{}: duplicate theme name {name}",
+            path.display()
+        );
+        let colors = obj
+            .get("colors")
+            .and_then(|v| v.as_object())
+            .unwrap_or_else(|| panic!("{}: missing colors object", path.display()));
+        assert_eq!(
+            colors.len(),
+            ROLES.len(),
+            "{}: expected exactly {} colors",
+            path.display(),
+            ROLES.len()
+        );
+        writeln!(code, "    ({name:?}, Palette {{").unwrap();
+        for role in ROLES {
+            let hex = colors
+                .get(*role)
+                .and_then(|v| v.as_str())
+                .unwrap_or_else(|| panic!("{}: missing color {role}", path.display()));
+            assert!(
+                hex.len() == 7
+                    && hex.starts_with('#')
+                    && hex[1..].bytes().all(|b| b.is_ascii_hexdigit()),
+                "{}: {role} must be #RRGGBB",
+                path.display()
+            );
+            let value = u32::from_str_radix(&hex[1..], 16).unwrap();
+            writeln!(
+                code,
+                "        {role}: rgb({}, {}, {}),",
+                value >> 16,
+                (value >> 8) & 255,
+                value & 255
+            )
+            .unwrap();
+        }
+        assert!(
+            colors.keys().all(|key| ROLES.contains(&key.as_str())),
+            "{}: unknown color role",
+            path.display()
+        );
+        code.push_str("    }),\n");
+    }
+    code.push_str("];\n");
+    fs::write(out.join("rfiles_themes.rs"), code).unwrap();
+}
 
 fn main() {
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    compile_themes(&out);
     println!("cargo:rerun-if-changed=assets/Quicksand-Regular.ttf");
     let options = rgui_fontc::Options {
         // Logical 12/14/16 at integer output scales 1 and 2.
@@ -12,9 +123,5 @@ fn main() {
     };
     let bytes =
         rgui_fontc::compile(&fs::read("assets/Quicksand-Regular.ttf").unwrap(), &options).unwrap();
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("rfiles.rfont"),
-        bytes,
-    )
-    .unwrap();
+    fs::write(out.join("rfiles.rfont"), bytes).unwrap();
 }

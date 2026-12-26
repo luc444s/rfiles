@@ -1,0 +1,27 @@
+{
+  "name": "My Theme",
+  "colors": {
+    "top": "#202630",
+    "side": "#28303c",
+    "list": "#1b222c",
+    "status": "#202630",
+    "border": "#45505d",
+    "text": "#edf2f7",
+    "muted": "#aab7c5",
+    "faint": "#7d8998",
+    "accent": "#8ac8ea",
+    "select": "#3a5569",
+    "field": "#353f4b",
+    "folder": "#e7ba75",
+    "folder_tab": "#c9955a",
+    "paper": "#e1e7ed",
+    "paper_edge": "#9caab8",
+    "close_bg": "#353f4b",
+    "close_ink": "#edf2f7",
+    "surface": "#303946",
+    "header": "#28303c",
+    "cursor": "#344554",
+    "error": "#f38c91",
+    "on_accent": "#1b222c"
+  }
+}

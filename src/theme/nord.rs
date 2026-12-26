@@ -1,0 +1,26 @@
+use super::{rgb, Palette};
+
+pub(super) const PALETTE: Palette = Palette {
+    top: rgb(46, 52, 64),
+    side: rgb(59, 66, 82),
+    list: rgb(36, 42, 52),
+    status: rgb(46, 52, 64),
+    border: rgb(76, 86, 106),
+    text: rgb(236, 239, 244),
+    muted: rgb(180, 191, 207),
+    faint: rgb(132, 146, 165),
+    accent: rgb(136, 192, 208),
+    select: rgb(67, 83, 100),
+    field: rgb(67, 76, 92),
+    folder: rgb(235, 203, 139),
+    folder_tab: rgb(208, 168, 107),
+    paper: rgb(216, 222, 233),
+    paper_edge: rgb(129, 145, 169),
+    close_bg: rgb(67, 76, 92),
+    close_ink: rgb(236, 239, 244),
+    surface: rgb(59, 66, 82),
+    header: rgb(53, 60, 75),
+    cursor: rgb(58, 71, 88),
+    error: rgb(191, 97, 106),
+    on_accent: rgb(36, 42, 52),
+};
