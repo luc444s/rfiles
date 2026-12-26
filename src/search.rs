@@ -139,7 +139,7 @@ impl Files {
         self.search_cancel = Some(Arc::clone(&cancelled));
         self.search.searching = true;
 
-        if has_corpus {
+        let started = if has_corpus {
             let corpus = Arc::clone(self.search.recursive.corpus.as_ref().unwrap());
             let previous = &self.search.recursive.query;
             let extend = !previous.is_empty()
@@ -154,7 +154,7 @@ impl Files {
                 query,
                 seed,
                 cancelled,
-            );
+            )
         } else {
             self.search.recursive = RecursiveSearch {
                 corpus: None,
@@ -170,7 +170,12 @@ impl Files {
                 show_hidden,
                 query,
                 cancelled,
-            );
+            )
+        };
+        if let Err(error) = started {
+            self.search.searching = false;
+            self.search_cancel = None;
+            self.search.error = Some(format!("Could not start search: {error}"));
         }
         self.repaint_search(app);
         app.request_repaint(self.layout.rows);

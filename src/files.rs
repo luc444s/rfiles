@@ -153,9 +153,12 @@ impl Files {
     pub(crate) fn handle_task_result(&mut self, app: &mut App, result: fs::TaskResult) {
         let id = result.id;
         let is_error = result.result.is_err();
-        let message = match result.result {
-            Ok(message) => message,
-            Err((path, error)) => format!("{}: {error}", path.display()),
+        let (message, confirm_message) = match result.result {
+            Ok(message) => (message, None),
+            Err((path, error)) => match error.strip_prefix(fs::CONFIRM_DELETE_PREFIX) {
+                Some(reason) => (reason.to_string(), Some(reason.to_string())),
+                None => (format!("{}: {error}", path.display()), None),
+            },
         };
         if self.drop_finish_id == Some(id) {
             self.drop_finish_id = None;
@@ -194,6 +197,25 @@ impl Files {
                 self.undo_stack.push(op);
                 self.redo_stack.clear();
             }
+        }
+        if let Some(reason) = confirm_message {
+            self.history_pending = None;
+            self.error = None;
+            self.notice = None;
+            self.dialog = Some(Dialog {
+                kind: DialogKind::ConfirmUndo,
+                title: "Confirm Undo".into(),
+                text: reason.clone(),
+                error: None,
+                lines: vec![
+                    "The copied item was modified externally.".into(),
+                    reason,
+                    "Delete it anyway?".into(),
+                ],
+            });
+            self.sync_overlay(app);
+            app.request_repaint(self.layout.status);
+            return;
         }
         if let Some(path) = self.current.clone() {
             self.request_load(app, path, Action::Reload);
@@ -534,6 +556,18 @@ impl Files {
             DialogKind::Properties => {
                 self.sync_overlay(app);
                 return;
+            }
+            DialogKind::ConfirmUndo => {
+                if self.history_pending.is_some() {
+                    Err("History operation already in progress".to_string())
+                } else if let Some(op) = self.undo_stack.last().cloned() {
+                    if let Some(id) = self.queue_task(app, fs::Task::ForceUndo { op }) {
+                        self.history_pending = Some((id, HistoryDirection::Undo));
+                    }
+                    Ok(())
+                } else {
+                    Err("Nothing to undo".to_string())
+                }
             }
             DialogKind::Input { purpose, .. } => match purpose {
                 InputPurpose::NewFolder { dir } => {
@@ -1612,6 +1646,15 @@ impl Files {
             if code == 1 || code == 28 || code == 96 {
                 self.dialog = None;
                 self.sync_overlay(app);
+            }
+            return;
+        }
+        if matches!(dialog.kind, DialogKind::ConfirmUndo) {
+            if code == 1 {
+                self.dialog = None;
+                self.sync_overlay(app);
+            } else if code == 28 || code == 96 {
+                self.submit_dialog(app);
             }
             return;
         }

@@ -28,9 +28,13 @@ El motor vive en `src/rsearch/` y se exporta también como biblioteca
   y cada entrada ocupa 8 bytes (offset `u32`, longitud `u16`, flags `u16`); el
   texto lossy solo se guarda aparte para nombres no UTF-8. No sigue enlaces
   simbólicos a directorios para evitar ciclos.
-- `rsearch::worker`: hilo de trabajo de vida corta por búsqueda recursiva o
-  re-puntuación; se cancela de inmediato al cambiar la consulta, modo, carpeta
-  o cerrar la búsqueda. No hay hilo residente cuando no se busca.
+- `rsearch::worker`: como máximo un hilo de trabajo activo, creado bajo
+  demanda y terminado al vaciar la cola. Los trabajos cancelados en cola se
+  descartan; si la creación del hilo falla se muestra un error controlado en
+  la barra de estado. No hay hilo residente cuando no se busca.
+- El arena de rutas comprueba los límites de entrada (`u16`) y de offset
+  (`u32`, 4 GiB); en lugar de desbordar devuelve un error de búsqueda
+  controlado.
 - `rsearch::global::GlobalIndex`: punto de extensión para un futuro índice
   global persistente con `mmap`. En esta fase no se crea ni mantiene ningún
   índice global en disco; la interfaz ya permite enchufar un proveedor de

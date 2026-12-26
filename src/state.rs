@@ -317,6 +317,7 @@ pub(crate) fn dialog_rect(layout: &Layout, dialog: &Dialog) -> Rect {
     let wanted = match dialog.kind {
         DialogKind::Input { .. } => 168,
         DialogKind::Properties => 300,
+        DialogKind::ConfirmUndo => 190,
     };
     let h = wanted.min(layout.height - 16).max(120);
     Rect::new(
@@ -608,6 +609,7 @@ pub(crate) enum DialogKind {
         action: &'static str,
     },
     Properties,
+    ConfirmUndo,
 }
 pub(crate) struct Dialog {
     pub(crate) kind: DialogKind,

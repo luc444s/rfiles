@@ -1,8 +1,9 @@
 //! Filesystem model and on-demand worker. No GUI or Wayland types live here.
 use std::{
     cmp::Ordering,
-    ffi::OsString,
-    fs, io,
+    ffi::{CString, OsString},
+    fs,
+    io::{self, Write as _},
     os::unix::ffi::{OsStrExt, OsStringExt},
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
@@ -287,9 +288,27 @@ pub enum Task {
     Undo {
         op: UndoOp,
     },
+    ForceUndo {
+        op: UndoOp,
+    },
     Redo {
         op: UndoOp,
     },
+}
+
+/// Prefix used by the worker to request explicit confirmation before
+/// deleting a copy that no longer matches the snapshot captured at copy time.
+pub(crate) const CONFIRM_DELETE_PREFIX: &str = "confirmation required: ";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FileStamp {
+    path: PathBuf,
+    kind: u8,
+    mode: u32,
+    len: u64,
+    mtime: i64,
+    mtime_nsec: i64,
+    symlink: Option<OsString>,
 }
 
 #[derive(Clone)]
@@ -312,6 +331,9 @@ pub enum UndoOp {
     Transfer {
         pairs: Vec<(PathBuf, PathBuf)>,
         cut: bool,
+        /// Recursive metadata snapshot of each copied target. Empty entries
+        /// mean verification was unavailable and force a confirmation prompt.
+        expected: Vec<Vec<FileStamp>>,
     },
     Trash {
         entries: Vec<TrashEntry>,
@@ -361,14 +383,26 @@ pub fn spawn_task(
             Task::Transfer { paths, dest, cut } => {
                 let result = transfer(&paths, &dest, cut);
                 let undo = result.as_ref().ok().map(|_| {
-                    let pairs = paths
+                    let pairs: Vec<(PathBuf, PathBuf)> = paths
                         .iter()
                         .filter_map(|src| {
                             src.file_name()
                                 .map(|name| (src.clone(), dest.join(name)))
                         })
                         .collect();
-                    UndoOp::Transfer { pairs, cut }
+                    let expected = if cut {
+                        Vec::new()
+                    } else {
+                        pairs
+                            .iter()
+                            .map(|(_, target)| snapshot_tree(target).unwrap_or_default())
+                            .collect()
+                    };
+                    UndoOp::Transfer {
+                        pairs,
+                        cut,
+                        expected,
+                    }
                 });
                 (result, undo)
             }
@@ -412,6 +446,7 @@ pub fn spawn_task(
                 (result, None)
             }
             Task::Undo { op } => (op.undo(), None),
+            Task::ForceUndo { op } => (op.undo_forced(), None),
             Task::Redo { op } => (op.redo(), None),
         };
         let _ = sender.send(TaskResult { id, result, undo });
@@ -454,12 +489,75 @@ fn new_folder(dir: &Path, name: &str) -> Result<String, (PathBuf, String)> {
     Ok(format!("Created folder {name}"))
 }
 
-fn rename_path(from: &Path, to: &Path) -> Result<String, (PathBuf, String)> {
-    if fs::symlink_metadata(to).is_ok() {
-        return Err((to.to_path_buf(), "destination already exists".into()));
+/// Atomic rename that never replaces an existing destination on Linux.
+/// Some exotic filesystems reject RENAME_NOREPLACE with EINVAL/EOPNOTSUPP;
+/// only in that case fall back to check-then-rename to preserve compatibility.
+fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    let from_c = CString::new(from.as_os_str().as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
+    let to_c = CString::new(to.as_os_str().as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
+    // SAFETY: both pointers are valid NUL-terminated C strings for the call.
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from_c.as_ptr(),
+            libc::AT_FDCWD,
+            to_c.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 {
+        return Ok(());
     }
-    fs::rename(from, to).map_err(|e| (from.to_path_buf(), e.to_string()))?;
-    Ok("Renamed".into())
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::ENOSYS) | Some(libc::EINVAL) | Some(libc::EOPNOTSUPP) => {
+            if fs::symlink_metadata(to).is_ok() {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "destination already exists",
+                ));
+            }
+            fs::rename(from, to)
+        }
+        _ => Err(error),
+    }
+}
+
+fn rename_path(from: &Path, to: &Path) -> Result<String, (PathBuf, String)> {
+    match rename_no_replace(from, to) {
+        Ok(()) => Ok("Renamed".into()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            Err((to.to_path_buf(), "destination already exists".into()))
+        }
+        Err(error) => Err((from.to_path_buf(), error.to_string())),
+    }
+}
+
+fn copy_file_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
+    use std::io::Read as _;
+    let mut source = fs::File::open(src)?;
+    let mut target = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dst)?;
+    let copied = (|| -> io::Result<()> {
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let read = source.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            target.write_all(&buffer[..read])?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = copied {
+        let _ = fs::remove_file(dst);
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn copy_one(src: &Path, dst: &Path) -> io::Result<()> {
@@ -469,14 +567,28 @@ fn copy_one(src: &Path, dst: &Path) -> io::Result<()> {
         std::os::unix::fs::symlink(target, dst)?;
     } else if meta.is_dir() {
         fs::create_dir(dst)?;
-        for item in fs::read_dir(src)? {
-            let item = item?;
-            copy_one(&item.path(), &dst.join(item.file_name()))?;
+        let copied = (|| -> io::Result<()> {
+            for item in fs::read_dir(src)? {
+                let item = item?;
+                copy_one(&item.path(), &dst.join(item.file_name()))?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = copied {
+            let _ = remove_path(dst);
+            return Err(error);
+        }
+        let _ = fs::set_permissions(dst, fs::Permissions::from_mode(meta.permissions().mode()));
+    } else if meta.is_file() {
+        if let Err(error) = copy_file_exclusive(src, dst) {
+            return Err(error);
         }
         let _ = fs::set_permissions(dst, fs::Permissions::from_mode(meta.permissions().mode()));
     } else {
-        fs::copy(src, dst)?;
-        let _ = fs::set_permissions(dst, fs::Permissions::from_mode(meta.permissions().mode()));
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "unsupported file type",
+        ));
     }
     Ok(())
 }
@@ -501,15 +613,18 @@ fn transfer(paths: &[PathBuf], dest: &Path, cut: bool) -> Result<String, (PathBu
             return Err((src.clone(), "cannot copy a folder into itself".into()));
         }
         if cut {
-            match fs::rename(src, &target) {
+            match rename_no_replace(src, &target) {
                 Ok(()) => {}
-                Err(error) if error.raw_os_error() == Some(18) => {
+                Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
                     copy_one(src, &target).map_err(|e| (src.clone(), e.to_string()))?;
                     if src.is_dir() {
                         fs::remove_dir_all(src).map_err(|e| (src.clone(), e.to_string()))?;
                     } else {
                         fs::remove_file(src).map_err(|e| (src.clone(), e.to_string()))?;
                     }
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    return Err((target, "destination already exists".into()));
                 }
                 Err(error) => return Err((src.clone(), error.to_string())),
             }
@@ -518,6 +633,58 @@ fn transfer(paths: &[PathBuf], dest: &Path, cut: bool) -> Result<String, (PathBu
         }
     }
     Ok(if cut { "Moved".into() } else { "Copied".into() })
+}
+
+/// Recursive metadata snapshot used to detect external edits before undo
+/// deletes a copied target. Includes names, types, sizes, timestamps,
+/// permissions and symlink targets; inode numbers are excluded so redo after
+/// undo remains valid when a fresh copy is created.
+fn snapshot_tree(root: &Path) -> io::Result<Vec<FileStamp>> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), PathBuf::new())];
+    while let Some((path, relative)) = stack.pop() {
+        let meta = fs::symlink_metadata(&path)?;
+        let file_type = meta.file_type();
+        let kind = if file_type.is_symlink() {
+            3
+        } else if file_type.is_dir() {
+            1
+        } else if file_type.is_file() {
+            2
+        } else {
+            4
+        };
+        let symlink = if file_type.is_symlink() {
+            Some(fs::read_link(&path)?.into_os_string())
+        } else {
+            None
+        };
+        out.push(FileStamp {
+            path: relative.clone(),
+            kind,
+            mode: meta.permissions().mode() & 0o7777,
+            len: meta.len(),
+            mtime: meta.mtime(),
+            mtime_nsec: meta.mtime_nsec(),
+            symlink,
+        });
+        if file_type.is_dir() {
+            let mut children: Vec<_> = fs::read_dir(&path)?
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name())
+                .collect();
+            children.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+            for name in children.into_iter().rev() {
+                stack.push((path.join(&name), relative.join(&name)));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.path.as_os_str().as_bytes().cmp(b.path.as_os_str().as_bytes()));
+    Ok(out)
+}
+
+fn copy_matches_snapshot(target: &Path, expected: &[FileStamp]) -> bool {
+    !expected.is_empty() && snapshot_tree(target).is_ok_and(|current| current == expected)
 }
 
 fn percent_encode(bytes: &[u8]) -> String {
@@ -639,6 +806,186 @@ pub fn parse_uri_list(bytes: &[u8]) -> Vec<PathBuf> {
     out
 }
 
+fn unescape_mount_point(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 3 < bytes.len() {
+            let code = &bytes[i + 1..i + 4];
+            let value = match code {
+                b"040" => Some(b' '),
+                b"011" => Some(b'\t'),
+                b"012" => Some(b'\n'),
+                b"134" => Some(b'\\'),
+                _ => None,
+            };
+            if let Some(value) = value {
+                out.push(value);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
+}
+
+fn mount_point_for(path: &Path) -> PathBuf {
+    let resolved = path
+        .parent()
+        .and_then(|parent| fs::canonicalize(parent).ok())
+        .and_then(|parent| path.file_name().map(|name| parent.join(name)))
+        .unwrap_or_else(|| path.to_path_buf());
+    let mut best = PathBuf::from("/");
+    if let Ok(info) = fs::read("/proc/self/mountinfo") {
+        let info = String::from_utf8_lossy(&info);
+        for line in info.lines() {
+            let mut fields = line.split_whitespace();
+            let Some(_id) = fields.next() else { continue };
+            let Some(_parent) = fields.next() else { continue };
+            let Some(_dev) = fields.next() else { continue };
+            let Some(_root) = fields.next() else { continue };
+            let Some(mount) = fields.next() else { continue };
+            let bytes = unescape_mount_point(mount.as_bytes());
+            let candidate = PathBuf::from(OsString::from_vec(bytes));
+            if resolved.starts_with(&candidate)
+                && candidate.as_os_str().as_bytes().len() >= best.as_os_str().as_bytes().len()
+            {
+                best = candidate;
+            }
+        }
+    }
+    best
+}
+
+fn volume_trash_dir(path: &Path, uid: u32) -> io::Result<(PathBuf, Option<PathBuf>)> {
+    let topdir = mount_point_for(path);
+    let root_trash = topdir.join(".Trash");
+    let shared = fs::symlink_metadata(&root_trash)
+        .map(|meta| {
+            meta.is_dir()
+                && !meta.file_type().is_symlink()
+                && meta.uid() == uid
+                && meta.permissions().mode() & 0o1000 != 0
+        })
+        .unwrap_or(false);
+    let base = if shared {
+        root_trash.join(uid.to_string())
+    } else {
+        topdir.join(format!(".Trash-{uid}"))
+    };
+    let files = base.join("files");
+    let info = base.join("info");
+    fs::create_dir_all(&files)?;
+    fs::create_dir_all(&info)?;
+    Ok((base, Some(topdir)))
+}
+
+fn trash_with_data(
+    paths: &[PathBuf],
+    data: &Path,
+) -> Result<(String, Vec<TrashEntry>), (PathBuf, String)> {
+    let uid = unsafe { libc::geteuid() };
+    let home_files = data.join("Trash/files");
+    let home_info = data.join("Trash/info");
+    let mut entries = Vec::with_capacity(paths.len());
+    for path in paths {
+        let meta = match fs::symlink_metadata(path) {
+            Ok(meta) => meta,
+            Err(_) => return Err((path.clone(), "file no longer exists".into())),
+        };
+        let Some(name) = path.file_name() else {
+            return Err((path.clone(), "invalid name".into()));
+        };
+        fs::create_dir_all(&home_files).map_err(|e| (home_files.clone(), e.to_string()))?;
+        fs::create_dir_all(&home_info).map_err(|e| (home_info.clone(), e.to_string()))?;
+        let home_device = fs::symlink_metadata(&home_files)
+            .map_err(|e| (home_files.clone(), e.to_string()))?
+            .dev();
+        let (files, info, relative_path) = if meta.dev() == home_device {
+            (home_files.clone(), home_info.clone(), false)
+        } else {
+            let (base, _) = volume_trash_dir(path, uid)
+                .map_err(|e| (path.clone(), e.to_string()))?;
+            (base.join("files"), base.join("info"), true)
+        };
+        let encoded_path = if relative_path {
+            percent_encode(path.strip_prefix(&mount_point_for(path)).unwrap_or(path).as_os_str().as_bytes())
+        } else {
+            percent_encode(path.as_os_str().as_bytes())
+        };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let stamp = crate::format::modified(now);
+        let deletion_date = format!("{}T00:00:00", stamp.as_str().replacen(' ', "T", 1));
+        let content = format!("[Trash Info]\nPath={encoded_path}\nDeletionDate={deletion_date}\n");
+        let mut counter = 0u32;
+        loop {
+            let mut candidate_name = name.to_os_string();
+            if counter > 0 {
+                candidate_name.push(format!(".{counter}"));
+            }
+            let candidate = files.join(&candidate_name);
+            let info_path = info.join(format!(
+                "{}.trashinfo",
+                candidate.file_name().unwrap().to_string_lossy()
+            ));
+            if fs::symlink_metadata(&candidate).is_ok()
+                || fs::symlink_metadata(&info_path).is_ok()
+            {
+                counter = counter.checked_add(1).ok_or_else(|| {
+                    (path.clone(), "too many trash name collisions".to_string())
+                })?;
+                continue;
+            }
+            let mut file = match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&info_path)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    counter = counter.checked_add(1).ok_or_else(|| {
+                        (path.clone(), "too many trash name collisions".to_string())
+                    })?;
+                    continue;
+                }
+                Err(error) => return Err((info_path, error.to_string())),
+            };
+            if let Err(error) = file.write_all(content.as_bytes()) {
+                let _ = fs::remove_file(&info_path);
+                return Err((info_path, error.to_string()));
+            }
+            drop(file);
+            match rename_no_replace(path, &candidate) {
+                Ok(()) => {
+                    entries.push(TrashEntry {
+                        original: path.clone(),
+                        trashed: candidate,
+                        info: info_path,
+                        info_content: content.clone(),
+                    });
+                    break;
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    let _ = fs::remove_file(&info_path);
+                    counter = counter.checked_add(1).ok_or_else(|| {
+                        (path.clone(), "too many trash name collisions".to_string())
+                    })?;
+                }
+                Err(error) => {
+                    let _ = fs::remove_file(&info_path);
+                    return Err((path.clone(), error.to_string()));
+                }
+            }
+        }
+    }
+    Ok(("Moved to Trash".into(), entries))
+}
+
 fn trash(paths: &[PathBuf]) -> Result<(String, Vec<TrashEntry>), (PathBuf, String)> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -646,57 +993,7 @@ fn trash(paths: &[PathBuf]) -> Result<(String, Vec<TrashEntry>), (PathBuf, Strin
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local/share"));
-    let files = data.join("Trash/files");
-    let info = data.join("Trash/info");
-    let mut entries = Vec::with_capacity(paths.len());
-    for path in paths {
-        if fs::symlink_metadata(path).is_err() {
-            return Err((path.clone(), "file no longer exists".into()));
-        }
-        let Some(name) = path.file_name() else {
-            return Err((path.clone(), "invalid name".into()));
-        };
-        fs::create_dir_all(&files).map_err(|e| (files.clone(), e.to_string()))?;
-        fs::create_dir_all(&info).map_err(|e| (info.clone(), e.to_string()))?;
-        let mut candidate = files.join(name);
-        let mut counter = 1u32;
-        while fs::symlink_metadata(&candidate).is_ok() {
-            let mut alt = name.to_os_string();
-            alt.push(format!(".{counter}"));
-            candidate = files.join(alt);
-            counter = counter.saturating_add(1);
-        }
-        let info_path = info.join(format!(
-            "{}.trashinfo",
-            candidate.file_name().unwrap().to_string_lossy()
-        ));
-        let encoded = percent_encode(path.as_os_str().as_bytes());
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let stamp = crate::format::modified(now);
-        let deletion_date = format!("{}T00:00:00", stamp.as_str().replacen(' ', "T", 1));
-        let content = format!("[Trash Info]\nPath={encoded}\nDeletionDate={deletion_date}\n");
-        use std::io::Write as _;
-        let mut file =
-            fs::File::create(&info_path).map_err(|e| (info_path.clone(), e.to_string()))?;
-        if let Err(e) = file.write_all(content.as_bytes()) {
-            let _ = fs::remove_file(&info_path);
-            return Err((info_path, e.to_string()));
-        }
-        if let Err(e) = fs::rename(path, &candidate) {
-            let _ = fs::remove_file(&info_path);
-            return Err((path.clone(), e.to_string()));
-        }
-        entries.push(TrashEntry {
-            original: path.clone(),
-            trashed: candidate,
-            info: info_path,
-            info_content: content,
-        });
-    }
-    Ok(("Moved to Trash".into(), entries))
+    trash_with_data(paths, &data)
 }
 
 fn remove_path(path: &Path) -> io::Result<()> {
@@ -723,11 +1020,14 @@ fn move_path_exact(from: &Path, to: &Path) -> Result<(), (PathBuf, String)> {
             ));
         }
     }
-    match fs::rename(from, to) {
+    match rename_no_replace(from, to) {
         Ok(()) => Ok(()),
-        Err(error) if error.raw_os_error() == Some(18) => {
+        Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
             copy_one(from, to).map_err(|error| (from.to_path_buf(), error.to_string()))?;
             remove_path(from).map_err(|error| (from.to_path_buf(), error.to_string()))
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            Err((to.to_path_buf(), "destination already exists".into()))
         }
         Err(error) => Err((from.to_path_buf(), error.to_string())),
     }
@@ -735,6 +1035,16 @@ fn move_path_exact(from: &Path, to: &Path) -> Result<(), (PathBuf, String)> {
 
 impl UndoOp {
     pub fn undo(&self) -> Result<String, (PathBuf, String)> {
+        self.undo_impl(false)
+    }
+
+    /// Undo after the user explicitly confirmed deleting an externally
+    /// modified copy. Other operations keep their normal validation.
+    pub fn undo_forced(&self) -> Result<String, (PathBuf, String)> {
+        self.undo_impl(true)
+    }
+
+    fn undo_impl(&self, force_copy_delete: bool) -> Result<String, (PathBuf, String)> {
         match self {
             UndoOp::NewFolder { path } => {
                 if fs::symlink_metadata(path).is_err() {
@@ -753,17 +1063,31 @@ impl UndoOp {
                 rename_path(to, from)?;
                 Ok("Undid Rename".into())
             }
-            UndoOp::Transfer { pairs, cut } => {
+            UndoOp::Transfer { pairs, cut, expected } => {
                 if *cut {
                     for (source, target) in pairs.iter().rev() {
                         move_path_exact(target, source)?;
                     }
                     Ok("Undid Move".into())
                 } else {
-                    for (_, target) in pairs.iter().rev() {
+                    for (index, (_, target)) in pairs.iter().enumerate().rev() {
                         match fs::symlink_metadata(target) {
-                            Ok(_) => remove_path(target)
-                                .map_err(|error| (target.clone(), error.to_string()))?,
+                            Ok(_) => {
+                                if !force_copy_delete {
+                                    let snapshot = expected.get(index).map_or(&[][..], Vec::as_slice);
+                                    if !copy_matches_snapshot(target, snapshot) {
+                                        return Err((
+                                            target.clone(),
+                                            format!(
+                                                "{CONFIRM_DELETE_PREFIX}{}",
+                                                target.display()
+                                            ),
+                                        ));
+                                    }
+                                }
+                                remove_path(target)
+                                    .map_err(|error| (target.clone(), error.to_string()))?;
+                            }
                             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                             Err(error) => return Err((target.clone(), error.to_string())),
                         }
@@ -801,7 +1125,7 @@ impl UndoOp {
                 rename_path(from, to)?;
                 Ok("Redid Rename".into())
             }
-            UndoOp::Transfer { pairs, cut } => {
+            UndoOp::Transfer { pairs, cut, .. } => {
                 if *cut {
                     for (source, target) in pairs {
                         move_path_exact(source, target)?;
@@ -1093,6 +1417,7 @@ mod tests {
         let copy_op = UndoOp::Transfer {
             pairs: vec![(renamed.clone(), copied.clone())],
             cut: false,
+            expected: vec![snapshot_tree(&copied).unwrap()],
         };
         copy_op.undo().unwrap();
         assert!(!copied.exists() && renamed.exists());
@@ -1107,6 +1432,7 @@ mod tests {
         let move_op = UndoOp::Transfer {
             pairs: vec![(renamed.clone(), moved.clone())],
             cut: true,
+            expected: Vec::new(),
         };
         move_op.undo().unwrap();
         assert!(renamed.exists() && !moved.exists());
@@ -1142,6 +1468,103 @@ mod tests {
         assert!(trashed.exists() && !original.exists());
         assert_eq!(fs::read_to_string(&info).unwrap(), content);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn undo_copy_refuses_modified_target_without_confirmation() {
+        let base = std::env::temp_dir().join(format!("rfiles-copy-modified-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("src");
+        let dst = base.join("dst");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join("keep.txt"), b"one").unwrap();
+        transfer(std::slice::from_ref(&src), &dst, false).unwrap();
+        let copied = dst.join("src");
+        let expected = snapshot_tree(&copied).unwrap();
+        fs::write(copied.join("extra.txt"), b"important").unwrap();
+        let op = UndoOp::Transfer {
+            pairs: vec![(src.clone(), copied.clone())],
+            cut: false,
+            expected: vec![expected],
+        };
+        let error = op.undo().unwrap_err();
+        assert!(error.1.starts_with(CONFIRM_DELETE_PREFIX));
+        assert!(copied.join("extra.txt").exists(), "undo must not delete new files");
+        op.undo_forced().unwrap();
+        assert!(!copied.exists());
+
+        // Also detect in-place content changes on a single file.
+        let file = src.join("file.txt");
+        fs::write(&file, b"original").unwrap();
+        transfer(std::slice::from_ref(&file), &dst, false).unwrap();
+        let copied_file = dst.join("file.txt");
+        let expected_file = snapshot_tree(&copied_file).unwrap();
+        fs::write(&copied_file, b"modified-longer").unwrap();
+        let op = UndoOp::Transfer {
+            pairs: vec![(file.clone(), copied_file.clone())],
+            cut: false,
+            expected: vec![expected_file],
+        };
+        assert!(op.undo().unwrap_err().1.starts_with(CONFIRM_DELETE_PREFIX));
+        assert!(copied_file.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn copy_and_rename_never_overwrite_existing_destinations() {
+        let base = std::env::temp_dir().join(format!("rfiles-noreplace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let src = base.join("src.txt");
+        let dst = base.join("dst.txt");
+        fs::write(&src, b"source").unwrap();
+        fs::write(&dst, b"keep").unwrap();
+        let error = copy_one(&src, &dst).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&dst).unwrap(), b"keep");
+        let other = base.join("other.txt");
+        fs::write(&other, b"other").unwrap();
+        assert!(rename_path(&src, &dst).is_err());
+        assert_eq!(fs::read(&src).unwrap(), b"source");
+        assert_eq!(fs::read(&dst).unwrap(), b"keep");
+        rename_no_replace(&src, &other).unwrap_err();
+        assert!(src.exists() && other.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn trash_uses_volume_trash_when_home_is_on_another_filesystem() {
+        let shm = Path::new("/dev/shm");
+        if !shm.is_dir() {
+            return;
+        }
+        let data = std::env::temp_dir().join(format!("rfiles-trash-data-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        let unique = format!("rfiles-trash-test-{}", std::process::id());
+        let original = shm.join(&unique);
+        let _ = fs::remove_file(&original);
+        if fs::symlink_metadata(shm).map(|m| m.dev()).ok()
+            == fs::symlink_metadata(std::env::temp_dir()).map(|m| m.dev()).ok()
+        {
+            return;
+        }
+        fs::write(&original, b"usb").unwrap();
+        let (_, entries) = trash_with_data(std::slice::from_ref(&original), &data).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert!(!original.exists());
+        assert!(entries[0].trashed.starts_with(shm));
+        assert!(entries[0].info_content.contains(&format!("Path={unique}\n")));
+        let op = UndoOp::Trash { entries: entries.clone() };
+        op.undo().unwrap();
+        assert_eq!(fs::read(&original).unwrap(), b"usb");
+        let _ = fs::remove_file(&original);
+        let _ = fs::remove_dir_all(&data);
+        if let Some(parent) = entries[0].trashed.parent().and_then(Path::parent) {
+            let _ = fs::remove_dir(parent.join("files"));
+            let _ = fs::remove_dir(parent.join("info"));
+            let _ = fs::remove_dir(parent);
+        }
     }
 
     #[test]

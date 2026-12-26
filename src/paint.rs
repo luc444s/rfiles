@@ -612,13 +612,25 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
     p.text(&fonts.title, r.x + 18, r.y + 30, &dialog.title, TEXT);
     let (cancel, ok) = dialog_buttons(&state.layout, dialog);
     let is_props = matches!(dialog.kind, DialogKind::Properties);
-    if is_props {
+    let is_confirm = matches!(dialog.kind, DialogKind::ConfirmUndo);
+    if is_props || is_confirm {
         let mut y = r.y + 58;
         for line in &dialog.lines {
             if y > ok.y - 14 {
                 break;
             }
-            p.text_fit(&fonts.small, r.x + 18, y, line, r.w as i32 - 36, TEXT);
+            p.text_fit(
+                &fonts.small,
+                r.x + 18,
+                y,
+                line,
+                r.w as i32 - 36,
+                if is_confirm && y == r.y + 58 {
+                    Color::rgb(170, 52, 52)
+                } else {
+                    TEXT
+                },
+            );
             y += 19;
         }
         if let Some(error) = &dialog.error {
@@ -678,6 +690,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
     p.rounded(ok.x, ok.y, ok.w as i32, ok.h as i32, 7, ACCENT);
     let action = match &dialog.kind {
         DialogKind::Properties => "Close",
+        DialogKind::ConfirmUndo => "Delete Anyway",
         DialogKind::Input { action, .. } => *action,
     };
     let aw = p.text_width(&fonts.body, action);

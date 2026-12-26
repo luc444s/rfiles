@@ -48,15 +48,35 @@ impl PathArena {
         }
     }
 
-    fn push(&mut self, bytes: &[u8]) -> Option<(u32, u16)> {
-        let len = u16::try_from(bytes.len()).ok()?;
+    fn push(&mut self, bytes: &[u8]) -> io::Result<(u32, u16)> {
+        let len = u16::try_from(bytes.len()).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "search path exceeds the 65535-byte arena entry limit",
+            )
+        })?;
+        let max_chunk = u32::MAX >> CHUNK_SHIFT;
         if self.current.len() + bytes.len() > CHUNK_SIZE {
+            if self.current_index >= max_chunk {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "search arena exceeds the 4 GiB offset limit",
+                ));
+            }
             self.seal_current();
         }
-        let pos = self.current.len() as u32;
+        if self.current_index > max_chunk {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "search arena exceeds the 4 GiB offset limit",
+            ));
+        }
+        let pos = u32::try_from(self.current.len()).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidData, "search arena chunk overflow")
+        })?;
         let offset = (self.current_index << CHUNK_SHIFT) | pos;
         self.current.extend_from_slice(bytes);
-        Some((offset, len))
+        Ok((offset, len))
     }
 
     fn seal_current(&mut self) {
@@ -144,9 +164,7 @@ impl RecursiveCorpus {
                 }
                 relative_buf.extend_from_slice(name.as_bytes());
                 let valid_utf8 = std::str::from_utf8(&relative_buf).is_ok();
-                let Some((offset, len)) = arena.push(&relative_buf) else {
-                    continue;
-                };
+                let (offset, len) = arena.push(&relative_buf)?;
                 let mut flags = 0;
                 if is_dir {
                     flags |= FLAG_DIR;
@@ -250,6 +268,19 @@ mod tests {
         let all = RecursiveCorpus::scan(&root, true, &cancel).unwrap();
         assert_eq!(all.entries.len(), visible.entries.len() + 1);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn arena_rejects_offsets_past_u32_limit() {
+        let mut arena = PathArena::new();
+        arena.current_index = (u32::MAX >> CHUNK_SHIFT) + 1;
+        let error = arena.push(b"x").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("4 GiB"));
+        let mut arena = PathArena::new();
+        let long = vec![b'a'; usize::from(u16::MAX) + 1];
+        let error = arena.push(&long).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]

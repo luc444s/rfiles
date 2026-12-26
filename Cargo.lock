@@ -164,6 +164,7 @@ dependencies = [
 name = "rfiles"
 version = "0.0.1"
 dependencies = [
+ "libc",
  "rfiles-rgui-core",
  "rfiles-rgui-draw",
  "rfiles-rgui-fontc",
