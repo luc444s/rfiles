@@ -11,6 +11,7 @@ use std::{
         unix::net::UnixStream,
     },
     sync::{Arc, Mutex},
+    time::Instant,
 };
 use wayland_client::{
     event_created_child,
@@ -1182,6 +1183,7 @@ pub struct App {
     overlay_dirty: bool,
     ghost_rect: Option<Rect>,
     ghost_dirty: bool,
+    wake_deadline: Option<Instant>,
     drop_reader: Option<UnixStream>,
 }
 impl App {
@@ -2413,6 +2415,7 @@ impl App {
             overlay_dirty: false,
             ghost_rect: None,
             ghost_dirty: false,
+            wake_deadline: None,
             drop_reader: Some(drop_reader),
         })
     }
@@ -2427,6 +2430,11 @@ impl App {
             self.background = color;
             self.dirty.content(self.bounds());
         }
+    }
+    /// Wake `run_state` once at this instant, invoking its wake callback.
+    /// `None` cancels the pending deadline. No timer runs when unset.
+    pub fn set_wake_deadline(&mut self, deadline: Option<Instant>) {
+        self.wake_deadline = deadline;
     }
     pub fn add_rect(&mut self, rect: Rect, color: Color) -> usize {
         self.shapes.push(Shape {
@@ -3225,7 +3233,7 @@ impl App {
         }
         let drop_fd = self.drop_reader.as_ref().map(|stream| stream.as_raw_fd());
         if let Some(guard) = self.queue.prepare_read() {
-            if wake_fd.is_none() && drop_fd.is_none() {
+            if wake_fd.is_none() && drop_fd.is_none() && self.wake_deadline.is_none() {
                 guard.read()?;
             } else {
                 let wl_fd = guard.connection_fd().as_raw_fd();
@@ -3249,13 +3257,27 @@ impl App {
                     ];
                     let count = if drop_fd.is_some() { 3 } else { 2 };
                     // SAFETY: fds is a valid poll array; entries with fd -1 are ignored by poll.
-                    let ready = unsafe { libc::poll(fds.as_mut_ptr(), count, -1) };
+                    let timeout = self.wake_deadline.map_or(-1, |deadline| {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            0
+                        } else {
+                            remaining.as_millis().saturating_add(1).min(i32::MAX as u128) as i32
+                        }
+                    });
+                    let ready = unsafe { libc::poll(fds.as_mut_ptr(), count, timeout) };
                     if ready < 0 {
                         let error = std::io::Error::last_os_error();
                         if error.kind() == std::io::ErrorKind::Interrupted {
                             continue;
                         }
                         return Err(error.into());
+                    }
+                    if ready == 0 {
+                        self.wake_deadline = None;
+                        drop(guard);
+                        wake(self);
+                        return Ok(());
                     }
                     if let Some(fd) = drop_fd {
                         let index = if wake_fd.is_some() { 2 } else { 1 };

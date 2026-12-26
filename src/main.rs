@@ -183,6 +183,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             InputEvent::Resize { width, height } => state.handle_resize(app, width, height),
         },
         |state, app| {
+            state.handle_touch_timeout(app);
             let mut drain = [0u8; 64];
             loop {
                 match state.wake_reader.read(&mut drain) {

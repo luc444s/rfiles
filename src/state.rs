@@ -394,7 +394,11 @@ pub(crate) struct DragState {
 pub(crate) struct TouchGesture {
     pub(crate) start: (f64, f64),
     pub(crate) last: (f64, f64),
+    pub(crate) serial: u32,
+    pub(crate) started: Instant,
     pub(crate) scrolling: bool,
+    pub(crate) activated: bool,
+    pub(crate) long_pressed: bool,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TouchMotion {
@@ -403,15 +407,24 @@ pub(crate) enum TouchMotion {
     Wait,
 }
 impl TouchGesture {
+    pub(crate) fn should_long_press(&self) -> bool {
+        !self.scrolling && !self.activated && !self.long_pressed
+            && self.started.elapsed() >= std::time::Duration::from_millis(600)
+    }
+
     pub(crate) fn advance(&mut self, x: f64, y: f64, rows: Rect) -> TouchMotion {
         let (dx, dy) = (x - self.start.0, y - self.start.1);
         let in_rows = rows.contains(self.start.0, self.start.1);
         let previous_y = self.last.1;
         self.last = (x, y);
-        if in_rows && (self.scrolling || (dy.abs() > 8.0 && dy.abs() > dx.abs())) {
+        if self.activated {
+            TouchMotion::Move
+        } else if in_rows && (self.scrolling || (dy.abs() > 8.0 && dy.abs() > dx.abs())) {
             self.scrolling = true;
             TouchMotion::Scroll((previous_y - y).round() as i32)
-        } else if !in_rows || (dx.abs() > 10.0 && dx.abs() > dy.abs()) {
+        } else if (!in_rows && dx * dx + dy * dy > 64.0)
+            || (dx.abs() > 10.0 && dx.abs() > dy.abs())
+        {
             TouchMotion::Move
         } else {
             TouchMotion::Wait
@@ -592,14 +605,38 @@ mod tests {
     #[test]
     fn touch_scroll_uses_initial_row_and_tracks_incremental_motion() {
         let rows = Rect::new(188, 74, 400, 400);
-        let mut gesture = TouchGesture { start: (240.0, 150.0), last: (240.0, 150.0), scrolling: false };
+        let mut gesture = TouchGesture { start: (240.0, 150.0), last: (240.0, 150.0), serial: 1, started: Instant::now(), scrolling: false, activated: false, long_pressed: false };
         assert_eq!(gesture.advance(242.0, 154.0, rows), TouchMotion::Wait);
         assert_eq!(gesture.advance(243.0, 170.0, rows), TouchMotion::Scroll(-16));
         assert_eq!(gesture.advance(244.0, 180.0, rows), TouchMotion::Scroll(-10));
         assert!(gesture.scrolling);
-        let mut drag = TouchGesture { start: (240.0, 150.0), last: (240.0, 150.0), scrolling: false };
+        let mut drag = TouchGesture { start: (240.0, 150.0), last: (240.0, 150.0), serial: 1, started: Instant::now(), scrolling: false, activated: false, long_pressed: false };
         assert_eq!(drag.advance(254.0, 152.0, rows), TouchMotion::Move);
         assert!(!drag.scrolling);
+    }
+    #[test]
+    fn long_press_requires_stationary_unhandled_contact() {
+        let mut touch = TouchGesture {
+            start: (1.0, 1.0),
+            last: (1.0, 1.0),
+            serial: 1,
+            started: Instant::now() - std::time::Duration::from_millis(700),
+            scrolling: false,
+            activated: false,
+            long_pressed: false,
+        };
+        assert!(touch.should_long_press());
+        touch.scrolling = true;
+        assert!(!touch.should_long_press());
+        touch.scrolling = false;
+        touch.activated = true;
+        assert!(!touch.should_long_press());
+        touch.activated = false;
+        touch.long_pressed = true;
+        assert!(!touch.should_long_press());
+        touch.long_pressed = false;
+        touch.started = Instant::now();
+        assert!(!touch.should_long_press());
     }
     #[test]
         fn layout_regions_partition_the_window_without_overlap() {

@@ -21,8 +21,8 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
 - Sidebar Settings with instant Light, Dark, Catppuccin and Nord themes.
   Add your own using [build-time JSON themes](docs/themes-spec.md); no
   runtime theme parser. Your selection is restored on the next launch.
-- [Touch input](docs/touch.md): tap controls, scroll the file list, and drag
-  selected files with a finger.
+- [Touch input](docs/touch.md): tap controls, long-press for the context menu,
+  scroll the file list, and drag selected files with a finger.
 
 ## Benchmarks
 

@@ -13,41 +13,91 @@ use std::{
 
 impl Files {
     pub(crate) fn handle_touch_down(&mut self, app: &mut App, serial: u32, x: f64, y: f64) {
+        let started = Instant::now();
         self.touch = Some(TouchGesture {
             start: (x, y),
             last: (x, y),
+            serial,
+            started,
             scrolling: false,
+            activated: false,
+            long_pressed: false,
         });
-        self.handle_click(app, serial, x, y, false, false);
+        if self.menu.is_none() && self.dialog.is_none() {
+            app.set_wake_deadline(Some(started + Duration::from_millis(600)));
+        }
     }
 
     pub(crate) fn handle_touch_move(&mut self, app: &mut App, x: f64, y: f64) {
         let Some(gesture) = self.touch.as_mut() else { return };
-        match gesture.advance(x, y, self.layout.rows) {
+        if gesture.long_pressed {
+            return;
+        }
+        let motion = gesture.advance(x, y, self.layout.rows);
+        let on_rows = self.layout.rows.contains(gesture.start.0, gesture.start.1);
+        let serial = gesture.serial;
+        let start = gesture.start;
+        let activated = gesture.activated;
+        match motion {
             TouchMotion::Scroll(delta) => {
+                app.set_wake_deadline(None);
                 self.drag = None;
                 self.last_click = None;
                 self.clear_ghost(app);
                 self.scroll_by(delta, app);
             }
-            TouchMotion::Move => self.handle_pointer_move(app, x, y, false),
+            TouchMotion::Move => {
+                app.set_wake_deadline(None);
+                if !activated {
+                    self.touch.as_mut().unwrap().activated = true;
+                    if on_rows {
+                        self.handle_click(app, serial, start.0, start.1, false, false);
+                    }
+                }
+                if on_rows {
+                    self.handle_pointer_move(app, x, y, false);
+                }
+            }
             TouchMotion::Wait => {}
         }
     }
 
     pub(crate) fn handle_touch_up(&mut self, app: &mut App) {
+        // An Up can arrive in the same Wayland batch as the timer expiry.
+        if self.touch.as_ref().is_some_and(TouchGesture::should_long_press) {
+            self.handle_touch_timeout(app);
+        }
+        app.set_wake_deadline(None);
         if let Some(gesture) = self.touch.take() {
-            if !gesture.scrolling {
+            if gesture.long_pressed || gesture.scrolling {
+                return;
+            }
+            if !gesture.activated {
+                self.handle_click(app, gesture.serial, gesture.last.0, gesture.last.1, false, false);
+            }
+            if !gesture.activated || self.layout.rows.contains(gesture.start.0, gesture.start.1) {
                 self.handle_pointer_up(app, gesture.last.0, gesture.last.1, false);
             }
         }
     }
 
     pub(crate) fn handle_touch_cancel(&mut self, app: &mut App) {
+        app.set_wake_deadline(None);
         self.touch = None;
         self.drag = None;
         self.clear_ghost(app);
         self.request_drag_repaint(app);
+    }
+
+    pub(crate) fn handle_touch_timeout(&mut self, app: &mut App) {
+        if let Some(gesture) = self.touch.as_mut() {
+            if gesture.should_long_press() {
+                gesture.long_pressed = true;
+                let (x, y) = gesture.last;
+                app.set_wake_deadline(None);
+                self.handle_right_click(app, x, y);
+            }
+        }
     }
 
     pub(crate) fn sync_overlay(&mut self, app: &mut App) {
@@ -1933,6 +1983,7 @@ impl Files {
         }
     }
     pub(crate) fn handle_resize(&mut self, app: &mut App, width: u32, height: u32) {
+        app.set_wake_deadline(None);
         self.touch = None;
         self.close_popups(app);
         self.drag = None;
