@@ -31,29 +31,32 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
 
 ## Benchmarks
 
-Idle memory snapshots with the release binary (1,119,056 bytes), measured
-about two seconds after opening each directory on Linux 6.6.118-4k (AArch64)
-under Wayland:
+Idle memory snapshots with the release binary (`2,636,576 bytes`, ~2.52 MiB),
+measured about two seconds after opening each directory on Linux 6.6.118-4k
+(AArch64) under Wayland, logical window 1584×1020 at 2× output scale, after
+idle SHM buffers are released:
 
-| Directory | RSS | PSS |
-|---|---:|---:|
-| `/tmp/opencode` | 14,016 KiB | 7,100 KiB |
-| `rfiles/src` | 13,932 KiB | 7,034 KiB |
-| rGUI repository root | 13,972 KiB | 7,056 KiB |
+| Directory | RSS | PSS | PSS_Anon | PSS_File | PSS_Shmem |
+|---|---:|---:|---:|---:|---:|
+| `/tmp/opencode` | 1,856 KiB | 1,222 KiB | 280 KiB | 942 KiB | 0 KiB |
+| `rfiles/src` | 1,788 KiB | 1,154 KiB | 224 KiB | 930 KiB | 0 KiB |
+| rGUI repository root | 1,792 KiB | 1,158 KiB | 224 KiB | 934 KiB | 0 KiB |
+
+All three runs used 1 thread, 8 open descriptors and 0 live SHM mappings;
+`VmHWM` (active peak while painting the window before the idle release) was
+26,564–26,880 KiB. Before the graphics memory audit, the same geometry held
+four ARGB8888 SHM buffers: RSS ~27,056 KiB, PSS ~13,794 KiB and
+`PSS_Shmem` ~12,628 KiB. The old ~14 MiB RSS / ~7 MiB PSS snapshot corresponded
+to a half-width 788×1020 logical window with ~6,284 KiB of `PSS_Shmem`; window
+area doubles all panel buffers, so compare only at equal logical geometry and
+scale.
 
 RSS counts shared memory in full; PSS apportions it across processes. These
 are single process-only snapshots, not peak usage or compositor-inclusive
 measurements. Results vary by system and workload. See the
-[measurement notes](https://github.com/luc444s/rGUI/blob/main/docs/measurements.md#rfiles-idle-rss-and-pss-2026-12-26)
-for methodology and shared-memory figures.
-
-Since the graphics memory audit, released SHM buffers are dropped after one
-idle second and recreated on demand by the next repaint. On the same
-1584×1020 logical window at 2× scale, idle PSS drops from ~13.8 MiB to
-~1.2 MiB (`PSS_Shmem` 12.3 MiB → 0) while active peak memory is unchanged.
-Windows that are maximized have twice the panel area of half-width windows;
-compare memory only at the same logical geometry and scale. See
-[docs/memory-audit.md](docs/memory-audit.md).
+[memory audit](docs/memory-audit.md) and
+[measurement notes](https://github.com/luc444s/rGUI/blob/main/docs/measurements.md)
+for methodology, buffer accounting, stress results, latency and limitations.
 
 ## Install
 
