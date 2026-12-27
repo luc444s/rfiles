@@ -338,6 +338,7 @@ dependencies = [
  "rfiles-rgui-draw",
  "rfiles-rgui-fontc",
  "rfiles-rgui-wayland",
+ "rsearch",
  "serde_json",
  "zune-core",
  "zune-jpeg",
@@ -372,6 +373,11 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
 ]
+
+[[package]]
+name = "rsearch"
+version = "0.1.0"
+source = "git+https://github.com/luc444s/rsearch#6a5c05e15ec970d08bd899a73bd0ff8acffe85af"
 
 [[package]]
 name = "rustix"

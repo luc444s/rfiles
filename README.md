@@ -11,11 +11,11 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
 - List view with sortable name/size/modified columns, hidden files, sidebar
   places, path editing, context menus, move/copy dialogs, rename, compress,
   trash and properties.
-- Native fuzzy recursive search (`rsearch`) in a responsive bar next to the
-  path field (`Ctrl+F`): empty query lists the current directory, first typed
-  character starts a cancellable recursive scan in one short-lived worker
-  thread, with match highlighting and result count. See
-  [docs/search.md](docs/search.md).
+- Native fuzzy recursive search powered by the independent
+  [rsearch](https://github.com/luc444s/rsearch) crate in a responsive bar next
+  to the path field (`Ctrl+F`): empty query lists the current directory, first
+  typed character starts a cancellable recursive scan in one short-lived worker
+  thread, with match highlighting and result count.
 - Internal drag-and-drop with ghost icon, drop onto folders or sidebar places,
   `Ctrl` to copy, multi-selection support.
 - Wayland drag-and-drop (`wl_data_device`) with `text/uri-list` both as source
@@ -93,7 +93,9 @@ cargo install --path .
 
 This installs `rfiles` into Cargo's bin directory (`~/.cargo/bin` normally).
 The required rGUI library crates are vendored under `vendor/` so the repository
-builds and installs standalone.
+builds standalone. The search engine lives in the independent
+[rsearch](https://github.com/luc444s/rsearch) repository and is linked as a Git
+dependency.
 
 ## Run
 
@@ -115,8 +117,9 @@ scripts/install-portal.sh /ruta/a/rfiles
 `org.freedesktop.impl.portal.FileChooser` over the session bus. See
 [docs/portal.md](docs/portal.md).
 
-See `docs/` for the search engine and benchmarks, drag-and-drop, undo/redo,
-shortcuts, clipboard and context menu specifications.
+See `docs/` for drag-and-drop, undo/redo, shortcuts, clipboard and context menu
+specifications. Search engine documentation, benchmarks and examples live in
+the [rsearch](https://github.com/luc444s/rsearch) repository.
 
 ## License
 

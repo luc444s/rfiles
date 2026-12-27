@@ -1,3 +1,3 @@
-//! Reusable light library surface of rfiles: the native `rsearch` engine.
-pub mod rsearch;
+//! Reusable light library surface of rfiles.
+pub use rsearch;
 pub mod rthumb;

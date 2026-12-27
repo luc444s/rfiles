@@ -7,6 +7,7 @@ description = "Native lightweight Wayland file manager built with rGUI"
 build = "build.rs"
 
 [dependencies]
+rsearch = { git = "https://github.com/luc444s/rsearch" }
 libc = "0.2"
 rgui-core = { package = "rfiles-rgui-core", path = "vendor/rgui-core" }
 rgui-draw = { package = "rfiles-rgui-draw", path = "vendor/rgui-draw" }
