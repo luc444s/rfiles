@@ -1,0 +1,322 @@
+//! View modes (list/grid), grid geometry, zoom levels and persisted settings.
+use crate::state::{Layout, ROW_H};
+use rgui_core::Rect;
+use std::{
+    fs, io,
+    ops::Range,
+    path::PathBuf,
+};
+
+const ICON_SIZES: [i32; 12] = [20, 28, 36, 48, 64, 84, 102, 124, 148, 176, 208, 256];
+pub(crate) const DEFAULT_ZOOM: usize = 2;
+pub(crate) const MAX_ZOOM: usize = ICON_SIZES.len() - 1;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ViewMode {
+    #[default]
+    List,
+    Grid,
+}
+
+impl ViewMode {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::List => "List",
+            Self::Grid => "Grid",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "List" => Some(Self::List),
+            "Grid" => Some(Self::Grid),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn load_preference() -> Self {
+        preference_path("view")
+            .and_then(|path| fs::read_to_string(path).ok())
+            .and_then(|text| Self::from_name(text.trim()))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn save_preference(self) -> io::Result<()> {
+        write_preference("view", &format!("{}\n", self.label()))
+    }
+}
+
+pub(crate) fn icon_size(zoom: usize) -> i32 {
+    ICON_SIZES[zoom.min(MAX_ZOOM)]
+}
+
+pub(crate) fn load_zoom_preference() -> usize {
+    preference_path("zoom")
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| text.trim().parse::<usize>().ok())
+        .map(|zoom| zoom.min(MAX_ZOOM))
+        .unwrap_or(DEFAULT_ZOOM)
+}
+
+pub(crate) fn save_zoom_preference(zoom: usize) -> io::Result<()> {
+    write_preference("zoom", &format!("{}\n", zoom.min(MAX_ZOOM)))
+}
+
+fn preference_path(name: &str) -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(config.join("rfiles").join(name))
+}
+
+fn write_preference(name: &str, value: &str) -> io::Result<()> {
+    let path = preference_path(name).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "HOME or XDG_CONFIG_HOME is required",
+        )
+    })?;
+    fs::create_dir_all(path.parent().unwrap())?;
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&temporary, value)?;
+    if let Err(error) = fs::rename(&temporary, &path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub(crate) fn viewport(layout: &Layout, mode: ViewMode) -> Rect {
+    match mode {
+        ViewMode::List => layout.rows,
+        ViewMode::Grid => layout.list,
+    }
+}
+
+fn grid_min_width(zoom: usize) -> i32 {
+    icon_size(zoom) + 60
+}
+
+pub(crate) fn grid_cell_height(zoom: usize) -> i32 {
+    icon_size(zoom) + 56
+}
+
+pub(crate) fn grid_columns(viewport: Rect, zoom: usize) -> usize {
+    (viewport.w as i32 / grid_min_width(zoom)).max(1) as usize
+}
+
+pub(crate) fn grid_cell_width(viewport: Rect, zoom: usize) -> i32 {
+    (viewport.w as i32 / grid_columns(viewport, zoom) as i32).max(1)
+}
+
+pub(crate) fn content_height(
+    layout: &Layout,
+    mode: ViewMode,
+    count: usize,
+    zoom: usize,
+) -> i32 {
+    match mode {
+        ViewMode::List => (count as i32).saturating_mul(ROW_H),
+        ViewMode::Grid => {
+            let cols = grid_columns(layout.list, zoom);
+            let rows = count.div_ceil(cols);
+            (rows as i32).saturating_mul(grid_cell_height(zoom))
+        }
+    }
+}
+
+pub(crate) fn item_top(layout: &Layout, mode: ViewMode, index: usize, zoom: usize) -> i32 {
+    match mode {
+        ViewMode::List => (index as i32).saturating_mul(ROW_H),
+        ViewMode::Grid => {
+            let cols = grid_columns(layout.list, zoom);
+            ((index / cols) as i32).saturating_mul(grid_cell_height(zoom))
+        }
+    }
+}
+
+pub(crate) fn item_height(mode: ViewMode, zoom: usize) -> i32 {
+    match mode {
+        ViewMode::List => ROW_H,
+        ViewMode::Grid => grid_cell_height(zoom),
+    }
+}
+
+pub(crate) fn item_rect(
+    layout: &Layout,
+    mode: ViewMode,
+    index: usize,
+    scroll: i32,
+    zoom: usize,
+) -> Rect {
+    let viewport = viewport(layout, mode);
+    match mode {
+        ViewMode::List => Rect::new(
+            viewport.x,
+            viewport.y + item_top(layout, mode, index, zoom) - scroll,
+            viewport.w,
+            ROW_H as u32,
+        ),
+        ViewMode::Grid => {
+            let cols = grid_columns(viewport, zoom);
+            let cell_w = grid_cell_width(viewport, zoom);
+            let col = index % cols;
+            let row = index / cols;
+            Rect::new(
+                viewport.x + col as i32 * cell_w,
+                viewport.y + row as i32 * grid_cell_height(zoom) - scroll,
+                cell_w as u32,
+                grid_cell_height(zoom) as u32,
+            )
+        }
+    }
+}
+
+pub(crate) fn item_at(
+    layout: &Layout,
+    mode: ViewMode,
+    x: f64,
+    y: f64,
+    scroll: i32,
+    count: usize,
+    zoom: usize,
+) -> Option<usize> {
+    let viewport = viewport(layout, mode);
+    if !viewport.contains(x, y) {
+        return None;
+    }
+    let local_y = y as i32 - viewport.y + scroll.max(0);
+    if local_y < 0 {
+        return None;
+    }
+    match mode {
+        ViewMode::List => {
+            let index = (local_y / ROW_H) as usize;
+            (index < count).then_some(index)
+        }
+        ViewMode::Grid => {
+            let cols = grid_columns(viewport, zoom);
+            let cell_w = grid_cell_width(viewport, zoom);
+            let col = ((x as i32 - viewport.x) / cell_w).max(0) as usize;
+            if col >= cols {
+                return None;
+            }
+            let row = (local_y / grid_cell_height(zoom)).max(0) as usize;
+            let index = row * cols + col;
+            (index < count).then_some(index)
+        }
+    }
+}
+
+pub(crate) fn visible_range(
+    layout: &Layout,
+    mode: ViewMode,
+    scroll: i32,
+    count: usize,
+    zoom: usize,
+) -> Range<usize> {
+    let viewport = viewport(layout, mode);
+    if viewport.w == 0 || viewport.h == 0 || count == 0 {
+        return 0..0;
+    }
+    let scroll = scroll.max(0);
+    match mode {
+        ViewMode::List => {
+            let first = (scroll / ROW_H) as usize;
+            let visible = ((viewport.h as i32 + scroll.rem_euclid(ROW_H) + ROW_H - 1) / ROW_H)
+                as usize
+                + 1;
+            let start = first.min(count);
+            start..count.min(start.saturating_add(visible))
+        }
+        ViewMode::Grid => {
+            let cols = grid_columns(viewport, zoom);
+            let cell_h = grid_cell_height(zoom);
+            let first_row = (scroll / cell_h) as usize;
+            let visible_rows =
+                ((viewport.h as i32 + scroll.rem_euclid(cell_h) + cell_h - 1) / cell_h) as usize
+                    + 1;
+            let start = first_row.saturating_mul(cols).min(count);
+            start..count.min(start.saturating_add(visible_rows.saturating_mul(cols)))
+        }
+    }
+}
+
+pub(crate) fn page_step(layout: &Layout, mode: ViewMode, zoom: usize) -> i32 {
+    let viewport = viewport(layout, mode);
+    match mode {
+        ViewMode::List => (viewport.h as usize / ROW_H as usize).max(1) as i32,
+        ViewMode::Grid => {
+            let cols = grid_columns(viewport, zoom) as i32;
+            (viewport.h as i32 / grid_cell_height(zoom)).max(1) * cols
+        }
+    }
+}
+
+pub(crate) fn grid_move(
+    layout: &Layout,
+    index: usize,
+    code: u32,
+    count: usize,
+    zoom: usize,
+) -> Option<usize> {
+    let cols = grid_columns(layout.list, zoom) as i32;
+    let current = index as i32;
+    let last = count.saturating_sub(1) as i32;
+    let next = match code {
+        103 => current - cols,
+        108 => current + cols,
+        105 => current - 1,
+        106 => current + 1,
+        _ => return None,
+    };
+    (count > 0).then(|| next.clamp(0, last) as usize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grid_geometry_roundtrips_hit_testing() {
+        let layout = Layout::new(900, 600, 0);
+        for zoom in 0..=MAX_ZOOM {
+            let cols = grid_columns(layout.list, zoom);
+            assert!(cols > 1);
+            for index in 0..20 {
+                let scroll = item_top(&layout, ViewMode::Grid, index, zoom);
+                let rect = item_rect(&layout, ViewMode::Grid, index, scroll, zoom);
+                let x = rect.x as f64 + rect.w as f64 / 2.0;
+                let y = rect.y as f64 + rect.h as f64 / 2.0;
+                assert_eq!(
+                    item_at(&layout, ViewMode::Grid, x, y, scroll, 20, zoom),
+                    Some(index)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn grid_zoom_changes_columns_and_navigation() {
+        let layout = Layout::new(900, 600, 0);
+        assert!(grid_columns(layout.list, 0) >= grid_columns(layout.list, MAX_ZOOM));
+        let cols = grid_columns(layout.list, DEFAULT_ZOOM);
+        assert_eq!(
+            grid_move(&layout, 0, 108, 50, DEFAULT_ZOOM),
+            Some(cols.min(49))
+        );
+        assert_eq!(
+            grid_move(&layout, cols.min(49), 103, 50, DEFAULT_ZOOM),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn saved_view_names_parse_and_fallback() {
+        assert_eq!(ViewMode::from_name("List"), Some(ViewMode::List));
+        assert_eq!(ViewMode::from_name("Grid"), Some(ViewMode::Grid));
+        assert_eq!(ViewMode::from_name("Other"), None);
+        assert!(icon_size(0) < icon_size(MAX_ZOOM));
+    }
+}
