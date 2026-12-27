@@ -3,7 +3,7 @@ use crate::fs::{self, LoadResult, SortKey};
 use crate::state::*;
 use crate::view::{self, ViewMode};
 use rgui_core::Rect;
-use rgui_wayland::App;
+use crate::gui::App;
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -11,6 +11,20 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+
+fn open_with_default(path: &Path) -> std::io::Result<std::process::Child> {
+    #[cfg(windows)]
+    {
+        Command::new("cmd")
+            .args(["/C", "start", ""])
+            .arg(path)
+            .spawn()
+    }
+    #[cfg(not(windows))]
+    {
+        Command::new("xdg-open").arg(path).spawn()
+    }
+}
 
 impl Files {
     pub(crate) fn handle_touch_down(&mut self, app: &mut App, serial: u32, x: f64, y: f64) {
@@ -290,7 +304,7 @@ impl Files {
     fn open_paths_default(&mut self, app: &mut App, paths: Vec<PathBuf>) {
         let mut failed = false;
         for path in paths {
-            match Command::new("xdg-open").arg(&path).spawn() {
+            match open_with_default(&path) {
                 Ok(_) => {}
                 Err(error) => {
                     self.error = Some(format!("Cannot open {}: {error}", path.display()));
@@ -658,9 +672,7 @@ impl Files {
             }
             DialogKind::Input { purpose, .. } => match purpose {
                 InputPurpose::MoveTo { paths } | InputPurpose::CopyTo { paths } => {
-                    let home = std::env::var_os("HOME")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| PathBuf::from("/"));
+                    let home = crate::sys::home_dir();
                     let raw = if text == "~" {
                         home.clone()
                     } else if let Some(rest) = text.strip_prefix("~/") {
@@ -952,7 +964,7 @@ impl Files {
             self.error = Some(format!("{name}: broken symbolic link"));
             app.request_repaint(self.layout.status);
         } else {
-            match Command::new("xdg-open").arg(&path).spawn() {
+            match open_with_default(&path) {
                 Ok(_) => {
                     self.error = None;
                     self.notice = Some(format!("Opened {name}"));
@@ -1008,9 +1020,7 @@ impl Files {
             app.request_repaint(self.layout.top);
             return;
         }
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"));
+        let home = crate::sys::home_dir();
         let raw = if input == "~" {
             home.clone()
         } else if let Some(rest) = input.strip_prefix("~/") {

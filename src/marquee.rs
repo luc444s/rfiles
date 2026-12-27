@@ -3,7 +3,7 @@ use crate::paint::Painter;
 use crate::state::Files;
 use crate::view::{self, ViewMode};
 use rgui_core::{Color, Rect};
-use rgui_wayland::App;
+use crate::gui::App;
 use std::collections::BTreeSet;
 
 #[derive(Clone)]

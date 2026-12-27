@@ -5,7 +5,7 @@ use crate::rthumb::{
 };
 use crate::state::Files;
 use crate::view::{self, ViewMode};
-use rgui_wayland::App;
+use crate::gui::App;
 
 impl Files {
     fn thumbnail_key_for(&self, index: usize) -> Option<ThumbKey> {
@@ -151,7 +151,7 @@ impl Files {
         if !self.thumbnails.enabled() {
             // Return free pages from the short-lived worker arena promptly.
             // SAFETY: libc::malloc_trim is thread-safe on glibc Linux.
-            #[cfg(target_env = "gnu")]
+            #[cfg(all(unix, target_env = "gnu"))]
             unsafe {
                 libc::malloc_trim(0);
             }

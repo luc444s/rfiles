@@ -2,7 +2,6 @@ use std::{
     cmp::Ordering,
     ffi::OsString,
     fs, io,
-    os::unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}},
     path::{Path, PathBuf},
     sync::mpsc::Sender,
     time::{Instant, UNIX_EPOCH},
@@ -40,7 +39,7 @@ pub struct Place {
     pub path: PathBuf,
 }
 
-fn bytes(name: &std::ffi::OsStr) -> &[u8] { name.as_bytes() }
+fn bytes(name: &std::ffi::OsStr) -> &[u8] { crate::sys::os_bytes(name) }
 fn name_order(a: &[u8], b: &[u8]) -> Ordering {
     a.iter().map(u8::to_ascii_lowercase).cmp(b.iter().map(u8::to_ascii_lowercase))
         .then_with(|| a.cmp(b))
@@ -74,7 +73,7 @@ pub struct LoadResult {
     pub result: Result<DirData, (PathBuf, io::Error)>,
 }
 
-pub fn spawn_load(sender: Sender<LoadResult>, wake: std::os::unix::net::UnixStream,
+pub fn spawn_load(sender: Sender<LoadResult>, wake: crate::wake::WakeWriter,
     id: u64, requested: PathBuf, show_hidden: bool, sort: SortKey, descending: bool) {
     std::thread::spawn(move || {
         let started = Instant::now();
@@ -107,17 +106,16 @@ pub(super) fn scan(path: &Path, show_hidden: bool, sort: SortKey, descending: bo
         let broken = is_symlink && followed.is_err();
         let meta = followed.as_ref().unwrap_or(&link_meta);
         let is_dir = meta.is_dir();
-        let executable = !is_dir && meta.permissions().mode() & 0o111 != 0;
+        let executable = !is_dir && crate::sys::is_executable(meta, &full);
         let modified = meta.modified().ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs());
         let lossy_display = if name.to_str().is_some() { None }
             else { Some(name.to_string_lossy().into_owned()) };
+        let (dev, ino, _, modified_nsec) = crate::sys::metadata_identity(meta);
         entries.push(Entry {
             lossy_display, name, is_dir, is_symlink, broken, executable,
             size: (!is_dir).then_some(meta.len()), modified,
-            dev: meta.dev(),
-            ino: meta.ino(),
-            modified_nsec: meta.mtime_nsec(),
+            dev, ino, modified_nsec,
         });
     }
     sort_entries(&mut entries, sort, descending);
@@ -136,9 +134,21 @@ pub(super) fn xdg_value(raw: &str, home: &Path) -> Option<PathBuf> {
     expanded.is_absolute().then_some(expanded)
 }
 
+fn fs_root() -> PathBuf {
+    #[cfg(windows)]
+    {
+        std::env::var_os("SystemDrive")
+            .map(|d| PathBuf::from(format!("{}/", d.to_string_lossy())))
+            .unwrap_or_else(|| PathBuf::from("C:/"))
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from("/")
+    }
+}
+
 pub fn places() -> Vec<Place> {
-    let home = std::env::var_os("HOME").map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let home = crate::sys::home_dir();
     let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
         .unwrap_or_else(|| home.join(".config"));
     let text = fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
@@ -175,6 +185,6 @@ pub fn places() -> Vec<Place> {
         Place { label: "Music", path: fallback(configured[4].1.clone(), "Music") },
         Place { label: "Videos", path: fallback(configured[5].1.clone(), "Videos") },
         Place { label: "Recycle Bin", path: trash },
-        Place { label: "Filesystem", path: PathBuf::from("/") },
+        Place { label: "Filesystem", path: fs_root() },
     ]
 }

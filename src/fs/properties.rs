@@ -34,8 +34,16 @@ pub(super) fn properties(path: &Path) -> (String, Vec<String>, Option<String>) {
                     .map(|s| crate::format::modified(s).as_str().to_string())
                     .unwrap_or_else(|| "—".into())
             ));
-            lines.push(format!("Permissions: {:o}", meta.permissions().mode() & 0o7777));
-            lines.push(format!("Owner: {}:{}", meta.uid(), meta.gid()));
+            lines.push(format!("Permissions: {:o}", crate::sys::mode_bits(meta)));
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                lines.push(format!("Owner: {}:{}", meta.uid(), meta.gid()));
+            }
+            #[cfg(not(unix))]
+            {
+                lines.push("Owner: Windows".into());
+            }
             if is_link {
                 if let Ok(target) = fs::read_link(path) {
                     lines.push(format!("Link target: {}", target.to_string_lossy()));

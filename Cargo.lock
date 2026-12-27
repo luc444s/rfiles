@@ -338,6 +338,7 @@ dependencies = [
  "rfiles-rgui-draw",
  "rfiles-rgui-fontc",
  "rfiles-rgui-wayland",
+ "rfiles-rgui-win32",
  "rsearch",
  "serde_json",
  "zune-core",
@@ -375,9 +376,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rfiles-rgui-win32"
+version = "0.0.1"
+dependencies = [
+ "rfiles-rgui-core",
+ "rfiles-rgui-draw",
+]
+
+[[package]]
 name = "rsearch"
 version = "0.1.0"
-source = "git+https://github.com/luc444s/rsearch#6a5c05e15ec970d08bd899a73bd0ff8acffe85af"
+source = "git+https://github.com/luc444s/rsearch#15c7d2481f777dd2b8bd6d118532a70300e88a7c"
 
 [[package]]
 name = "rustix"

@@ -1,4 +1,5 @@
 use crate::fs::{self, Entry, LoadResult, Place, SortKey};
+use crate::wake::{WakeReader, WakeWriter};
 use rfiles::rsearch::{FuzzyMatcher, Ranked, RecursiveCorpus};
 use crate::theme::Theme;
 use rgui_core::{Color, Rect};
@@ -6,7 +7,6 @@ use rgui_draw::font::Strike;
 use std::{
     collections::BTreeSet,
     ffi::OsString,
-    os::unix::net::UnixStream,
     path::PathBuf,
     sync::{
         atomic::AtomicBool,
@@ -780,8 +780,8 @@ pub(crate) struct Files {
     pub(crate) forward: Vec<PathBuf>,
     pub(crate) sender: Sender<LoadResult>,
     pub(crate) receiver: Receiver<LoadResult>,
-    pub(crate) wake_reader: UnixStream,
-    pub(crate) wake_writer: UnixStream,
+    pub(crate) wake_reader: WakeReader,
+    pub(crate) wake_writer: WakeWriter,
     pub(crate) trace: bool,
     pub(crate) clipboard: Option<Clipboard>,
     pub(crate) drag: Option<DragState>,

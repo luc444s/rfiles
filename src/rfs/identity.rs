@@ -1,4 +1,4 @@
-use std::{ffi::OsString, fs, io, os::unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}, path::{Path, PathBuf}};
+use std::{ffi::OsString, fs, io, path::{Path, PathBuf}};
 
 /// Object identity, not a content checksum. An inode can be reused after unlink.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,15 +19,17 @@ impl FileIdentity {
     }
 
     pub fn from_metadata(meta: &fs::Metadata) -> Self {
+        let (device, inode, mtime, mtime_nsec) = crate::sys::metadata_identity(meta);
+        let (ctime, ctime_nsec) = crate::sys::metadata_ctime(meta);
         Self {
-            device: meta.dev(),
-            inode: meta.ino(),
+            device,
+            inode,
             kind: if meta.is_file() { 2 } else if meta.is_dir() { 1 } else { 3 },
             len: meta.len(),
-            mtime: meta.mtime(),
-            mtime_nsec: meta.mtime_nsec(),
-            ctime: meta.ctime(),
-            ctime_nsec: meta.ctime_nsec(),
+            mtime,
+            mtime_nsec,
+            ctime,
+            ctime_nsec,
         }
     }
 }
@@ -59,17 +61,19 @@ pub(crate) fn snapshot_tree(root: &Path) -> io::Result<Vec<FileStamp>> {
         let symlink = if file_type.is_symlink() {
             Some(fs::read_link(&path)?.into_os_string())
         } else { None };
+        let (dev, ino, mtime, mtime_nsec) = crate::sys::metadata_identity(&meta);
+        let (ctime, ctime_nsec) = crate::sys::metadata_ctime(&meta);
         out.push(FileStamp {
             path: relative.clone(),
             kind,
-            mode: meta.permissions().mode() & 0o7777,
+            mode: crate::sys::mode_bits(&meta),
             len: meta.len(),
-            mtime: meta.mtime(),
-            mtime_nsec: meta.mtime_nsec(),
-            ctime: meta.ctime(),
-            ctime_nsec: meta.ctime_nsec(),
-            dev: meta.dev(),
-            ino: meta.ino(),
+            mtime,
+            mtime_nsec,
+            ctime,
+            ctime_nsec,
+            dev,
+            ino,
             symlink,
         });
         if file_type.is_dir() {
@@ -77,13 +81,13 @@ pub(crate) fn snapshot_tree(root: &Path) -> io::Result<Vec<FileStamp>> {
             for child in fs::read_dir(&path)? {
                 children.push(child?.file_name());
             }
-            children.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+            children.sort_by(|a, b| crate::sys::os_bytes(a).cmp(crate::sys::os_bytes(b)));
             for name in children.into_iter().rev() {
                 stack.push((path.join(&name), relative.join(&name)));
             }
         }
     }
-    out.sort_by(|a, b| a.path.as_os_str().as_bytes().cmp(b.path.as_os_str().as_bytes()));
+    out.sort_by(|a, b| crate::sys::os_bytes(a.path.as_os_str()).cmp(crate::sys::os_bytes(b.path.as_os_str())));
     Ok(out)
 }
 

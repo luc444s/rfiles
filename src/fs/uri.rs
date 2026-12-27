@@ -1,4 +1,4 @@
-use std::{ffi::OsString, os::unix::ffi::{OsStrExt, OsStringExt}, path::PathBuf};
+use std::path::PathBuf;
 
 pub(super) fn percent_encode(bytes: &[u8]) -> String {
     let mut out = String::new();
@@ -34,7 +34,7 @@ pub fn uri_list(paths: &[PathBuf]) -> Vec<u8> {
     let mut out = Vec::new();
     for path in paths {
         if !path.is_absolute() { continue; }
-        out.extend_from_slice(&uri_path(path.as_os_str().as_bytes()));
+        out.extend_from_slice(&uri_path(crate::sys::os_bytes(path.as_os_str())));
         out.extend_from_slice(b"\r\n");
     }
     out
@@ -81,7 +81,19 @@ fn parse_file_uri(line: &[u8]) -> Option<PathBuf> {
     };
     let decoded = percent_decode(&path)?;
     if decoded.first() != Some(&b'/') { return None; }
-    Some(PathBuf::from(OsString::from_vec(decoded)))
+    #[cfg(windows)]
+    {
+        let text = String::from_utf8_lossy(&decoded);
+        let trimmed = text
+            .strip_prefix('/')
+            .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
+            .unwrap_or(&text);
+        return Some(PathBuf::from(trimmed.replace('/', "\\")));
+    }
+    #[cfg(not(windows))]
+    {
+        Some(PathBuf::from(crate::sys::os_from_bytes(decoded)))
+    }
 }
 
 /// Parse `text/uri-list`, preserving original Unix path bytes.

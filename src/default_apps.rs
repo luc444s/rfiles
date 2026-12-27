@@ -60,7 +60,9 @@ fn env_path(name: &str) -> Option<PathBuf> {
 }
 
 fn home_dir() -> PathBuf {
-    env_path("HOME").unwrap_or_else(|| PathBuf::from("/"))
+    env_path("HOME")
+        .or_else(|| env_path("USERPROFILE"))
+        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn config_home() -> PathBuf {

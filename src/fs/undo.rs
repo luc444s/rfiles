@@ -23,7 +23,7 @@ fn move_path_exact(from: &Path, to: &Path) -> Result<(), (PathBuf, String)> {
     }
     match rename_no_replace(from, to) {
         Ok(()) => Ok(()),
-        Err(error) if error.raw_os_error() == Some(libc::EXDEV) => Err((
+        Err(error) if crate::sys::is_cross_device(&error) => Err((
             from.to_path_buf(),
             "cross-filesystem moves require verified staging; source preserved".into(),
         )),

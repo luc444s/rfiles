@@ -3,7 +3,6 @@ use std::{
     ffi::OsString,
     fs,
     io,
-    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{mpsc::Sender, Mutex},
@@ -18,7 +17,11 @@ use crate::rfs::batch::transfer_batch;
 mod integrity_tests;
 #[path = "fs/uri.rs"]
 mod uri;
+#[cfg(unix)]
 #[path = "fs/trash.rs"]
+mod trash_impl;
+#[cfg(windows)]
+#[path = "fs/trash_windows.rs"]
 mod trash_impl;
 #[path = "fs/worker.rs"]
 mod worker;
@@ -151,6 +154,7 @@ mod tests {
     use super::*;
     use std::ffi::OsString;
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    use std::os::unix::fs::MetadataExt;
 
     fn entry(name: &str, is_dir: bool, size: Option<u64>) -> Entry {
         Entry {

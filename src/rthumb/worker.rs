@@ -70,7 +70,7 @@ struct Inner {
 struct Shared {
     inner: Mutex<Inner>,
     sender: Sender<ThumbResult>,
-    wake: std::os::unix::net::UnixStream,
+    wake: crate::wake::WakeWriter,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -96,7 +96,7 @@ pub struct Scheduler {
 }
 
 impl Scheduler {
-    pub fn new(wake: std::os::unix::net::UnixStream) -> std::io::Result<Self> {
+    pub fn new(wake: crate::wake::WakeWriter) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::channel();
         let worker_wake = wake.try_clone()?;
         // Never block a worker on the wake pipe if the UI is busy painting;
@@ -441,13 +441,13 @@ fn process_job(
     // Preflight identity before trusting a disk-cache entry or decoding.
     match std::fs::metadata(&job.key.path) {
         Ok(meta) => {
-            use std::os::unix::fs::MetadataExt;
+            let (dev, ino, mtime, mtime_nsec) = crate::sys::metadata_identity(&meta);
             if !meta.is_file()
-                || meta.dev() != job.key.dev
-                || meta.ino() != job.key.ino
+                || dev != job.key.dev
+                || ino != job.key.ino
                 || meta.len() != job.key.size
-                || meta.mtime() != job.key.mtime_sec
-                || meta.mtime_nsec() != job.key.mtime_nsec
+                || mtime != job.key.mtime_sec
+                || mtime_nsec != job.key.mtime_nsec
             {
                 return (ThumbOutcome::Failed(DecodeError::Changed), 0, false, 0);
             }
@@ -556,7 +556,7 @@ mod tests {
             fs::write(&path, source).unwrap();
             paths.push(path);
         }
-        let (wake_a, _wake_b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (wake_a, _wake_b) = crate::wake::WakeWriter::pair().unwrap();
         let mut scheduler = Scheduler::new(wake_a).unwrap();
         assert!(!scheduler.worker_alive());
         assert_eq!(scheduler.metrics.worker_starts, 0);
@@ -622,7 +622,7 @@ mod tests {
             fs::write(&path, source).unwrap();
             paths.push(path);
         }
-        let (wake_a, _wake_b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (wake_a, _wake_b) = crate::wake::WakeWriter::pair().unwrap();
         let config = ThumbConfig {
             quality: ThumbnailQuality::Balanced,
             disk_cache: false,
@@ -669,7 +669,7 @@ mod tests {
             fs::write(&path, source).unwrap();
             keys_by_mode.push(path);
         }
-        let (wake_a, _wake_b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (wake_a, _wake_b) = crate::wake::WakeWriter::pair().unwrap();
         let mut manager = ThumbnailManager::new(ThumbConfig::default(), wake_a).unwrap();
         for quality in [
             ThumbnailQuality::Economy,
@@ -722,7 +722,7 @@ mod tests {
         let source = include_bytes!("../../tests/fixtures/alpha.png");
         let path = dir.join("one.png");
         fs::write(&path, source).unwrap();
-        let (wake_a, _wake_b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (wake_a, _wake_b) = crate::wake::WakeWriter::pair().unwrap();
         let mut manager = ThumbnailManager::new(ThumbConfig::default(), wake_a).unwrap();
         for _ in 0..100 {
             let mut config = manager.config().clone();
@@ -757,7 +757,7 @@ mod tests {
         fs::write(&unsupported, b"hello world not an image").unwrap();
         let bomb = dir.join("bomb.png");
         fs::write(&bomb, include_bytes!("../../tests/fixtures/bomb.png")).unwrap();
-        let (wake_a, _wake_b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (wake_a, _wake_b) = crate::wake::WakeWriter::pair().unwrap();
         let mut config = ThumbConfig::default();
         config.quality = ThumbnailQuality::Economy;
         let mut manager = ThumbnailManager::new(config, wake_a).unwrap();
@@ -814,7 +814,7 @@ mod tests {
             fs::write(&path, source).unwrap();
             paths.push(path);
         }
-        let (wake_a, _wake_b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (wake_a, _wake_b) = crate::wake::WakeWriter::pair().unwrap();
         let mut config = ThumbConfig::default();
         config.quality = ThumbnailQuality::Economy;
         let mut manager = ThumbnailManager::new(config, wake_a).unwrap();

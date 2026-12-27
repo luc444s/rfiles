@@ -5,7 +5,7 @@ use crate::fs::Entry;
 use rfiles::rsearch;
 use crate::state::*;
 use crate::view::{self, ViewMode};
-use rgui_wayland::App;
+use crate::gui::App;
 use std::{
     path::PathBuf,
     sync::{
@@ -88,7 +88,7 @@ impl Files {
         // The worker allocates its corpus in a short-lived thread and the
         // main thread drops it on close. Return free glibc arena pages once,
         // only on explicit close, to avoid retaining search high-water pages.
-        #[cfg(target_env = "gnu")]
+        #[cfg(all(unix, target_env = "gnu"))]
         unsafe {
             extern "C" {
                 fn malloc_trim(pad: usize) -> i32;
@@ -472,10 +472,9 @@ impl Files {
             return entry.executable && !entry.is_dir && !entry.broken;
         }
         if self.recursive_search_active() {
-            use std::os::unix::fs::PermissionsExt;
             if let Some(path) = self.view_path(row) {
-                if let Ok(meta) = std::fs::symlink_metadata(path) {
-                    return !meta.is_dir() && meta.permissions().mode() & 0o111 != 0;
+                if let Ok(meta) = std::fs::symlink_metadata(&path) {
+                    return !meta.is_dir() && crate::sys::is_executable(&meta, &path);
                 }
             }
         }

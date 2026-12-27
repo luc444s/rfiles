@@ -28,7 +28,7 @@ static OPERATION_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn spawn_task(
     sender: Sender<TaskResult>,
-    wake: std::os::unix::net::UnixStream,
+    wake: crate::wake::WakeWriter,
     id: u64,
     task: Task,
 ) {
@@ -139,7 +139,7 @@ pub fn spawn_task(
 
 pub fn spawn_properties(
     sender: Sender<PropertyResult>,
-    wake: std::os::unix::net::UnixStream,
+    wake: crate::wake::WakeWriter,
     id: u64,
     path: PathBuf,
 ) {

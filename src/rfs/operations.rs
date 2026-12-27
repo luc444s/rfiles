@@ -1,7 +1,6 @@
 use std::{
     fs,
     io::{self, Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -12,11 +11,36 @@ pub fn rename_no_replace(source: &Path, destination: &Path) -> io::Result<()> {
     super::platform::rename_no_replace(source, destination)
 }
 
+fn open_copy_source(src: &Path) -> io::Result<fs::File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(src)
+    }
+    #[cfg(not(unix))]
+    {
+        fs::File::open(src)
+    }
+}
+
+fn copy_permissions(meta: &fs::Metadata, dst: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dst, fs::Permissions::from_mode(meta.permissions().mode()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (meta, dst);
+        Ok(())
+    }
+}
+
 fn copy_file_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
-    let mut source = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(src)?;
+    let mut source = open_copy_source(src)?;
     let mut target = fs::OpenOptions::new().write(true).create_new(true).open(dst)?;
     let mut buffer = [0u8; 64 * 1024];
     loop {
@@ -30,17 +54,28 @@ fn copy_file_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
 fn copy_into_unpublished(src: &Path, dst: &Path) -> io::Result<()> {
     let meta = fs::symlink_metadata(src)?;
     if meta.file_type().is_symlink() {
-        std::os::unix::fs::symlink(fs::read_link(src)?, dst)?;
+        let target = fs::read_link(src)?;
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, dst)?;
+        #[cfg(not(unix))]
+        {
+            let is_dir = fs::metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+            if is_dir {
+                std::os::windows::fs::symlink_dir(target, dst)?;
+            } else {
+                std::os::windows::fs::symlink_file(target, dst)?;
+            }
+        }
     } else if meta.is_dir() {
         fs::create_dir(dst)?;
         for item in fs::read_dir(src)? {
             let item = item?;
             copy_into_unpublished(&item.path(), &dst.join(item.file_name()))?;
         }
-        fs::set_permissions(dst, fs::Permissions::from_mode(meta.permissions().mode()))?;
+        copy_permissions(&meta, dst)?;
     } else if meta.is_file() {
         copy_file_exclusive(src, dst)?;
-        fs::set_permissions(dst, fs::Permissions::from_mode(meta.permissions().mode()))?;
+        copy_permissions(&meta, dst)?;
     } else {
         return Err(io::Error::new(io::ErrorKind::Unsupported, "unsupported file type"));
     }

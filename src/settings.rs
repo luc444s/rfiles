@@ -6,7 +6,7 @@ use crate::state::{Files, Layout};
 use crate::theme::Theme;
 use crate::view::{self, ViewMode};
 use rgui_core::Rect;
-use rgui_wayland::App;
+use crate::gui::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 62;

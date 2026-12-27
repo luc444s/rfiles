@@ -4,6 +4,7 @@ mod clipboard;
 mod default_apps;
 mod file_icons;
 mod files;
+mod gui;
 mod font;
 mod format;
 mod fs;
@@ -12,6 +13,7 @@ mod rfs;
 mod marquee;
 mod paint;
 mod picker;
+#[cfg(unix)]
 mod portal;
 mod search;
 mod settings;
@@ -22,14 +24,15 @@ mod theme;
 mod view;
 mod thumbnail_ui;
 mod zoom;
+mod sys;
+mod wake { pub use rfiles::wake::*; }
 
 use fs::SortKey;
-use rgui_wayland::{App, InputEvent};
+use crate::gui::{App, InputEvent};
 use state::*;
 use std::{
     collections::BTreeSet,
     io::Read,
-    os::unix::net::UnixStream,
     path::PathBuf,
     sync::{mpsc, Arc},
     time::Duration,
@@ -102,8 +105,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if picker_mode || picker_output.is_some() {
             return Err("--portal cannot be combined with picker options".into());
         }
+        #[cfg(unix)]
         portal::run_portal()?;
-        return Ok(());
+        #[cfg(not(unix))]
+        return Err("portal backend is only available on Unix".into());
     }
     if !picker_mode && picker_output.is_some() {
         return Err("--output requires --picker".into());
@@ -167,15 +172,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let font_choice = font::FontChoice::load_preference();
     let fonts = font::load_fonts(font_choice, scale).ok_or("missing font strikes")?;
-    let (wake_reader, wake_writer) = UnixStream::pair()?;
+    let (wake_reader, wake_writer) = wake::pair()?;
     wake_reader.set_nonblocking(true)?;
     let (sender, receiver) = mpsc::channel();
     let (task_sender0, task_receiver0) = mpsc::channel();
     let (prop_sender0, prop_receiver0) = mpsc::channel();
     let (search_sender0, search_receiver0) = mpsc::channel();
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let home = sys::home_dir();
     let initial = initial_arg.unwrap_or_else(|| home.clone());
     let thumb_config = rthumb::ThumbConfig::load();
     let thumbnails = rthumb::ThumbnailManager::new(thumb_config, wake_writer.try_clone()?)?;
@@ -255,10 +258,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     state.update_move_zone(&mut app);
     state.request_load(&mut app, initial, Action::Normal);
-    let wake_fd = {
-        use std::os::fd::AsRawFd;
-        state.wake_reader.as_raw_fd()
-    };
+    let wake_fd = state.wake_reader.wait_handle();
     if state.picker.is_none() {
         println!(
             "rfiles: Phase 1; scale={scale}×; regions={}",

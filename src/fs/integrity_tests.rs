@@ -10,7 +10,7 @@ fn temporary(label: &str) -> PathBuf {
 
 fn run(task: Task, id: u64) -> TaskResult {
     let (sender, receiver) = std::sync::mpsc::channel();
-    let (wake, _reader) = std::os::unix::net::UnixStream::pair().unwrap();
+    let (wake, _reader) = crate::wake::WakeWriter::pair().unwrap();
     spawn_task(sender, wake, id, task);
     receiver.recv().unwrap()
 }

@@ -1,7 +1,7 @@
 //! In-window tabs; filesystem operations and Undo/Redo remain window-global.
 use crate::state::*;
 use rgui_core::Rect;
-use rgui_wayland::App;
+use crate::gui::App;
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 
 impl Files {

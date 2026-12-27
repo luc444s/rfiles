@@ -5,7 +5,7 @@
 
 use crate::fs;
 use crate::state::*;
-use rgui_wayland::App;
+use crate::gui::App;
 use std::path::PathBuf;
 
 #[derive(Clone)]

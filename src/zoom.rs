@@ -2,7 +2,7 @@
 //! when icons would become smaller than the minimum grid size.
 use crate::state::Files;
 use crate::view::{self, ViewMode, MAX_ZOOM};
-use rgui_wayland::App;
+use crate::gui::App;
 
 impl Files {
     pub(crate) fn zoom_icons(&mut self, app: &mut App, dy: f64) {

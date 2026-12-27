@@ -11,7 +11,8 @@ rsearch = { git = "https://github.com/luc444s/rsearch" }
 libc = "0.2"
 rgui-core = { package = "rfiles-rgui-core", path = "vendor/rgui-core" }
 rgui-draw = { package = "rfiles-rgui-draw", path = "vendor/rgui-draw" }
-rgui-wayland = { package = "rfiles-rgui-wayland", path = "vendor/rgui-wayland" }
+rgui-wayland = { package = "rfiles-rgui-wayland", path = "vendor/rgui-wayland", optional = true }
+rgui-win32 = { package = "rfiles-rgui-win32", path = "vendor/rgui-win32", optional = true }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }
 zune-jpeg = "0.5.17"
 zune-core = "0.5.5"
@@ -20,3 +21,8 @@ png = "0.18.1"
 [build-dependencies]
 rgui-fontc = { package = "rfiles-rgui-fontc", path = "vendor/rgui-fontc" }
 serde_json = "1"
+
+[features]
+default = ["wayland"]
+wayland = ["dep:rgui-wayland"]
+win32 = ["dep:rgui-win32"]

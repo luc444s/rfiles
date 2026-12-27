@@ -9,13 +9,8 @@ use super::cache::ThumbKey;
 use super::config::ThumbSpec;
 use super::format::{fit_dimensions, pack_rgb565, Orientation, PixelFormat, Thumbnail};
 use std::{
-    ffi::CString,
     fs::File,
     io::{Cursor, Read},
-    os::{
-        fd::FromRawFd,
-        unix::{ffi::OsStrExt, fs::MetadataExt},
-    },
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -203,11 +198,12 @@ pub fn decode_file(
     let mut outcome = decode_loaded(&data, spec, cancel, &mut budget, started)?;
     // Post-decode identity check: modified/deleted during decoding is discarded.
     let meta = std::fs::metadata(path).map_err(|_| DecodeError::Changed)?;
-    if meta.dev() != key.dev
-        || meta.ino() != key.ino
+    let (dev, ino, mtime, mtime_nsec) = crate::sys::metadata_identity(&meta);
+    if dev != key.dev
+        || ino != key.ino
         || meta.len() != key.size
-        || meta.mtime() != key.mtime_sec
-        || meta.mtime_nsec() != key.mtime_nsec
+        || mtime != key.mtime_sec
+        || mtime_nsec != key.mtime_nsec
     {
         return Err(DecodeError::Changed);
     }
@@ -241,14 +237,14 @@ pub fn decode_file_path(
     decode_file(path, key, spec, cancel)
 }
 
-fn read_verified_file(
-    path: &Path,
-    key: &ThumbKey,
-    budget: &mut Budget,
-    cancel: &Arc<AtomicBool>,
-) -> Result<Vec<u8>, DecodeError> {
-    let c_path = CString::new(path.as_os_str().as_bytes()).map_err(|_| DecodeError::Io)?;
-    // SAFETY: c_path is a valid NUL-terminated string; open returns an owned fd.
+#[cfg(unix)]
+fn open_verified(path: &Path) -> std::io::Result<File> {
+    use std::ffi::CString;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "NUL in path"))?;
+    // SAFETY: c_path is NUL-terminated; open returns an owned descriptor.
     let fd = unsafe {
         libc::open(
             c_path.as_ptr(),
@@ -256,24 +252,34 @@ fn read_verified_file(
         )
     };
     if fd < 0 {
-        let error = std::io::Error::last_os_error();
-        return Err(match error.raw_os_error() {
-            Some(libc::EACCES) | Some(libc::EPERM) | Some(libc::ENOENT)
-            | Some(libc::ENOTDIR) | Some(libc::ELOOP) => DecodeError::Io,
-            _ => DecodeError::Io,
-        });
+        return Err(std::io::Error::last_os_error());
     }
-    // SAFETY: fd ownership transferred exactly once to File.
-    let mut file = unsafe { File::from_raw_fd(fd) };
+    // SAFETY: fd ownership is transferred exactly once.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+#[cfg(not(unix))]
+fn open_verified(path: &Path) -> std::io::Result<File> {
+    File::open(path)
+}
+
+fn read_verified_file(
+    path: &Path,
+    key: &ThumbKey,
+    budget: &mut Budget,
+    cancel: &Arc<AtomicBool>,
+) -> Result<Vec<u8>, DecodeError> {
+    let mut file = open_verified(path).map_err(|_| DecodeError::Io)?;
     let meta = file.metadata().map_err(|_| DecodeError::Io)?;
     if !meta.is_file() {
         return Err(DecodeError::Unsupported);
     }
-    if meta.dev() != key.dev
-        || meta.ino() != key.ino
+    let (dev, ino, mtime, mtime_nsec) = crate::sys::metadata_identity(&meta);
+    if dev != key.dev
+        || ino != key.ino
         || meta.len() != key.size
-        || meta.mtime() != key.mtime_sec
-        || meta.mtime_nsec() != key.mtime_nsec
+        || mtime != key.mtime_sec
+        || mtime_nsec != key.mtime_nsec
     {
         return Err(DecodeError::Changed);
     }

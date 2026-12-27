@@ -73,7 +73,7 @@ pub struct ThumbnailManager {
 }
 
 impl ThumbnailManager {
-    pub fn new(config: ThumbConfig, wake: std::os::unix::net::UnixStream) -> io::Result<Self> {
+    pub fn new(config: ThumbConfig, wake: crate::wake::WakeWriter) -> io::Result<Self> {
         let spec = config.spec();
         let scheduler = Scheduler::new(wake)?;
         Ok(Self {
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn disabled_config_has_no_cache_budget_or_queue_work() {
-        let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (a, _b) = crate::wake::WakeWriter::pair().unwrap();
         let mut manager = ThumbnailManager::new(ThumbConfig::default(), a).unwrap();
         assert!(!manager.enabled());
         assert_eq!(manager.spec().cache_bytes, 0);

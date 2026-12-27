@@ -36,7 +36,7 @@ pub(crate) fn transfer_batch(paths: &[PathBuf], dest: &Path, cut: bool)
                     return Err((src.clone(), "cannot move a folder into itself".into()));
                 }
                 rename_no_replace(src, &target).map_err(|error| {
-                    (src.clone(), if error.raw_os_error() == Some(libc::EXDEV) {
+                    (src.clone(), if crate::sys::is_cross_device(&error) {
                         "cross-filesystem moves require verified staging; source preserved".into()
                     } else { error.to_string() })
                 })?;

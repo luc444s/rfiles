@@ -5,13 +5,39 @@ use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
     io::{self, Read, Write},
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{MetadataExt, OpenOptionsExt},
-    },
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
+
+#[cfg(unix)]
+fn open_cache_read(path: &Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_cache_read(path: &Path) -> io::Result<std::fs::File> {
+    OpenOptions::new().read(true).open(path)
+}
+
+#[cfg(unix)]
+fn open_cache_write(path: &Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_cache_write(path: &Path) -> io::Result<std::fs::File> {
+    OpenOptions::new().write(true).create_new(true).open(path)
+}
 
 const CACHE_ENTRY_OVERHEAD: usize = 96;
 const CACHE_INDEX_OVERHEAD: usize = 64;
@@ -56,12 +82,12 @@ impl ThumbKey {
 
     /// Metadata retained by one key (raw path bytes plus key struct).
     pub fn retained_bytes(&self) -> usize {
-        self.path.as_os_str().as_bytes().len() + std::mem::size_of::<Self>()
+        self.path.as_os_str().as_encoded_bytes().len() + std::mem::size_of::<Self>()
     }
 
     pub fn stable_hash(&self) -> u64 {
         let mut h = Fnv::new(0xcbf29ce484222325);
-        h.bytes(self.path.as_os_str().as_bytes());
+        h.bytes(self.path.as_os_str().as_encoded_bytes());
         h.bytes(&[0xff]);
         h.u64(self.dev);
         h.u64(self.ino);
@@ -75,7 +101,7 @@ impl ThumbKey {
 
     fn disk_name(&self) -> String {
         let mut a = Fnv::new(0x9e3779b97f4a7c15);
-        a.bytes(self.path.as_os_str().as_bytes());
+        a.bytes(self.path.as_os_str().as_encoded_bytes());
         a.u64(self.dev);
         a.u64(self.ino);
         a.u64(self.size);
@@ -84,7 +110,7 @@ impl ThumbKey {
         a.u64(u64::from(self.max_dim));
         a.u64(self.format as u64 + 1);
         let mut b = Fnv::new(self.stable_hash() ^ 0xd6e8feb86659fd93);
-        b.bytes(self.path.as_os_str().as_bytes());
+        b.bytes(self.path.as_os_str().as_encoded_bytes());
         b.u64(self.size);
         b.u64(self.ino);
         format!("{:016x}{:016x}", a.finish(), b.finish())
@@ -390,11 +416,7 @@ impl DiskCache {
         if meta.len() > 512 * 1024 || meta.len() < DISK_HEADER as u64 {
             return None;
         }
-        let mut file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-            .open(&path)
-            .ok()?;
+        let mut file = open_cache_read(&path).ok()?;
         let mut header = [0u8; DISK_HEADER];
         file.read_exact(&mut header).ok()?;
         if &header[..8] != DISK_MAGIC {
@@ -450,13 +472,7 @@ impl DiskCache {
         let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let tmp = dir.join(format!(".tmp-{}-{}", std::process::id(), counter));
         let result = (|| -> io::Result<()> {
-            let mut options = OpenOptions::new();
-            options
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-            let mut file = options.open(&tmp)?;
+            let mut file = open_cache_write(&tmp)?;
             if !file.metadata()?.is_file() {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a file"));
             }
@@ -533,13 +549,7 @@ impl DiskCache {
 }
 
 fn cache_base() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache"))
-        })?;
-    Some(base)
+    crate::sys::cache_home().filter(|path| path.is_absolute())
 }
 
 /// Create a directory component without ever following an existing symlink.
@@ -626,8 +636,7 @@ fn collect_files(dir: &Path, out: &mut Vec<(PathBuf, i128, u64)>) {
         if meta.is_dir() {
             collect_files(&path, out);
         } else if meta.is_file() {
-            let mtime_ns = i128::from(meta.mtime()) * 1_000_000_000
-                + i128::from(meta.mtime_nsec());
+            let mtime_ns = crate::sys::modified_ns(&meta);
             out.push((path, mtime_ns, meta.len()));
         }
     }
@@ -716,7 +725,7 @@ mod tests {
             0,
             spec(),
         );
-        assert!(raw.path.as_os_str().as_bytes().contains(&0xff));
+        assert!(raw.path.as_os_str().as_encoded_bytes().contains(&0xff));
         let mut uniq = raw.clone();
         uniq.path = PathBuf::from(std::ffi::OsString::from_vec(vec![b'/', 0xfe, 0xfe]));
         assert_ne!(raw.stable_hash(), uniq.stable_hash());
