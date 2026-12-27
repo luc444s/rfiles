@@ -166,11 +166,7 @@ fn append_rect(
     push_arc(segments, &mut current, rx, ry, (left, y));
 }
 
-fn push_line(
-    segments: &mut Vec<(f32, f32, f32, f32)>,
-    current: &mut (f32, f32),
-    to: (f32, f32),
-) {
+fn push_line(segments: &mut Vec<(f32, f32, f32, f32)>, current: &mut (f32, f32), to: (f32, f32)) {
     segments.push((current.0, current.1, to.0, to.1));
     *current = to;
 }
@@ -259,7 +255,7 @@ impl Reader<'_> {
     }
 }
 
-fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
+pub(crate) fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
     let mut reader = Reader {
         bytes: data.as_bytes(),
         index: 0,
@@ -267,6 +263,7 @@ fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
     let mut command: Option<u8> = None;
     let mut current = (0.0f32, 0.0f32);
     let mut subpath = (0.0f32, 0.0f32);
+    let mut last_cubic: Option<(f32, f32)> = None;
     while let Some(byte) = reader.peek() {
         if byte.is_ascii_alphabetic() {
             command = Some(byte);
@@ -283,6 +280,9 @@ fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
         }
         let relative = cmd.is_ascii_lowercase();
         let upper = cmd.to_ascii_uppercase();
+        if upper != b'S' {
+            last_cubic = None;
+        }
         let base = current;
         let read_point = |reader: &mut Reader<'_>| -> Option<(f32, f32)> {
             let x = reader.number()?;
@@ -368,6 +368,55 @@ fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
                     prev = (x, y);
                 }
                 current = end;
+                last_cubic = Some(c2);
+            }
+            b'S' => {
+                let (Some(c2), Some(end)) = (read_point(&mut reader), read_point(&mut reader))
+                else {
+                    break;
+                };
+                let c1 = last_cubic.map_or(current, |control| {
+                    (2.0 * current.0 - control.0, 2.0 * current.1 - control.1)
+                });
+                let start = current;
+                let mut prev = start;
+                for step in 1..=14 {
+                    let t = step as f32 / 14.0;
+                    let u = 1.0 - t;
+                    let point = (
+                        u * u * u * start.0
+                            + 3.0 * u * u * t * c1.0
+                            + 3.0 * u * t * t * c2.0
+                            + t * t * t * end.0,
+                        u * u * u * start.1
+                            + 3.0 * u * u * t * c1.1
+                            + 3.0 * u * t * t * c2.1
+                            + t * t * t * end.1,
+                    );
+                    segments.push((prev.0, prev.1, point.0, point.1));
+                    prev = point;
+                }
+                current = end;
+                last_cubic = Some(c2);
+            }
+            b'Q' => {
+                let (Some(control), Some(end)) = (read_point(&mut reader), read_point(&mut reader))
+                else {
+                    break;
+                };
+                let start = current;
+                let mut prev = start;
+                for step in 1..=12 {
+                    let t = step as f32 / 12.0;
+                    let u = 1.0 - t;
+                    let point = (
+                        u * u * start.0 + 2.0 * u * t * control.0 + t * t * end.0,
+                        u * u * start.1 + 2.0 * u * t * control.1 + t * t * end.1,
+                    );
+                    segments.push((prev.0, prev.1, point.0, point.1));
+                    prev = point;
+                }
+                current = end;
             }
             b'A' => {
                 let Some(rx) = reader.number() else {
@@ -451,8 +500,7 @@ fn append_arc(
         rx *= scale;
         ry *= scale;
     }
-    let numerator =
-        (rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p).max(0.0);
+    let numerator = (rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p).max(0.0);
     let denominator = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
     let factor = if denominator > 0.0 {
         (numerator / denominator).sqrt()

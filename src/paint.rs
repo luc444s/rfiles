@@ -32,6 +32,134 @@ impl Painter<'_, '_> {
         let intersection = Rect::new(x, y, w as u32, h as u32).intersect(self.region);
         intersection.w > 0 && intersection.h > 0
     }
+    pub(crate) fn icon_path(
+        &mut self,
+        x: f32,
+        y: f32,
+        unit: f32,
+        edges: &[(f32, f32, f32, f32)],
+        fill: bool,
+        stroke: f32,
+        color: Color,
+    ) {
+        if edges.is_empty() {
+            return;
+        }
+        let (mut left, mut top, mut right, mut bottom) =
+            (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for &(ax, ay, bx, by) in edges {
+            left = left.min(ax).min(bx);
+            top = top.min(ay).min(by);
+            right = right.max(ax).max(bx);
+            bottom = bottom.max(ay).max(by);
+        }
+        let pad = if fill { 1.0 / self.scale as f32 } else { stroke * unit / 2.0 + 1.0 };
+        let min_x = x + left * unit - pad;
+        let min_y = y + top * unit - pad;
+        let max_x = x + right * unit + pad;
+        let max_y = y + bottom * unit + pad;
+        if !self.intersects(
+            min_x.floor() as i32, min_y.floor() as i32,
+            (max_x - min_x).ceil() as i32 + 1,
+            (max_y - min_y).ceil() as i32 + 1,
+        ) {
+            return;
+        }
+        let resolved = self.palette.resolve(color);
+        if fill && edges.len() <= 256 {
+            self.icon_fill_rows(x, y, unit, edges, resolved, min_y, max_y);
+            return;
+        }
+        paint_sdf(self, min_x, min_y, max_x, max_y, resolved, |px, py| {
+            let (px, py) = ((px - x) / unit, (py - y) / unit);
+            let mut nearest = f32::MAX;
+            let mut inside = false;
+            for &(ax, ay, bx, by) in edges {
+                let dx = bx - ax;
+                let dy = by - ay;
+                let len2 = dx * dx + dy * dy;
+                let t = if len2 > 0.0 {
+                    (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let ex = px - ax - dx * t;
+                let ey = py - ay - dy * t;
+                nearest = nearest.min(ex * ex + ey * ey);
+                if fill && (ay > py) != (by > py) && px < ax + (py - ay) * dx / dy {
+                    inside = !inside;
+                }
+            }
+            let distance = nearest.sqrt() * unit;
+            if fill {
+                if inside { -distance } else { distance }
+            } else {
+                distance - stroke * unit / 2.0
+            }
+        });
+    }
+    fn icon_fill_rows(
+        &mut self,
+        x: f32,
+        y: f32,
+        unit: f32,
+        edges: &[(f32, f32, f32, f32)],
+        color: Color,
+        min_y: f32,
+        max_y: f32,
+    ) {
+        let scale = self.scale as f32;
+        let start_y = ((min_y - self.region.y as f32) * scale).floor().max(0.0) as i32;
+        let end_y = ((max_y - self.region.y as f32) * scale)
+            .ceil()
+            .min(self.region.h as f32 * scale) as i32;
+        let limit_x = (self.region.w * self.scale) as i32;
+        for py in start_y..end_y {
+            let logical_y = self.region.y as f32 + (py as f32 + 0.5) / scale;
+            let source_y = (logical_y - y) / unit;
+            let mut crossings = [0.0f32; 256];
+            let mut len = 0;
+            for &(ax, ay, bx, by) in edges {
+                if (ay > source_y) != (by > source_y) {
+                    crossings[len] =
+                        x + (ax + (source_y - ay) * (bx - ax) / (by - ay)) * unit;
+                    len += 1;
+                }
+            }
+            crossings[..len].sort_unstable_by(f32::total_cmp);
+            for pair in crossings[..len].chunks_exact(2) {
+                let left = (pair[0] - self.region.x as f32) * scale;
+                let right = (pair[1] - self.region.x as f32) * scale;
+                let first = left.floor().max(0.0) as i32;
+                let last = right.ceil().min(limit_x as f32) as i32;
+                if first >= last {
+                    continue;
+                }
+                let start = left.ceil().max(0.0) as i32;
+                let end = right.floor().min(limit_x as f32) as i32;
+                if start < end {
+                    self.canvas.fill(
+                        Rect::new(start, py, (end - start) as u32, 1),
+                        color,
+                    );
+                }
+                for (index, edge) in [first, last - 1].into_iter().enumerate() {
+                    if (index == 1 && edge == first) || (edge >= start && edge < end) {
+                        continue;
+                    }
+                    let coverage =
+                        (right.min(edge as f32 + 1.0) - left.max(edge as f32)).clamp(0.0, 1.0);
+                    let alpha = (f32::from(color.a) * coverage).round() as u8;
+                    if alpha > 0 {
+                        self.canvas.fill(
+                            Rect::new(edge, py, 1, 1),
+                            Color::rgba(color.r, color.g, color.b, alpha),
+                        );
+                    }
+                }
+            }
+        }
+    }
     pub(crate) fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, color: Color) {
         if w <= 0 || h <= 0 {
             return;
@@ -248,10 +376,15 @@ fn draw_icon_flags(
         p.rounded(x + 1, y + 2, 8, 5, 2, FOLDER_TAB);
         p.rounded(x, y + 4, 16, 10, 2, FOLDER);
     } else {
-        p.rounded(x + 2, y + 1, 12, 15, 2, PAPER_EDGE);
-        p.rounded(x + 3, y + 2, 10, 12, 1, PAPER);
-        p.fill(x + 5, y + 6, 6, 1, PAPER_EDGE);
-        p.fill(x + 5, y + 9, 6, 1, PAPER_EDGE);
+        crate::file_icons::draw(
+            p,
+            x,
+            y,
+            16,
+            crate::file_icons::FileIconKind::Generic,
+            false,
+            false,
+        );
     }
     if is_symlink {
         p.circle(
@@ -386,6 +519,103 @@ fn draw_nav_icon(p: &mut Painter<'_, '_>, cx: i32, cy: i32, kind: usize, color: 
 
 fn draw_path_separator(p: &mut Painter<'_, '_>, x: i32, cy: i32, color: Color) {
     draw_svg_icon(p, ICON_CHEVRON_RIGHT, x as f32, cy as f32, 16.0, 2.0, color);
+}
+
+#[cfg(test)]
+mod geometric_icon_tests {
+    use super::*;
+
+    #[test]
+    fn compiled_file_shape_renders_body_fold_and_transparency() {
+        let mut bytes = vec![0; 80 * 92 * 4];
+        let mut canvas = Canvas::new(&mut bytes, 80, 92).unwrap();
+        canvas.fill(Rect::new(0, 0, 80, 92), Color::rgb(255, 255, 255));
+        let mut painter = Painter {
+            canvas: &mut canvas,
+            region: Rect::new(0, 0, 80, 92),
+            scale: 1,
+            palette: Theme::Porcelain.palette(),
+        };
+        crate::file_icons::draw(
+            &mut painter,
+            0,
+            0,
+            92,
+            crate::file_icons::FileIconKind::Generic,
+            false,
+            false,
+        );
+        let pixel = |x: usize, y: usize| {
+            let p = (y * 80 + x) * 4;
+            [bytes[p + 2], bytes[p + 1], bytes[p]]
+        };
+        assert_eq!(pixel(0, 0), [255, 255, 255]);
+        assert_eq!(pixel(25, 50), [182, 192, 206]);
+        assert!(pixel(60, 16)[0] > pixel(25, 50)[0]);
+        if let Ok(path) = std::env::var("RFILES_ICON_PREVIEW") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+    }
+
+    #[test]
+    fn renders_repeated_grid_icons_without_svg_parsing() {
+        let mut bytes = vec![0; 800 * 800 * 4];
+        let mut canvas = Canvas::new(&mut bytes, 800, 800).unwrap();
+        let mut painter = Painter {
+            canvas: &mut canvas,
+            region: Rect::new(0, 0, 400, 400),
+            scale: 2,
+            palette: Theme::Porcelain.palette(),
+        };
+        for row in 0..5 {
+            for col in 0..5 {
+                crate::file_icons::draw(
+                    &mut painter,
+                    col * 72,
+                    row * 72,
+                    64,
+                    crate::file_icons::FileIconKind::Pdf,
+                    false,
+                    false,
+                );
+            }
+        }
+        assert!(bytes.chunks_exact(4).any(|pixel| pixel[2] != 0));
+    }
+
+    #[test]
+    fn renders_every_compiled_file_icon() {
+        use crate::file_icons::FileIconKind as Kind;
+        let kinds = [
+            Kind::Archive, Kind::Code, Kind::Config, Kind::Doc,
+            Kind::Docx, Kind::Generic, Kind::Pdf, Kind::Ppt,
+            Kind::Pptx, Kind::Txt, Kind::Xls, Kind::Xlsx,
+        ];
+        let mut bytes = vec![0; 320 * 276 * 4];
+        let mut canvas = Canvas::new(&mut bytes, 320, 276).unwrap();
+        canvas.fill(Rect::new(0, 0, 320, 276), Color::rgb(255, 255, 255));
+        let mut painter = Painter {
+            canvas: &mut canvas,
+            region: Rect::new(0, 0, 320, 276),
+            scale: 1,
+            palette: Theme::Porcelain.palette(),
+        };
+        for (index, kind) in kinds.into_iter().enumerate() {
+            crate::file_icons::draw(
+                &mut painter,
+                (index % 4) as i32 * 80,
+                (index / 4) as i32 * 92,
+                92,
+                kind,
+                false,
+                false,
+            );
+        }
+        assert!(bytes.chunks_exact(4).any(|pixel| pixel[0] != 255));
+        if let Ok(path) = std::env::var("RFILES_ICON_PREVIEW") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+    }
 }
 
 fn draw_x(p: &mut Painter<'_, '_>, cx: f32, cy: f32, size: f32, color: Color) {
