@@ -145,15 +145,15 @@ pub struct Canvas<'a> {
     data: &'a mut [u8],
     width: u32,
     height: u32,
+    stride: usize,
+    offset: usize,
     clip: Rect,
 }
 impl<'a> Canvas<'a> {
     /// wl_shm ARGB8888 in native-endian byte order (BGRA on little-endian Linux).
     pub fn new(data: &'a mut [u8], width: u32, height: u32) -> Option<Self> {
-        let bytes = usize::try_from(width)
-            .ok()?
-            .checked_mul(height as usize)?
-            .checked_mul(4)?;
+        let stride = usize::try_from(width).ok()?.checked_mul(4)?;
+        let bytes = stride.checked_mul(height as usize)?;
         if data.len() < bytes {
             return None;
         }
@@ -161,8 +161,51 @@ impl<'a> Canvas<'a> {
             data,
             width,
             height,
+            stride,
+            offset: 0,
             clip: Rect::new(0, 0, width, height),
         })
+    }
+
+    /// Borrow a rectangular sub-view of a larger ARGB8888 framebuffer.
+    /// Coordinates and clipping are relative to `rect`, while rows use the
+    /// full parent stride. This lets backends paint localized panels or
+    /// overlays in place without allocating an intermediate plane buffer.
+    pub fn new_subcanvas(
+        data: &'a mut [u8],
+        full_width: u32,
+        full_height: u32,
+        rect: Rect,
+    ) -> Option<Self> {
+        if rect.x < 0 || rect.y < 0 || rect.w == 0 || rect.h == 0 {
+            return None;
+        }
+        let right = (rect.x as u64).checked_add(u64::from(rect.w))?;
+        let bottom = (rect.y as u64).checked_add(u64::from(rect.h))?;
+        if right > u64::from(full_width) || bottom > u64::from(full_height) {
+            return None;
+        }
+        let stride = usize::try_from(full_width).ok()?.checked_mul(4)?;
+        let bytes = stride.checked_mul(full_height as usize)?;
+        if data.len() < bytes {
+            return None;
+        }
+        let offset = (rect.y as usize)
+            .checked_mul(stride)?
+            .checked_add((rect.x as usize).checked_mul(4)?)?;
+        Some(Self {
+            data,
+            width: rect.w,
+            height: rect.h,
+            stride,
+            offset,
+            clip: Rect::new(0, 0, rect.w, rect.h),
+        })
+    }
+
+    #[inline]
+    fn pixel_index(&self, x: usize, y: usize) -> usize {
+        self.offset + y * self.stride + x * 4
     }
     pub fn clip(&mut self, rect: Rect) {
         self.clip = rect.intersect(Rect::new(0, 0, self.width, self.height));
@@ -171,7 +214,7 @@ impl<'a> Canvas<'a> {
         let rect = rect.intersect(self.clip);
         for y in rect.y as usize..rect.y as usize + rect.h as usize {
             for x in rect.x as usize..rect.x as usize + rect.w as usize {
-                let idx = (y * self.width as usize + x) * 4;
+                let idx = self.pixel_index(x, y);
                 let p = &mut self.data[idx..idx + 4];
                 if color.a == 255 {
                     p.copy_from_slice(
@@ -209,7 +252,7 @@ impl<'a> Canvas<'a> {
                 let lx = (x as i64 - dst.x as i64) as f32 + 0.5;
                 let fx = lx * sx_scale - if filter == ScaleFilter::Bilinear { 0.5 } else { 0.0 };
                 let sample = image.sample(fx, fy, filter);
-                let index = (y * self.width as usize + x) * 4;
+                let index = self.pixel_index(x, y);
                 let p = &mut self.data[index..index + 4];
                 let a = u32::from(sample[3]);
                 if a == 0 {
@@ -314,7 +357,7 @@ impl<'a> Canvas<'a> {
                     continue;
                 }
                 let a = (coverage * u32::from(color.a) + 127) / 255;
-                let index = (y as usize * self.width as usize + x as usize) * 4;
+                let index = self.pixel_index(x as usize, y as usize);
                 let dst = &mut self.data[index..index + 4];
                 if a == 255 {
                     dst.copy_from_slice(&[color.b, color.g, color.r, 255]);

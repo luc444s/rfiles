@@ -400,7 +400,9 @@ impl Canvas<'_> {
                     if a == 0 {
                         continue;
                     }
-                    let p = ((yy as usize * self.width as usize) + xx as usize) * 4;
+                    let p = self.offset
+                        + (yy as usize) * self.stride
+                        + (xx as usize) * 4;
                     let dst = &mut self.data[p..p + 4];
                     let inv = 255 - a;
                     for (d, src) in dst[..3].iter_mut().zip([color.b, color.g, color.r]) {
