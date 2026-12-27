@@ -678,7 +678,12 @@ pub(crate) enum InputPurpose {
 pub(crate) struct InlineEdit {
     pub(crate) path: PathBuf,
     pub(crate) text: String,
-    pub(crate) replace_on_type: bool,
+    /// Insertion caret as a character index in `text`.
+    pub(crate) cursor: usize,
+    /// Selection anchor as a character index; `None` means no selection.
+    pub(crate) anchor: Option<usize>,
+    /// True while the pointer is dragging a text selection inside the field.
+    pub(crate) selecting: bool,
 }
 pub(crate) enum DialogKind {
     Input {

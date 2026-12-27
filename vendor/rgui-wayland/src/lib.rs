@@ -24,6 +24,10 @@ use wayland_client::{
 };
 use wayland_protocols::{
     wp::{
+        cursor_shape::v1::client::{
+            wp_cursor_shape_device_v1::WpCursorShapeDeviceV1,
+            wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
+        },
         single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
         viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
@@ -50,6 +54,7 @@ struct Globals {
     subcompositor: Option<wl_subcompositor::WlSubcompositor>,
     decoration_manager: Option<ZxdgDecorationManagerV1>,
     data_device_manager: Option<wl_data_device_manager::WlDataDeviceManager>,
+    cursor_shape_manager: Option<WpCursorShapeManagerV1>,
 }
 #[derive(Clone, Copy)]
 struct KeyEvent {
@@ -162,6 +167,9 @@ struct State {
     pointer: (f64, f64),
     pointer_offset: (f64, f64),
     pointer_proxy: Option<wl_pointer::WlPointer>,
+    cursor_shape_device: Option<WpCursorShapeDeviceV1>,
+    pointer_enter_serial: Option<u32>,
+    text_cursor: bool,
     keyboard_proxy: Option<wl_keyboard::WlKeyboard>,
     touch_proxy: Option<wl_touch::WlTouch>,
     touch_contact: Option<(i32, wl_surface::WlSurface)>,
@@ -264,6 +272,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 }
                 "wl_data_device_manager" => {
                     g.data_device_manager = Some(registry.bind(name, version.min(3), q, ()))
+                }
+                "wp_cursor_shape_manager_v1" => {
+                    g.cursor_shape_manager = Some(registry.bind(name, version.min(2), q, ()))
                 }
                 _ => {}
             }

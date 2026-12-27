@@ -173,6 +173,42 @@ pub(crate) fn item_rect(
     }
 }
 
+pub(crate) fn char_byte_index(text: &str, char_index: usize) -> usize {
+    text.char_indices()
+        .nth(char_index)
+        .map(|(offset, _)| offset)
+        .unwrap_or(text.len())
+}
+
+pub(crate) fn inline_text_window<F: Fn(&str) -> i32>(
+    text: &str,
+    cursor: usize,
+    max_w: i32,
+    measure: F,
+    caret_w: i32,
+) -> (usize, usize) {
+    let count = text.chars().count();
+    let cursor = cursor.min(count);
+    let max_w = max_w.max(0);
+    let width_of = |from: usize, to: usize| {
+        let start = char_byte_index(text, from);
+        let end = char_byte_index(text, to);
+        measure(&text[start..end])
+    };
+    if width_of(0, count) + caret_w <= max_w {
+        return (0, count);
+    }
+    let mut first = cursor;
+    let mut last = cursor;
+    while last < count && width_of(first, last + 1) + caret_w <= max_w {
+        last += 1;
+    }
+    while first > 0 && width_of(first - 1, last) + caret_w <= max_w {
+        first -= 1;
+    }
+    (first, last)
+}
+
 pub(crate) fn inline_edit_rect(
     layout: &Layout,
     mode: ViewMode,

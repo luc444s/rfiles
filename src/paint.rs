@@ -858,7 +858,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                 r.y,
                 r.w as i32,
                 r.h as i32,
-                10,
+                4,
                 Color::rgb(225, 228, 235),
             );
             p.rounded(
@@ -866,7 +866,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                 r.y + 1,
                 r.w as i32 - 2,
                 r.h as i32 - 2,
-                9,
+                3,
                 Color::rgb(252, 252, 253),
             );
             let mut yy = r.y + 4;
@@ -1561,9 +1561,8 @@ fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 broken,
             );
         }
-        if let Some((text, replace)) = state.inline_edit_at(index) {
-            let content_width = p.text_width(&fonts.small, &text)
-                + p.text_width(&fonts.small, "|");
+        if let Some((text, cursor, anchor)) = state.inline_edit_at(index) {
+            let content_width = p.text_width(&fonts.small, &text) + 1;
             let rect = view::inline_edit_rect(
                 l,
                 ViewMode::Grid,
@@ -1580,7 +1579,8 @@ fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 rect.w as i32,
                 rect.h as i32,
                 &text,
-                replace,
+                cursor,
+                anchor,
                 true,
             );
             continue;
@@ -1615,7 +1615,8 @@ fn draw_inline_textbox(
     w: i32,
     h: i32,
     text: &str,
-    replace_on_type: bool,
+    cursor: usize,
+    anchor: Option<usize>,
     center_text: bool,
 ) {
     if w <= 0 || h <= 0 {
@@ -1623,32 +1624,41 @@ fn draw_inline_textbox(
     }
     p.rounded(x, y, w, h, 5, Color::rgb(255, 255, 255));
     p.border_rect(x, y, w, h, 1, ACCENT);
-    let cursor = "|";
     let max_w = (w - 10).max(0);
-    let mut cutoff = 0;
-    while p.text_width(font, &text[cutoff..]) + p.text_width(font, cursor) > max_w {
-        let Some((offset, ch)) = text[cutoff..].char_indices().next() else {
-            break;
-        };
-        cutoff += offset + ch.len_utf8();
-    }
-    let baseline = y + h - 7;
-    let cursor_w = p.text_width(font, cursor);
-    let visible_w = p.text_width(font, &text[cutoff..]);
+    let caret_w = 1;
+    let (first, last) =
+        view::inline_text_window(text, cursor, max_w, |s| p.text_width(font, s), caret_w);
+    let start = view::char_byte_index(text, first);
+    let end = view::char_byte_index(text, last);
+    let visible = &text[start..end];
+    let visible_w = p.text_width(font, visible);
     let draw_x = if center_text {
-        x + ((w - (visible_w + cursor_w)) / 2).max(5)
+        x + ((w - (visible_w + caret_w)) / 2).max(5)
     } else {
         x + 5
     };
-    if replace_on_type {
-        let sel_w = visible_w.min((max_w - cursor_w.min(max_w)).max(0));
-        if sel_w > 0 {
-            p.fill(draw_x, y + 4, sel_w, h - 8, SELECT);
+    let baseline = y + h - 7;
+    if let Some(anchor) = anchor {
+        let (sel_start, sel_end) = if anchor <= cursor {
+            (anchor, cursor)
+        } else {
+            (cursor, anchor)
+        };
+        let from = sel_start.max(first).min(last);
+        let to = sel_end.max(first).min(last);
+        if to > from {
+            let from_byte = view::char_byte_index(text, from);
+            let to_byte = view::char_byte_index(text, to);
+            let x0 = draw_x + p.text_width(font, &text[start..from_byte]);
+            let x1 = draw_x + p.text_width(font, &text[start..to_byte]);
+            p.fill(x0, y + 4, (x1 - x0).max(1), h - 8, SELECT);
         }
     }
-    let mut stack = StackString::new();
-    let _ = write!(&mut stack, "{}|", &text[cutoff..]);
-    p.text(font, draw_x, baseline, stack.as_str(), TEXT);
+    p.text(font, draw_x, baseline, visible, TEXT);
+    let cursor = cursor.clamp(first, last);
+    let cursor_byte = view::char_byte_index(text, cursor);
+    let caret_x = draw_x + p.text_width(font, &text[start..cursor_byte]);
+    p.fill(caret_x, y + 4, caret_w, h - 8, TEXT);
 }
 
 fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
@@ -1874,7 +1884,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
             } else {
                 draw_icon_flags(p, l.rows.x + 12, y + 6, is_dir, false, false);
             }
-            if let Some((text, replace)) = &inline {
+            if let Some((text, cursor, anchor)) = &inline {
                 let rect = view::inline_edit_rect(l, ViewMode::List, index, state.scroll, state.grid_zoom, 0);
                 draw_inline_textbox(
                     p,
@@ -1884,7 +1894,8 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                     rect.w as i32,
                     rect.h as i32,
                     text,
-                    *replace,
+                    *cursor,
+                    *anchor,
                     false,
                 );
             } else {
@@ -1920,7 +1931,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                         .any(|path| path.file_name() == Some(entry.name.as_os_str()))
             });
             draw_icon(p, l.rows.x + 12, y + 6, entry);
-            if let Some((text, replace)) = &inline {
+            if let Some((text, cursor, anchor)) = &inline {
                 let rect = view::inline_edit_rect(l, ViewMode::List, index, state.scroll, state.grid_zoom, 0);
                 draw_inline_textbox(
                     p,
@@ -1930,7 +1941,8 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                     rect.w as i32,
                     rect.h as i32,
                     text,
-                    *replace,
+                    *cursor,
+                    *anchor,
                     false,
                 );
             } else {

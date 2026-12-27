@@ -358,8 +358,14 @@ impl Drop for App {
         if let Some(keyboard) = self.state.keyboard_proxy.take() {
             keyboard.release();
         }
+        if let Some(device) = self.state.cursor_shape_device.take() {
+            device.destroy();
+        }
         if let Some(pointer) = self.state.pointer_proxy.take() {
             pointer.release();
+        }
+        if let Some(manager) = &self.state.globals.cursor_shape_manager {
+            manager.destroy();
         }
         if let Some(buffer) = self.solid.take() {
             buffer.destroy();

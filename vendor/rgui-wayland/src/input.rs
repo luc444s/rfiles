@@ -1,3 +1,29 @@
+use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1;
+
+impl Dispatch<WpCursorShapeManagerV1, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &WpCursorShapeManagerV1,
+        _: <WpCursorShapeManagerV1 as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WpCursorShapeDeviceV1, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &WpCursorShapeDeviceV1,
+        _: <WpCursorShapeDeviceV1 as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
 use super::*;
 
 impl Dispatch<wl_seat::WlSeat, ()> for State {
@@ -15,9 +41,16 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
         {
             if c.contains(wl_seat::Capability::Pointer) {
                 if state.pointer_proxy.is_none() {
-                    state.pointer_proxy = Some(seat.get_pointer(q, ()));
+                    let pointer = seat.get_pointer(q, ());
+                    if let Some(manager) = state.globals.cursor_shape_manager.as_ref() {
+                        state.cursor_shape_device = Some(manager.get_pointer(&pointer, q, ()));
+                    }
+                    state.pointer_proxy = Some(pointer);
                 }
             } else if let Some(pointer) = state.pointer_proxy.take() {
+                if let Some(device) = state.cursor_shape_device.take() {
+                    device.destroy();
+                }
                 pointer.release();
             }
             if c.contains(wl_seat::Capability::Keyboard) {
@@ -136,11 +169,21 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
     ) {
         match event {
             wl_pointer::Event::Enter {
+                serial,
                 surface,
                 surface_x,
                 surface_y,
                 ..
             } => {
+                state.pointer_enter_serial = Some(serial);
+                if state.text_cursor {
+                    if let Some(device) = state.cursor_shape_device.as_ref() {
+                        device.set_shape(
+                            serial,
+                            wp_cursor_shape_device_v1::Shape::Text,
+                        );
+                    }
+                }
                 state.pointer_offset = state
                     .independent_surface
                     .as_ref()
@@ -164,6 +207,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 state.motions.push(state.pointer);
             }
             wl_pointer::Event::Leave { .. } => {
+                state.pointer_enter_serial = None;
                 state.pointer_offset = (0.0, 0.0);
                 state.pointer_left = true;
             }
@@ -196,6 +240,28 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
 }
 
 impl App {
+    /// Request the compositor's I-beam text cursor when the pointer hovers a
+    /// text field, or the default arrow otherwise.
+    pub fn set_text_cursor(&mut self, text: bool) {
+        if self.state.text_cursor == text {
+            return;
+        }
+        self.state.text_cursor = text;
+        if let (Some(serial), Some(device)) = (
+            self.state.pointer_enter_serial,
+            self.state.cursor_shape_device.as_ref(),
+        ) {
+            device.set_shape(
+                serial,
+                if text {
+                    wp_cursor_shape_device_v1::Shape::Text
+                } else {
+                    wp_cursor_shape_device_v1::Shape::Default
+                },
+            );
+        }
+    }
+
     pub(super) fn touch_position(&self, surface: &wl_surface::WlSurface, x: f64, y: f64) -> Option<(f64, f64)> {
         let origin = if surface == &self.surface {
             (0, 0)

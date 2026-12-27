@@ -792,10 +792,13 @@ impl Files {
                             .unwrap_or_default();
                         self.select_single(row);
                         self.ensure_visible(row);
+                        let len = name.chars().count();
                         self.inline_edit = Some(InlineEdit {
                             path: target,
                             text: name,
-                            replace_on_type: true,
+                            cursor: len,
+                            anchor: Some(0),
+                            selecting: false,
                         });
                     }
                 }
@@ -1185,10 +1188,13 @@ impl Files {
             self.select_single(row);
             self.ensure_visible(row);
         }
+        let len = name.chars().count();
         self.inline_edit = Some(InlineEdit {
             path: from,
             text: name,
-            replace_on_type: true,
+            cursor: len,
+            anchor: Some(0),
+            selecting: false,
         });
         self.error = None;
         self.notice = None;
@@ -1231,6 +1237,7 @@ impl Files {
         };
         self.inline_edit = None;
         self.error = None;
+        app.set_text_cursor(false);
         let task = fs::Task::Rename {
             from,
             to: parent.join(&text),
@@ -1252,39 +1259,55 @@ impl Files {
             1 => {
                 self.inline_edit = None;
                 self.error = None;
+                app.set_text_cursor(false);
             }
             28 | 96 => {
                 self.submit_inline_edit(app);
             }
             14 => {
                 if let Some(edit) = self.inline_edit.as_mut() {
-                    if edit.replace_on_type {
-                        edit.text.clear();
-                        edit.replace_on_type = false;
+                    inline_backspace(edit);
+                }
+            }
+            111 if !ctrl && !alt => {
+                if let Some(edit) = self.inline_edit.as_mut() {
+                    inline_delete_forward(edit);
+                }
+            }
+            105 | 106 if !alt => {
+                let delta = if code == 105 { -1 } else { 1 };
+                if let Some(edit) = self.inline_edit.as_mut() {
+                    if ctrl {
+                        inline_move_word(edit, delta, shift);
                     } else {
-                        edit.text.pop();
+                        inline_move_cursor(edit, delta as isize, shift);
                     }
+                }
+            }
+            102 | 107 if !alt => {
+                if let Some(edit) = self.inline_edit.as_mut() {
+                    let len = edit.text.chars().count();
+                    inline_move_to(edit, if code == 102 { 0 } else { len }, shift);
                 }
             }
             22 if ctrl => {
                 if let Some(edit) = self.inline_edit.as_mut() {
                     edit.text.clear();
-                    edit.replace_on_type = false;
+                    edit.cursor = 0;
+                    edit.anchor = None;
                 }
             }
             30 if ctrl => {
                 if let Some(edit) = self.inline_edit.as_mut() {
-                    edit.replace_on_type = true;
+                    let len = edit.text.chars().count();
+                    edit.anchor = Some(0);
+                    edit.cursor = len;
                 }
             }
             _ if !ctrl && !alt => {
                 if let Some(ch) = evdev_char(code, shift) {
                     if let Some(edit) = self.inline_edit.as_mut() {
-                        if edit.replace_on_type {
-                            edit.text.clear();
-                            edit.replace_on_type = false;
-                        }
-                        edit.text.push(ch);
+                        inline_insert_char(edit, ch);
                     }
                 }
             }
@@ -1293,10 +1316,11 @@ impl Files {
         app.request_repaint(self.layout.list);
         app.request_repaint(self.layout.status);
     }
-    pub(crate) fn inline_edit_at(&self, index: usize) -> Option<(String, bool)> {
+    pub(crate) fn inline_edit_at(&self, index: usize) -> Option<(String, usize, Option<usize>)> {
         let edit = self.inline_edit.as_ref()?;
-        (self.view_path(index).as_deref() == Some(edit.path.as_path()))
-            .then(|| (edit.text.clone(), edit.replace_on_type))
+        (self.view_path(index).as_deref() == Some(edit.path.as_path())).then(|| {
+            (edit.text.clone(), edit.cursor, edit.anchor)
+        })
     }
     pub(crate) fn inline_edit_rect(&self) -> Option<rgui_core::Rect> {
         let edit = self.inline_edit.as_ref()?;
@@ -1304,9 +1328,12 @@ impl Files {
             .find(|row| self.view_path(*row).as_deref() == Some(edit.path.as_path()))?;
         let scale = self.scale.max(1);
         let content_width = if self.view_mode == ViewMode::Grid {
-            (self.fonts.small.measure(&edit.text).0
-                + self.fonts.small.measure("|").0)
+            self.fonts
+                .small
+                .measure(&edit.text)
+                .0
                 .div_ceil(scale) as i32
+                + 1
         } else {
             0
         };
@@ -1318,6 +1345,73 @@ impl Files {
             self.grid_zoom,
             content_width,
         ))
+    }
+    fn inline_char_at(&self, x: f64) -> Option<usize> {
+        let edit = self.inline_edit.as_ref()?;
+        let rect = self.inline_edit_rect()?;
+        let scale = self.scale.max(1);
+        let font = if self.view_mode == ViewMode::Grid {
+            self.fonts.small
+        } else {
+            self.fonts.body
+        };
+        let measure = |text: &str| font.measure(text).0.div_ceil(scale) as i32;
+        let max_w = (rect.w as i32 - 10).max(0);
+        let (first, last) = view::inline_text_window(
+            &edit.text,
+            edit.cursor,
+            max_w,
+            &measure,
+            1,
+        );
+        let visible_w = measure(&edit.text[view::char_byte_index(&edit.text, first)
+            ..view::char_byte_index(&edit.text, last)]);
+        let draw_x = if self.view_mode == ViewMode::Grid {
+            rect.x + ((rect.w as i32 - (visible_w + 1)) / 2).max(5)
+        } else {
+            rect.x + 5
+        };
+        let offset = (x.round() as i32 - draw_x).max(0);
+        let start = view::char_byte_index(&edit.text, first);
+        let mut best_index = first;
+        let mut best_distance = i32::MAX;
+        for index in first..=last {
+            let end = view::char_byte_index(&edit.text, index);
+            let width = measure(&edit.text[start..end]);
+            let distance = (offset - width).abs();
+            if distance < best_distance {
+                best_distance = distance;
+                best_index = index;
+            }
+        }
+        Some(best_index)
+    }
+    fn begin_inline_selection(&mut self, app: &mut App, x: f64, extend: bool) {
+        let Some(index) = self.inline_char_at(x) else {
+            return;
+        };
+        if let Some(edit) = self.inline_edit.as_mut() {
+            if extend {
+                if edit.anchor.is_none() {
+                    edit.anchor = Some(edit.cursor);
+                }
+            } else {
+                edit.anchor = Some(index);
+            }
+            edit.cursor = index;
+            edit.selecting = true;
+        }
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+    }
+    fn update_inline_selection(&mut self, app: &mut App, x: f64) {
+        if let Some(index) = self.inline_char_at(x) {
+            if let Some(edit) = self.inline_edit.as_mut() {
+                edit.cursor = index;
+            }
+            app.request_repaint(self.layout.list);
+            app.request_repaint(self.layout.status);
+        }
     }
     pub(crate) fn new_folder_name(dir: &std::path::Path) -> String {
         for index in 1.. {
@@ -1415,6 +1509,12 @@ impl Files {
         }
     }
     pub(crate) fn handle_pointer_up(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        if let Some(edit) = self.inline_edit.as_mut() {
+            if edit.selecting {
+                edit.selecting = false;
+                return;
+            }
+        }
         self.clear_ghost(app);
         if self.finish_marquee(app, x, y) {
             return;
@@ -1471,6 +1571,7 @@ impl Files {
         self.request_drag_repaint(app);
     }
     pub(crate) fn handle_pointer_leave(&mut self, app: &mut App) {
+        app.set_text_cursor(false);
         self.cancel_marquee(app);
         let Some(drag) = self.drag.take() else {
             return;
@@ -1602,6 +1703,7 @@ impl Files {
         if self.inline_edit.is_some() {
             self.inline_edit = None;
             self.error = None;
+            app.set_text_cursor(false);
             app.request_repaint(self.layout.list);
             app.request_repaint(self.layout.status);
             return;
@@ -1610,6 +1712,20 @@ impl Files {
         self.open_context_menu(app, x, y);
     }
     pub(crate) fn handle_pointer_move(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        let selecting = self
+            .inline_edit
+            .as_ref()
+            .is_some_and(|edit| edit.selecting);
+        let over_text = selecting
+            || (self.inline_edit.is_some()
+                && self
+                    .inline_edit_rect()
+                    .is_some_and(|rect| rect.contains(x, y)));
+        app.set_text_cursor(over_text);
+        if selecting {
+            self.update_inline_selection(app, x);
+            return;
+        }
         if self.marquee.is_some() {
             self.update_marquee(app, x, y);
             return;
@@ -1936,6 +2052,7 @@ impl Files {
                 .inline_edit_rect()
                 .is_some_and(|rect| rect.contains(x, y));
             if inside {
+                self.begin_inline_selection(app, x, shift);
                 return;
             }
             if !self.submit_inline_edit(app) {
@@ -2344,6 +2461,105 @@ impl Files {
     }
 }
 
+
+fn inline_selection(edit: &InlineEdit) -> Option<(usize, usize)> {
+    let anchor = edit.anchor?;
+    let (start, end) = if anchor <= edit.cursor {
+        (anchor, edit.cursor)
+    } else {
+        (edit.cursor, anchor)
+    };
+    (start != end).then_some((start, end))
+}
+
+fn inline_delete_selection(edit: &mut InlineEdit) -> bool {
+    let Some((start, end)) = inline_selection(edit) else {
+        return false;
+    };
+    let from = view::char_byte_index(&edit.text, start);
+    let to = view::char_byte_index(&edit.text, end);
+    edit.text.replace_range(from..to, "");
+    edit.cursor = start;
+    edit.anchor = None;
+    true
+}
+
+fn inline_insert_char(edit: &mut InlineEdit, ch: char) {
+    inline_delete_selection(edit);
+    let at = view::char_byte_index(&edit.text, edit.cursor);
+    edit.text.insert(at, ch);
+    edit.cursor += 1;
+    edit.anchor = None;
+}
+
+fn inline_backspace(edit: &mut InlineEdit) {
+    if inline_delete_selection(edit) {
+        return;
+    }
+    if edit.cursor > 0 {
+        let previous = edit.cursor - 1;
+        let from = view::char_byte_index(&edit.text, previous);
+        let to = view::char_byte_index(&edit.text, edit.cursor);
+        edit.text.replace_range(from..to, "");
+        edit.cursor = previous;
+    }
+}
+
+fn inline_delete_forward(edit: &mut InlineEdit) {
+    if inline_delete_selection(edit) {
+        return;
+    }
+    let len = edit.text.chars().count();
+    if edit.cursor < len {
+        let from = view::char_byte_index(&edit.text, edit.cursor);
+        let to = view::char_byte_index(&edit.text, edit.cursor + 1);
+        edit.text.replace_range(from..to, "");
+    }
+}
+
+fn inline_move_to(edit: &mut InlineEdit, target: usize, extend: bool) {
+    let len = edit.text.chars().count();
+    let target = target.min(len);
+    if extend {
+        if edit.anchor.is_none() {
+            edit.anchor = Some(edit.cursor);
+        }
+    } else {
+        edit.anchor = None;
+    }
+    edit.cursor = target;
+}
+
+fn inline_move_cursor(edit: &mut InlineEdit, delta: isize, extend: bool) {
+    let len = edit.text.chars().count() as isize;
+    let target = (edit.cursor as isize + delta).clamp(0, len) as usize;
+    inline_move_to(edit, target, extend);
+}
+
+fn inline_move_word(edit: &mut InlineEdit, direction: isize, extend: bool) {
+    let chars: Vec<char> = edit.text.chars().collect();
+    let len = chars.len() as isize;
+    let mut pos = edit.cursor as isize;
+    if direction < 0 {
+        if pos > 0 {
+            pos -= 1;
+            while pos > 0 && chars[pos as usize].is_whitespace() {
+                pos -= 1;
+            }
+            while pos > 0 && !chars[(pos - 1) as usize].is_whitespace() {
+                pos -= 1;
+            }
+        }
+    } else {
+        while pos < len && chars[pos as usize].is_whitespace() {
+            pos += 1;
+        }
+        while pos < len && !chars[pos as usize].is_whitespace() {
+            pos += 1;
+        }
+    }
+    inline_move_to(edit, pos as usize, extend);
+}
 
 pub(crate) fn evdev_char(code: u32, shift: bool) -> Option<char> {
     let (plain, shifted) = match code {
