@@ -693,6 +693,14 @@ pub(crate) enum InputPurpose {
     CopyTo { paths: Vec<PathBuf> },
     Compress { dir: PathBuf, names: Vec<OsString> },
 }
+#[derive(Clone, Copy)]
+pub(crate) struct HeldKey {
+    pub(crate) code: u32,
+    pub(crate) ctrl: bool,
+    pub(crate) shift: bool,
+    pub(crate) alt: bool,
+    pub(crate) next_due: Instant,
+}
 #[derive(Clone)]
 pub(crate) struct InlineEdit {
     pub(crate) path: PathBuf,
@@ -736,6 +744,8 @@ pub(crate) struct Files {
     pub(crate) layout: Layout,
     pub(crate) fonts: Fonts,
     pub(crate) font_choice: crate::font::FontChoice,
+    pub(crate) key_repeat_rate: u32,
+    pub(crate) held_key: Option<HeldKey>,
     pub(crate) scale: u32,
     pub(crate) places: Vec<Place>,
     pub(crate) theme: Theme,

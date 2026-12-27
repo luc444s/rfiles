@@ -7,6 +7,7 @@ mod files;
 mod font;
 mod format;
 mod fs;
+mod key_repeat;
 mod rfs;
 mod marquee;
 mod paint;
@@ -182,6 +183,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         layout,
         fonts,
         font_choice,
+        key_repeat_rate: key_repeat::load_preference(),
+        held_key: None,
         scale,
         places: fs::places(),
         theme,
@@ -305,14 +308,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ctrl,
                 shift,
                 alt,
-            } => {
-                if pressed {
-                    state.handle_key(app, code, ctrl, shift, alt);
-                }
-            }
+            } => state.handle_key_event(app, code, pressed, ctrl, shift, alt),
             InputEvent::Resize { width, height } => state.handle_resize(app, width, height),
         },
         |state, app| {
+            state.handle_key_repeat_timeout(app);
             state.handle_touch_timeout(app);
             let mut drain = [0u8; 64];
             loop {

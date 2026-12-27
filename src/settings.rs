@@ -10,12 +10,15 @@ use rgui_wayland::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 50;
-pub(crate) const CONTENT_BOTTOM: i32 = 792;
+pub(crate) const CONTENT_BOTTOM: i32 = 830;
+pub(crate) const CONTENT_BOTTOM_OPEN: i32 = 984;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
     pub(crate) theme_scroll: usize,
     pub(crate) scroll: i32,
+    pub(crate) font_dropdown_open: bool,
+    pub(crate) font_search: String,
 }
 
 pub(crate) fn modal_rect(layout: &Layout) -> Rect {
@@ -35,9 +38,17 @@ pub(crate) fn content_top(modal: Rect) -> i32 {
     modal.y + CONTENT_TOP
 }
 
-pub(crate) fn max_scroll(modal: Rect) -> i32 {
+pub(crate) fn content_bottom(open: bool) -> i32 {
+    if open {
+        CONTENT_BOTTOM_OPEN
+    } else {
+        CONTENT_BOTTOM
+    }
+}
+
+pub(crate) fn max_scroll(modal: Rect, dropdown_open: bool) -> i32 {
     let done = done_rect(modal);
-    (modal.y + CONTENT_BOTTOM - (done.y - 12)).max(0)
+    (modal.y + content_bottom(dropdown_open) - (done.y - 12)).max(0)
 }
 
 pub(crate) fn close_rect(modal: Rect) -> Rect {
@@ -105,18 +116,54 @@ pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
     )
 }
 
-pub(crate) fn font_button_rect(modal: Rect, index: usize) -> Rect {
-    let inner = modal.w.saturating_sub(40) as i32;
-    let gap = 10;
-    let width = ((inner - gap) / 2).max(0);
-    let col = index % 2;
-    let row = index / 2;
+pub(crate) fn repeat_minus_rect(modal: Rect) -> Rect {
+    let right = modal.x + modal.w as i32 - 20;
+    Rect::new(right - 158, modal.y + 704, 28, 28)
+}
+
+pub(crate) fn repeat_value_rect(modal: Rect) -> Rect {
+    let minus = repeat_minus_rect(modal);
+    Rect::new(minus.x + 36, modal.y + 704, 86, 28)
+}
+
+pub(crate) fn repeat_plus_rect(modal: Rect) -> Rect {
+    let value = repeat_value_rect(modal);
+    Rect::new(value.x + 94, modal.y + 704, 28, 28)
+}
+
+pub(crate) fn font_control_rect(modal: Rect) -> Rect {
     Rect::new(
-        modal.x + 20 + col as i32 * (width + gap),
-        modal.y + 704 + row as i32 * 40,
-        width as u32,
+        modal.x + 20,
+        modal.y + 782,
+        modal.w.saturating_sub(40),
         32,
     )
+}
+
+pub(crate) fn font_search_rect(modal: Rect) -> Rect {
+    Rect::new(
+        modal.x + 20,
+        modal.y + 818,
+        modal.w.saturating_sub(40),
+        28,
+    )
+}
+
+pub(crate) fn font_option_rect(modal: Rect, index: usize) -> Rect {
+    Rect::new(
+        modal.x + 20,
+        modal.y + 850 + index as i32 * 30,
+        modal.w.saturating_sub(40),
+        28,
+    )
+}
+
+pub(crate) fn filtered_fonts(search: &str) -> Vec<FontChoice> {
+    let needle = search.trim().to_lowercase();
+    FontChoice::ALL
+        .into_iter()
+        .filter(|choice| needle.is_empty() || choice.label().to_lowercase().contains(&needle))
+        .collect()
 }
 
 pub(crate) fn done_rect(modal: Rect) -> Rect {
@@ -138,6 +185,8 @@ impl Files {
         self.settings = Some(SettingsModal {
             theme_scroll,
             scroll: 0,
+            font_dropdown_open: false,
+            font_search: String::new(),
         });
         self.sync_overlay(app);
         app.request_repaint(self.layout.sidebar);
@@ -190,6 +239,24 @@ impl Files {
         app.request_repaint(self.layout.status);
     }
 
+    fn adjust_key_repeat(&mut self, app: &mut App, delta: i32) {
+        let next = (self.key_repeat_rate as i32 + delta)
+            .clamp(
+                crate::key_repeat::MIN_RATE as i32,
+                crate::key_repeat::MAX_RATE as i32,
+            ) as u32;
+        if next == self.key_repeat_rate {
+            return;
+        }
+        self.key_repeat_rate = next;
+        if let Err(error) = crate::key_repeat::save_preference(next) {
+            self.error = Some(format!("Could not save key repeat rate: {error}"));
+            self.notice = None;
+            app.request_repaint(self.layout.status);
+        }
+        app.request_overlay_repaint();
+    }
+
     pub(crate) fn apply_view_mode(&mut self, app: &mut App, mode: ViewMode) {
         if mode == self.view_mode {
             return;
@@ -214,7 +281,7 @@ impl Files {
     }
 
     pub(crate) fn handle_settings_click(&mut self, app: &mut App, x: f64, y: f64) {
-        let Some(modal) = self.settings else {
+        let Some(modal) = self.settings.clone() else {
             return;
         };
         let rect = modal_rect(&self.layout);
@@ -225,6 +292,36 @@ impl Files {
         }
         let content_y = y + modal.scroll as f64;
         let hit = |r: Rect| r.contains(x, content_y);
+        if modal.font_dropdown_open {
+            if hit(font_search_rect(rect)) {
+                return;
+            }
+            for (index, choice) in filtered_fonts(&modal.font_search).into_iter().enumerate() {
+                if hit(font_option_rect(rect, index)) {
+                    self.apply_font_choice(app, choice);
+                    if let Some(current) = self.settings.as_mut() {
+                        current.font_dropdown_open = false;
+                        current.font_search.clear();
+                    }
+                    app.request_overlay_repaint();
+                    return;
+                }
+            }
+            if hit(font_control_rect(rect)) {
+                if let Some(current) = self.settings.as_mut() {
+                    current.font_dropdown_open = false;
+                    current.font_search.clear();
+                }
+                app.request_overlay_repaint();
+                return;
+            }
+            if let Some(current) = self.settings.as_mut() {
+                current.font_dropdown_open = false;
+                current.font_search.clear();
+            }
+            app.request_overlay_repaint();
+            return;
+        }
         if theme_list_rect(rect).contains(x, content_y) {
             if let Some(row) =
                 (0..THEME_ROWS).find(|row| hit(theme_row_rect(rect, *row)))
@@ -281,24 +378,88 @@ impl Files {
                 return;
             }
         }
-        for (index, choice) in FontChoice::ALL.into_iter().enumerate() {
-            if hit(font_button_rect(rect, index)) {
-                self.apply_font_choice(app, choice);
-                return;
+        if hit(repeat_minus_rect(rect)) {
+            self.adjust_key_repeat(app, -1);
+            return;
+        }
+        if hit(repeat_plus_rect(rect)) {
+            self.adjust_key_repeat(app, 1);
+            return;
+        }
+        if hit(font_control_rect(rect)) {
+            let open_max = max_scroll(rect, true);
+            if let Some(current) = self.settings.as_mut() {
+                current.font_dropdown_open = true;
+                current.font_search.clear();
+                current.scroll = current.scroll.max(open_max);
             }
+            app.request_overlay_repaint();
+            return;
         }
     }
 
-    pub(crate) fn handle_settings_key(&mut self, app: &mut App, code: u32) {
-        let Some(modal) = self.settings else {
+    pub(crate) fn handle_settings_key(
+        &mut self,
+        app: &mut App,
+        code: u32,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+    ) {
+        let Some(modal) = self.settings.clone() else {
             return;
         };
+        if modal.font_dropdown_open {
+            match code {
+                1 => {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.font_dropdown_open = false;
+                        current.font_search.clear();
+                    }
+                    app.request_overlay_repaint();
+                }
+                28 | 96 => {
+                    if let Some(choice) =
+                        filtered_fonts(&modal.font_search).into_iter().next()
+                    {
+                        self.apply_font_choice(app, choice);
+                    }
+                    if let Some(current) = self.settings.as_mut() {
+                        current.font_dropdown_open = false;
+                        current.font_search.clear();
+                    }
+                    app.request_overlay_repaint();
+                }
+                14 => {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.font_search.pop();
+                    }
+                    app.request_overlay_repaint();
+                }
+                22 if ctrl => {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.font_search.clear();
+                    }
+                    app.request_overlay_repaint();
+                }
+                _ if !ctrl && !alt => {
+                    if let Some(ch) = crate::files::evdev_char(code, shift) {
+                        if let Some(current) = self.settings.as_mut() {
+                            current.font_search.push(ch);
+                        }
+                        app.request_overlay_repaint();
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         if code == 1 || code == 28 || code == 96 {
             self.close_settings(app);
             return;
         }
         let rect = modal_rect(&self.layout);
-        let max_page = max_scroll(rect);
+        let max_page = max_scroll(rect, false);
         if code == 104 || code == 109 {
             let delta = if code == 104 { -80 } else { 80 };
             let next = (modal.scroll + delta).clamp(0, max_page);
@@ -331,7 +492,7 @@ impl Files {
         y: f64,
         dy: f64,
     ) -> bool {
-        let Some(modal) = self.settings else {
+        let Some(modal) = self.settings.clone() else {
             return false;
         };
         let rect = modal_rect(&self.layout);
@@ -355,7 +516,7 @@ impl Files {
             }
             return true;
         }
-        let max_page = max_scroll(rect);
+        let max_page = max_scroll(rect, modal.font_dropdown_open);
         if max_page > 0 {
             let delta = (dy * 24.0).round() as i32;
             self.scroll_settings_by(app, delta);
@@ -364,11 +525,11 @@ impl Files {
     }
 
     pub(crate) fn scroll_settings_by(&mut self, app: &mut App, delta: i32) {
-        let Some(modal) = self.settings else {
+        let Some(modal) = self.settings.clone() else {
             return;
         };
         let rect = modal_rect(&self.layout);
-        let max_page = max_scroll(rect);
+        let max_page = max_scroll(rect, modal.font_dropdown_open);
         let next = (modal.scroll + delta).clamp(0, max_page);
         if next != modal.scroll {
             if let Some(current) = self.settings.as_mut() {

@@ -1189,7 +1189,7 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
 }
 
 fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
-    let Some(modal) = state.settings else {
+    let Some(modal) = state.settings.clone() else {
         return;
     };
     let r = settings::modal_rect(&state.layout);
@@ -1430,62 +1430,161 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
     }
     p.fill(r.x + 20, r.y + 672, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 692, "KEY REPEAT", TEXT);
+    p.text_fit_right(
+        &fonts.small,
+        r.x + r.w as i32 - 24,
+        r.y + 692,
+        "Actions per second while holding a key",
+        300,
+        MUTED,
+    );
+    let repeat_minus = settings::repeat_minus_rect(r);
+    let repeat_value = settings::repeat_value_rect(r);
+    let repeat_plus = settings::repeat_plus_rect(r);
+    for rect in [repeat_minus, repeat_plus] {
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 7, FIELD);
+    }
+    p.text(&fonts.body, repeat_minus.x + 10, repeat_minus.y + 19, "-", TEXT);
+    p.text(&fonts.body, repeat_plus.x + 9, repeat_plus.y + 19, "+", TEXT);
+    let mut repeat_text = StackString::new();
+    let _ = write!(&mut repeat_text, "{} /s", state.key_repeat_rate);
+    let repeat_w = p.text_width(&fonts.small, repeat_text.as_str());
+    p.text(
+        &fonts.small,
+        repeat_value.x + (repeat_value.w as i32 - repeat_w) / 2,
+        repeat_value.y + 18,
+        repeat_text.as_str(),
+        TEXT,
+    );
+
+    p.fill(r.x + 20, r.y + 750, r.w.saturating_sub(40) as i32, 1, BORDER);
     draw_svg_icon(
         p,
         ICON_TYPE,
         r.x as f32 + 32.0,
-        r.y as f32 + 687.0,
+        r.y as f32 + 765.0,
         14.0,
         2.0,
         TEXT,
     );
-    p.text(&fonts.small, r.x + 44, r.y + 692, "FONT", TEXT);
-    for (index, choice) in crate::font::FontChoice::ALL.into_iter().enumerate() {
-        let rect = settings::font_button_rect(r, index);
-        let selected = state.font_choice == choice;
-        p.rounded(
-            rect.x,
-            rect.y,
-            rect.w as i32,
-            rect.h as i32,
-            8,
-            if selected { SELECT } else { FIELD },
+    p.text(&fonts.small, r.x + 44, r.y + 770, "FONT", TEXT);
+    let control = settings::font_control_rect(r);
+    p.rounded_border(
+        control.x,
+        control.y,
+        control.w as i32,
+        control.h as i32,
+        8,
+        1,
+        if modal.font_dropdown_open { ACCENT } else { BORDER },
+        if modal.font_dropdown_open { SELECT } else { FIELD },
+    );
+    draw_svg_icon(
+        p,
+        ICON_TYPE,
+        control.x as f32 + 18.0,
+        control.y as f32 + 16.0,
+        16.0,
+        2.0,
+        TEXT,
+    );
+    p.text_fit(
+        &fonts.body,
+        control.x + 34,
+        control.y + 21,
+        state.font_choice.label(),
+        (control.w as i32 - 62).max(1),
+        TEXT,
+    );
+    draw_svg_icon(
+        p,
+        ICON_CHEVRON_DOWN,
+        (control.x + control.w as i32 - 18) as f32,
+        control.y as f32 + 16.0,
+        16.0,
+        2.0,
+        TEXT,
+    );
+    if modal.font_dropdown_open {
+        let search = settings::font_search_rect(r);
+        p.rounded_border(
+            search.x,
+            search.y,
+            search.w as i32,
+            search.h as i32,
+            7,
+            1,
+            ACCENT,
+            FIELD,
         );
-        if selected {
-            p.rounded_border(
-                rect.x,
-                rect.y,
-                rect.w as i32,
-                rect.h as i32,
-                8,
-                1,
-                ACCENT,
-                SELECT,
+        let search_text = if modal.font_search.is_empty() {
+            "Search fonts...".to_string()
+        } else {
+            format!("{}|", modal.font_search)
+        };
+        p.text_fit(
+            &fonts.small,
+            search.x + 10,
+            search.y + 19,
+            &search_text,
+            search.w as i32 - 20,
+            if modal.font_search.is_empty() {
+                MUTED
+            } else {
+                TEXT
+            },
+        );
+        let matches = settings::filtered_fonts(&modal.font_search);
+        if matches.is_empty() {
+            p.text(
+                &fonts.small,
+                r.x + 28,
+                r.y + 866,
+                "No fonts",
+                MUTED,
             );
         }
-        let label = choice.label();
-        let label_w = p.text_width(&fonts.body, label);
-        let content_w = 16 + 8 + label_w;
-        let start_x = rect.x + (rect.w as i32 - content_w) / 2;
-        draw_svg_icon(
-            p,
-            ICON_TYPE,
-            start_x as f32 + 8.0,
-            rect.y as f32 + 16.0,
-            16.0,
-            2.0,
-            TEXT,
-        );
-        p.text(&fonts.body, start_x + 24, rect.y + 21, label, TEXT);
+        for (index, choice) in matches.into_iter().enumerate() {
+            let row = settings::font_option_rect(r, index);
+            let selected = state.font_choice == choice;
+            p.rounded_border(
+                row.x,
+                row.y,
+                row.w as i32,
+                row.h as i32,
+                7,
+                1,
+                if selected { ACCENT } else { FIELD },
+                if selected { SELECT } else { FIELD },
+            );
+            draw_svg_icon(
+                p,
+                ICON_TYPE,
+                row.x as f32 + 15.0,
+                row.y as f32 + 14.0,
+                14.0,
+                2.0,
+                TEXT,
+            );
+            p.text_fit(
+                &fonts.body,
+                row.x + 30,
+                row.y + 19,
+                choice.label(),
+                row.w as i32 - 40,
+                TEXT,
+            );
+        }
     }
     p.region.y = saved_region_y;
     p.canvas
         .clip(Rect::new(0, 0, r.w.saturating_mul(scale), r.h.saturating_mul(scale)));
-    let max_page = settings::max_scroll(r);
+    let max_page = settings::max_scroll(r, modal.font_dropdown_open);
     if max_page > 0 {
         let track_top = content_top + 6;
         let track_h = (content_bottom - content_top - 12).max(1);
-        let content_h = (settings::CONTENT_BOTTOM - settings::CONTENT_TOP).max(1);
+        let content_h = (settings::content_bottom(modal.font_dropdown_open) - settings::CONTENT_TOP).max(1);
         let thumb_h = (track_h * track_h / (content_h + max_page)).clamp(24, track_h);
         let travel = (track_h - thumb_h).max(0);
         let thumb_y = track_top + (modal.scroll * travel / max_page.max(1));

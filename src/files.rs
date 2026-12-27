@@ -2336,9 +2336,74 @@ impl Files {
             self.selection_changed(app);
         }
     }
+    pub(crate) fn handle_key_event(
+        &mut self,
+        app: &mut App,
+        code: u32,
+        pressed: bool,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+    ) {
+        if pressed {
+            self.handle_key(app, code, ctrl, shift, alt);
+            if self.key_repeatable(code) {
+                let next_due = Instant::now()
+                    + Duration::from_millis(crate::key_repeat::REPEAT_DELAY_MS);
+                self.held_key = Some(HeldKey {
+                    code,
+                    ctrl,
+                    shift,
+                    alt,
+                    next_due,
+                });
+                self.arm_key_wake(app);
+            }
+        } else if self.held_key.is_some_and(|held| held.code == code) {
+            self.held_key = None;
+            self.arm_key_wake(app);
+        }
+    }
+    fn key_repeatable(&self, code: u32) -> bool {
+        !matches!(code, 1 | 29 | 42 | 54 | 56 | 97 | 100 | 125 | 126)
+    }
+    fn arm_key_wake(&self, app: &mut App) {
+        let mut deadline = self.held_key.map(|held| held.next_due);
+        if let Some(gesture) = &self.touch {
+            if !gesture.long_pressed
+                && !gesture.scrolling
+                && !gesture.activated
+                && self.menu.is_none()
+                && self.dialog.is_none()
+                && self.settings.is_none()
+            {
+                let touch_deadline = gesture.started + Duration::from_millis(600);
+                deadline = Some(deadline.map_or(touch_deadline, |due| due.min(touch_deadline)));
+            }
+        }
+        app.set_wake_deadline(deadline);
+    }
+    pub(crate) fn handle_key_repeat_timeout(&mut self, app: &mut App) {
+        let Some(held) = self.held_key else {
+            return;
+        };
+        let now = Instant::now();
+        if held.next_due > now {
+            self.arm_key_wake(app);
+            return;
+        }
+        self.handle_key(app, held.code, held.ctrl, held.shift, held.alt);
+        if let Some(current) = self.held_key.as_mut() {
+            if current.code == held.code {
+                let rate = self.key_repeat_rate.max(1) as u64;
+                current.next_due = Instant::now() + Duration::from_millis((1000 / rate).max(1));
+            }
+        }
+        self.arm_key_wake(app);
+    }
     pub(crate) fn handle_key(&mut self, app: &mut App, code: u32, ctrl: bool, shift: bool, alt: bool) {
         if self.settings.is_some() {
-            self.handle_settings_key(app, code);
+            self.handle_settings_key(app, code, ctrl, shift, alt);
             return;
         }
         if self.dialog.is_some() {
