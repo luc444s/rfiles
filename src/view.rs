@@ -143,6 +143,7 @@ pub(crate) fn item_height(mode: ViewMode, zoom: usize) -> i32 {
 pub(crate) const SCROLLBAR_WIDTH: i32 = 10;
 pub(crate) const SCROLLBAR_MARGIN: i32 = 4;
 pub(crate) const SCROLLBAR_MIN_THUMB: i32 = 28;
+pub(crate) const SCROLLBAR_MAX_THUMB: i32 = 64;
 
 #[derive(Clone, Copy)]
 pub(crate) struct ScrollbarGeometry {
@@ -201,8 +202,10 @@ pub(crate) fn scrollbar(
         SCROLLBAR_WIDTH as u32,
         track_h as u32,
     );
+    let max_thumb = SCROLLBAR_MAX_THUMB.min(track_h).max(8);
+    let min_thumb = SCROLLBAR_MIN_THUMB.min(max_thumb);
     let thumb_h = ((track_h as i64 * viewport.h as i64) / content.max(1) as i64)
-        .clamp(SCROLLBAR_MIN_THUMB as i64, track_h as i64) as i32;
+        .clamp(min_thumb as i64, max_thumb as i64) as i32;
     Some(ScrollbarGeometry {
         track,
         thumb_h,
