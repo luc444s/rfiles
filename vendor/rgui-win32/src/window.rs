@@ -148,6 +148,35 @@ impl App {
         self.dirty.layout(self.bounds());
     }
 
+    /// Minimize the native or borderless window.
+    pub fn minimize(&mut self) {
+        if !self.hwnd.is_null() {
+            // SAFETY: hwnd is a valid top-level window owned by this App.
+            unsafe {
+                ShowWindow(self.hwnd, SW_MINIMIZE);
+            }
+        }
+    }
+
+    /// Maximize or restore the window.
+    pub fn toggle_maximize(&mut self) {
+        if !self.hwnd.is_null() {
+            // SAFETY: hwnd is a valid top-level window owned by this App.
+            unsafe {
+                let zoomed = IsZoomed(self.hwnd) != 0;
+                ShowWindow(self.hwnd, if zoomed { SW_RESTORE } else { SW_MAXIMIZE });
+            }
+        }
+    }
+
+    pub fn is_maximized(&self) -> bool {
+        if self.hwnd.is_null() {
+            return false;
+        }
+        // SAFETY: hwnd is a valid top-level window owned by this App.
+        unsafe { IsZoomed(self.hwnd) != 0 }
+    }
+
     pub fn close(&mut self) {
         self.close = true;
         if !self.hwnd.is_null() {

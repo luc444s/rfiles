@@ -9,7 +9,11 @@ impl Files {
         let add = self.layout.tab_add_rect(self.active_tab, self.tabs.len());
         let close = self.layout.close_rect();
         let left = add.x + add.w as i32 + 4;
-        let right = close.x - 4;
+        let right = if cfg!(windows) {
+            self.layout.minimize_rect().x - 4
+        } else {
+            close.x - 4
+        };
         let zone = (right > left).then(|| {
             Rect::new(
                 left,

@@ -218,6 +218,12 @@ impl Layout {
     pub(crate) fn close_rect(&self) -> Rect {
         Rect::new((self.width - 38).max(0), self.top.y + 3, 28, 29)
     }
+    pub(crate) fn maximize_rect(&self) -> Rect {
+        Rect::new((self.width - 68).max(0), self.top.y + 3, 28, 29)
+    }
+    pub(crate) fn minimize_rect(&self) -> Rect {
+        Rect::new((self.width - 98).max(0), self.top.y + 3, 28, 29)
+    }
     pub(crate) fn search_area(&self) -> Rect {
         let left = 150;
         let right = (self.width - 12).max(left);
@@ -246,7 +252,8 @@ impl Layout {
     }
     pub(crate) fn tab_capacity(&self) -> usize {
         let stride = TAB_W + TAB_GAP;
-        let usable = (self.width - TAB_X - 40).max(0);
+        let right_reserve = if cfg!(windows) { 98 } else { 40 };
+        let usable = (self.width - TAB_X - right_reserve).max(0);
         ((usable + TAB_GAP) / stride).max(1) as usize
     }
     pub(crate) fn tab_start(&self, active: usize, count: usize) -> usize {

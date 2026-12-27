@@ -1161,6 +1161,23 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
 }
 
 fn draw_close(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout) {
+    #[cfg(windows)]
+    if !state.window_bar.is_native() {
+        let minimize = l.minimize_rect();
+        if p.intersects(minimize.x, minimize.y, minimize.w as i32, minimize.h as i32) {
+            let cx = minimize.x + minimize.w as i32 / 2;
+            let cy = minimize.y + minimize.h as i32 / 2;
+            p.circle(cx - 14, cy - 14, 28, CLOSE_BG);
+            p.fill(cx - 5, cy + 4, 10, 2, CLOSE_INK);
+        }
+        let maximize = l.maximize_rect();
+        if p.intersects(maximize.x, maximize.y, maximize.w as i32, maximize.h as i32) {
+            let cx = maximize.x + maximize.w as i32 / 2;
+            let cy = maximize.y + maximize.h as i32 / 2;
+            p.circle(cx - 14, cy - 14, 28, CLOSE_BG);
+            p.border_rect(cx - 5, cy - 5, 10, 9, 1, CLOSE_INK);
+        }
+    }
     let close = l.close_rect();
     if !p.intersects(close.x, close.y, close.w as i32, close.h as i32) {
         return;

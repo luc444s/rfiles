@@ -40,6 +40,9 @@ pub const WS_EX_ACCEPTFILES: DWORD = 0x0000_0010;
 pub const CW_USEDEFAULT: i32 = -2147483648i32 as i32;
 
 pub const SW_SHOW: i32 = 5;
+pub const SW_MINIMIZE: i32 = 6;
+pub const SW_RESTORE: i32 = 9;
+pub const SW_MAXIMIZE: i32 = 3;
 pub const SW_SHOWDEFAULT: i32 = 10;
 
 pub const WM_NULL: UINT = 0x0000;
@@ -302,6 +305,7 @@ unsafe extern "system" {
     pub fn GetClipboardData(uFormat: UINT) -> HANDLE;
     pub fn IsClipboardFormatAvailable(format: UINT) -> BOOL;
     pub fn SetFocus(hWnd: HWND) -> HWND;
+    pub fn IsZoomed(hWnd: HWND) -> BOOL;
 }
 
 #[link(name = "gdi32")]
