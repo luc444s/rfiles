@@ -1,7 +1,7 @@
 use crate::clipboard;
 use crate::fs::{self, LoadResult, SortKey};
 use crate::state::*;
-use crate::theme::Theme;
+use crate::view::{self, ViewMode};
 use rgui_core::Rect;
 use rgui_wayland::App;
 use std::{
@@ -24,7 +24,7 @@ impl Files {
             activated: false,
             long_pressed: false,
         });
-        if self.menu.is_none() && self.dialog.is_none() {
+        if self.menu.is_none() && self.dialog.is_none() && self.settings.is_none() {
             app.set_wake_deadline(Some(started + Duration::from_millis(600)));
         }
     }
@@ -34,8 +34,9 @@ impl Files {
         if gesture.long_pressed {
             return;
         }
-        let motion = gesture.advance(x, y, self.layout.rows);
-        let on_rows = self.layout.rows.contains(gesture.start.0, gesture.start.1);
+        let rows = view::viewport(&self.layout, self.view_mode);
+        let motion = gesture.advance(x, y, rows);
+        let on_rows = rows.contains(gesture.start.0, gesture.start.1);
         let serial = gesture.serial;
         let start = gesture.start;
         let activated = gesture.activated;
@@ -76,7 +77,7 @@ impl Files {
             if !gesture.activated {
                 self.handle_click(app, gesture.serial, gesture.last.0, gesture.last.1, false, false);
             }
-            if !gesture.activated || self.layout.rows.contains(gesture.start.0, gesture.start.1) {
+            if !gesture.activated || view::viewport(&self.layout, self.view_mode).contains(gesture.start.0, gesture.start.1) {
                 self.handle_pointer_up(app, gesture.last.0, gesture.last.1, false);
             }
         }
@@ -102,7 +103,9 @@ impl Files {
     }
 
     pub(crate) fn sync_overlay(&mut self, app: &mut App) {
-        let rect = if let Some(menu) = &self.menu {
+        let rect = if self.settings.is_some() {
+            Some(crate::settings::modal_rect(&self.layout))
+        } else if let Some(menu) = &self.menu {
             let (main, sub) = menu_rects(menu, &self.layout);
             Some(sub.map_or(main, |sub| main.union(sub)))
         } else if let Some(dialog) = &self.dialog {
@@ -115,6 +118,7 @@ impl Files {
             if !app.set_overlay(rect) {
                 self.menu = None;
                 self.dialog = None;
+                self.settings = None;
                 self.overlay_rect = None;
                 app.set_overlay(None);
                 return;
@@ -124,10 +128,15 @@ impl Files {
             app.set_overlay(None);
         }
     }
-    fn close_popups(&mut self, app: &mut App) {
-        if self.menu.is_some() || self.dialog.is_some() || self.overlay_rect.is_some() {
+    pub(crate) fn close_popups(&mut self, app: &mut App) {
+        if self.menu.is_some()
+            || self.dialog.is_some()
+            || self.settings.is_some()
+            || self.overlay_rect.is_some()
+        {
             self.menu = None;
             self.dialog = None;
+            self.settings = None;
             self.overlay_rect = None;
             app.set_overlay(None);
         }
@@ -299,13 +308,13 @@ impl Files {
         app.request_repaint(self.layout.status);
     }
     pub(crate) fn open_context_menu(&mut self, app: &mut App, x: f64, y: f64) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.settings.is_some() {
             return;
         }
         let Some(dir) = self.current.clone() else {
             return;
         };
-        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.view_len()) {
+        if let Some(row) = self.item_at(x, y) {
             if !self.selected.contains(&row) {
                 self.select_single(row);
                 self.selection_changed(app);
@@ -355,7 +364,7 @@ impl Files {
                 hover: None,
                 submenu_hover: None,
             });
-        } else if self.layout.rows.contains(x, y) {
+        } else if view::viewport(&self.layout, self.view_mode).contains(x, y) {
             let paste = self.clipboard.as_ref().is_some_and(|c| !c.paths.is_empty());
             let submenu = vec![MenuEntry {
                 id: MenuItemId::OpenDefault,
@@ -413,6 +422,9 @@ impl Files {
             }
             MenuItemId::NewWindow => {
                 self.open_new_window(app);
+            }
+            MenuItemId::NewTab => {
+                self.add_tab(app);
             }
             MenuItemId::OpenDefault => {
                 self.open_paths_default(app, paths);
@@ -514,6 +526,15 @@ impl Files {
                 if !paths.is_empty() {
                     self.spawn_task(app, fs::Task::Trash { paths });
                 }
+            }
+            MenuItemId::SelectAll => {
+                self.selected.clear();
+                for index in 0..self.view_len() {
+                    self.selected.insert(index);
+                }
+                self.cursor = (self.view_len() > 0).then_some(0);
+                self.anchor = self.cursor;
+                self.selection_changed(app);
             }
             MenuItemId::Properties => {
                 if menu.target == MenuTarget::Background || paths.len() == 1 {
@@ -677,6 +698,7 @@ impl Files {
         }
     }
     pub(crate) fn request_load(&mut self, app: &mut App, path: PathBuf, action: Action) {
+        self.tabs[self.active_tab].path = path.clone();
         self.pending_id = self.pending_id.wrapping_add(1).max(1);
         let id = self.pending_id;
         self.pending_action = action;
@@ -766,6 +788,7 @@ impl Files {
                     Action::Reload => {}
                 }
                 self.current_display = data.path.to_string_lossy().into_owned();
+                self.tabs[self.active_tab].path = data.path.clone();
                 self.current = Some(data.path.clone());
                 self.entries = Arc::new(data.entries);
                 self.selected.clear();
@@ -776,16 +799,20 @@ impl Files {
                 self.last_click = None;
                 if self.trace {
                     eprintln!(
-                        "rfiles load path={} entries={} scan_us={}",
+                        "rfiles load path={} entries={} scan_us={} list_w={} list_h={}",
                         data.path.display(),
                         self.entries.len(),
-                        data.elapsed_us
+                        data.elapsed_us,
+                        self.layout.list.w,
+                        self.layout.list.h
                     );
                 }
                 if self.search.open {
                     self.search.saved = None;
                     self.refresh_search_after_navigation(app);
                 }
+                self.invalidate_thumbnails(true);
+                self.sync_thumbnails(app);
                 app.request_layout();
             }
             Err((path, error)) => {
@@ -796,8 +823,9 @@ impl Files {
         }
     }
     pub(crate) fn clamp_scroll(&mut self) {
-        let content = self.view_len().saturating_mul(ROW_H as usize);
-        let max = (content as i32 - self.layout.rows.h as i32).max(0);
+        let content = view::content_height(&self.layout, self.view_mode, self.view_len(), self.grid_zoom);
+        let viewport_h = view::viewport(&self.layout, self.view_mode).h as i32;
+        let max = (content - viewport_h).max(0);
         self.scroll = self.scroll.clamp(0, max);
     }
     fn scroll_by(&mut self, delta: i32, app: &mut App) {
@@ -806,18 +834,20 @@ impl Files {
         self.clamp_scroll();
         if self.scroll != before {
             self.last_click = None;
+            self.sync_thumbnails(app);
             app.request_repaint(self.layout.list);
         }
     }
-    fn ensure_visible(&mut self, index: usize) {
-        let top = index as i32 * ROW_H;
-        let bottom = top + ROW_H;
+    pub(crate) fn ensure_visible(&mut self, index: usize) {
+        let top = view::item_top(&self.layout, self.view_mode, index, self.grid_zoom);
+        let bottom = top + view::item_height(self.view_mode, self.grid_zoom);
         let view_top = self.scroll;
-        let view_bottom = view_top + self.layout.rows.h as i32;
+        let viewport_h = view::viewport(&self.layout, self.view_mode).h as i32;
+        let view_bottom = view_top + viewport_h;
         if top < view_top {
             self.scroll = top;
         } else if bottom > view_bottom {
-            self.scroll = bottom - self.layout.rows.h as i32;
+            self.scroll = bottom - viewport_h;
         }
         self.clamp_scroll();
     }
@@ -858,6 +888,18 @@ impl Files {
         let name = self.view_display(index).unwrap_or("?").to_owned();
         if self.view_is_dir(index) {
             self.navigate(app, path, Action::Normal);
+        } else if let Some(directory) = self.picker.as_ref().map(|picker| picker.directory) {
+            if directory {
+                self.error = Some(format!("{name}: select a folder"));
+                self.notice = None;
+                app.request_repaint(self.layout.status);
+                return;
+            }
+            if !self.selected.contains(&index) {
+                self.select_single(index);
+                self.selection_changed(app);
+            }
+            self.picker_accept(app);
         } else if self.view_broken(index) {
             self.error = Some(format!("{name}: broken symbolic link"));
             app.request_repaint(self.layout.status);
@@ -942,6 +984,7 @@ impl Files {
             return;
         }
         let index = index.max(0).min(len as i32 - 1) as usize;
+        let extend = extend && self.picker.as_ref().is_none_or(|picker| picker.multiple);
         if extend {
             if self.anchor.is_none() {
                 self.anchor = self.cursor.or(Some(index));
@@ -951,19 +994,32 @@ impl Files {
             self.select_single(index);
         }
         self.ensure_visible(index);
+        self.sync_thumbnails(app);
         self.selection_changed(app);
     }
+    pub(crate) fn item_at(&self, x: f64, y: f64) -> Option<usize> {
+        view::item_at(
+            &self.layout,
+            self.view_mode,
+            x,
+            y,
+            self.scroll,
+            self.view_len(),
+            self.grid_zoom,
+        )
+    }
+
     pub(crate) fn drop_target_now(&self, x: f64, y: f64) -> Option<DropTarget> {
-        if self.settings_open && self.layout.themes_rect().contains(x, y) {
+        if self.settings.is_some() {
             return None;
         }
         if let Some(place) = (0..self.places.len()).find(|index| {
-            self.layout.place_visible(*index, false)
+            self.layout.place_visible(*index)
                 && self.layout.side_item_rect(*index).contains(x, y)
         }) {
             return Some(DropTarget::Place(place));
         }
-        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.view_len()) {
+        if let Some(row) = self.item_at(x, y) {
             if self.view_is_dir(row) {
                 return Some(DropTarget::Row(row));
             }
@@ -1060,7 +1116,7 @@ impl Files {
             .filter_map(|index| self.view_path(*index))
             .collect()
     }
-    fn status_notice(&mut self, app: &mut App, message: &str) {
+    pub(crate) fn status_notice(&mut self, app: &mut App, message: &str) {
         self.notice = Some(message.to_owned());
         self.error = None;
         app.request_repaint(self.layout.status);
@@ -1203,7 +1259,7 @@ impl Files {
             multiple: drag.paths.len() > 1,
         }
     }
-    fn clear_ghost(&mut self, app: &mut App) {
+    pub(crate) fn clear_ghost(&mut self, app: &mut App) {
         self.ghost = None;
         app.set_ghost(None);
     }
@@ -1224,6 +1280,9 @@ impl Files {
     }
     pub(crate) fn handle_pointer_up(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
         self.clear_ghost(app);
+        if self.finish_marquee(app, x, y) {
+            return;
+        }
         let Some(mut drag) = self.drag.take() else {
             return;
         };
@@ -1276,6 +1335,7 @@ impl Files {
         self.request_drag_repaint(app);
     }
     pub(crate) fn handle_pointer_leave(&mut self, app: &mut App) {
+        self.cancel_marquee(app);
         let Some(drag) = self.drag.take() else {
             return;
         };
@@ -1285,7 +1345,7 @@ impl Files {
         if self.trace {
             eprintln!("rfiles dnd enter x={x:.1} y={y:.1} accepts={accepts}");
         }
-        if self.dialog.is_some() || self.menu.is_some() {
+        if self.dialog.is_some() || self.menu.is_some() || self.settings.is_some() {
             self.external_drag = Some(ExternalDrag {
                 accepts: false,
                 target: None,
@@ -1311,7 +1371,7 @@ impl Files {
         let Some(accepts) = self.external_drag.as_ref().map(|drag| drag.accepts) else {
             return;
         };
-        let target = if accepts && self.dialog.is_none() && self.menu.is_none() {
+        let target = if accepts && self.dialog.is_none() && self.menu.is_none() && self.settings.is_none() {
             self.drop_target_now(x, y)
         } else {
             None
@@ -1358,7 +1418,7 @@ impl Files {
         if self.trace {
             eprintln!("rfiles dnd drop data bytes={} moved={moved}", text.len());
         }
-        if self.dialog.is_some() || self.menu.is_some() {
+        if self.dialog.is_some() || self.menu.is_some() || self.settings.is_some() {
             self.notice = Some("Drop ignored while a dialog is open".into());
             self.error = None;
             app.finish_drop(false);
@@ -1400,13 +1460,17 @@ impl Files {
         self.request_drag_repaint(app);
     }
     pub(crate) fn handle_right_click(&mut self, app: &mut App, x: f64, y: f64) {
-        if self.dialog.is_some() {
+        if self.picker.is_some() || self.dialog.is_some() || self.settings.is_some() {
             return;
         }
         self.menu = None;
         self.open_context_menu(app, x, y);
     }
     pub(crate) fn handle_pointer_move(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        if self.marquee.is_some() {
+            self.update_marquee(app, x, y);
+            return;
+        }
         if self.drag.is_some() {
             let layout = self.layout;
             let outside = x < 0.0
@@ -1708,6 +1772,11 @@ impl Files {
     ) {
         self.drag = None;
         self.clear_ghost(app);
+        self.cancel_marquee(app);
+        if self.settings.is_some() {
+            self.handle_settings_click(app, x, y);
+            return;
+        }
         if self.dialog.is_some() {
             self.handle_dialog_click(app, x, y);
             return;
@@ -1716,48 +1785,48 @@ impl Files {
             self.handle_menu_click(app, x, y);
             return;
         }
+        if self.handle_picker_click(app, x, y) {
+            return;
+        }
+        let single_picker = self.picker.as_ref().is_some_and(|picker| !picker.multiple);
+        let (ctrl, shift) = if single_picker { (false, false) } else { (ctrl, shift) };
+        if self.editing && !self.layout.path_rect().contains(x, y) {
+            self.editing = false;
+            app.request_repaint(self.layout.top);
+        }
+        if self.layout.close_rect().contains(x, y) {
+            if self.picker.is_some() {
+                self.picker_cancel(app);
+            } else {
+                app.close();
+            }
+            return;
+        }
+        if self.handle_tab_click(app, x, y) {
+            return;
+        }
         if self.handle_search_click(app, x, y) {
             return;
         }
         if self.layout.settings_rect().contains(x, y) {
-            self.settings_open = !self.settings_open;
-            app.request_repaint(self.layout.sidebar);
-            return;
-        }
-        if self.settings_open {
-            if self.layout.themes_rect().contains(x, y) {
-                if self.layout.themes_rect().h < 116 {
-                    return;
-                }
-                if let Some(row) = (0..4).find(|row| self.layout.theme_row_rect(*row).contains(x, y)) {
-                    if let Some(theme) = Theme::at(self.theme_scroll + row) {
-                        if theme != self.theme {
-                            self.theme = theme;
-                            app.set_background(theme.palette().list);
-                            if let Err(error) = theme.save_preference() {
-                                self.error = Some(format!("Could not save theme: {error}"));
-                                self.notice = None;
-                            }
-                            for region in self.layout.regions() {
-                                app.request_repaint(region);
-                            }
-                            if self.overlay_rect.is_some() {
-                                app.request_overlay_repaint();
-                            }
-                        }
-                    }
-                }
-                return;
-            }
-            self.settings_open = false;
-            app.request_repaint(self.layout.sidebar);
-        }
-        if self.layout.close_rect().contains(x, y) {
-            app.close();
+            self.open_settings(app);
             return;
         }
         if self.layout.path_rect().contains(x, y) {
-            self.begin_edit(app);
+            if self.editing {
+                return;
+            }
+            let target = self
+                .path_hits
+                .iter()
+                .find(|(rect, _)| rect.contains(x, y))
+                .map(|(_, path)| path.clone());
+            match target {
+                Some(path) if self.current.as_ref() != Some(&path) => {
+                    self.navigate(app, path, Action::Normal);
+                }
+                _ => self.begin_edit(app),
+            }
             return;
         }
         if self.layout.back_rect().contains(x, y) {
@@ -1772,7 +1841,11 @@ impl Files {
             self.go_up(app);
             return;
         }
-        if let Some(row) = self.layout.row_at(x, y, self.scroll, self.view_len()) {
+        if self.layout.refresh_rect().contains(x, y) {
+            self.refresh_path(app);
+            return;
+        }
+        if let Some(row) = self.item_at(x, y) {
             let now = Instant::now();
             let double = !ctrl
                 && !shift
@@ -1807,7 +1880,7 @@ impl Files {
                     .iter()
                     .filter_map(|index| self.view_path(*index))
                     .collect();
-                if !paths.is_empty() {
+                if !paths.is_empty() && self.picker.is_none() {
                     self.drag = Some(DragState {
                         paths,
                         primary_row: row,
@@ -1822,7 +1895,7 @@ impl Files {
             }
             return;
         }
-        if self.layout.header.contains(x, y) {
+        if self.view_mode == ViewMode::List && self.layout.header.contains(x, y) {
             if self.search.open {
                 return;
             }
@@ -1841,7 +1914,7 @@ impl Files {
                 .places
                 .iter()
                 .enumerate()
-                .find(|(i, _)| self.layout.place_visible(*i, false) && self.layout.side_item_rect(*i).contains(x, y))
+                .find(|(i, _)| self.layout.place_visible(*i) && self.layout.side_item_rect(*i).contains(x, y))
                 .map(|(i, _)| i)
             {
                 let path = self.places[index].path.clone();
@@ -1849,7 +1922,10 @@ impl Files {
             }
             return;
         }
-        if self.layout.list.contains(x, y) && !self.selected.is_empty() {
+        if self.begin_marquee(app, x, y, ctrl, shift) {
+            return;
+        }
+        if view::viewport(&self.layout, self.view_mode).contains(x, y) && !self.selected.is_empty() {
             self.selected.clear();
             self.anchor = None;
             self.cursor = None;
@@ -1857,6 +1933,10 @@ impl Files {
         }
     }
     pub(crate) fn handle_key(&mut self, app: &mut App, code: u32, ctrl: bool, shift: bool, alt: bool) {
+        if self.settings.is_some() {
+            self.handle_settings_key(app, code);
+            return;
+        }
         if self.dialog.is_some() {
             self.handle_dialog_key(app, code, ctrl, shift, alt);
             return;
@@ -1865,17 +1945,32 @@ impl Files {
             self.handle_menu_key(app, code);
             return;
         }
+        if self.picker.is_some() && !ctrl && !alt && code == 1 {
+            self.picker_cancel(app);
+            return;
+        }
+        if self.picker.is_some() {
+            let blocked = (ctrl && !alt && matches!(code, 20 | 17 | 49 | 46 | 45 | 47 | 44 | 21))
+                || (!ctrl && !alt && matches!(code, 60 | 111 | 139))
+                || (shift && !ctrl && code == 68);
+            if blocked {
+                return;
+            }
+        }
+        if ctrl && !alt {
+            match code {
+                20 => { self.add_tab(app); return; } // Ctrl+T
+                17 => { self.close_tab(app, self.active_tab); return; } // Ctrl+W
+                15 => { self.cycle_tab(app, shift); return; } // Ctrl+Tab
+                _ => {}
+            }
+        }
         if ctrl && !alt && code == 33 {
             self.open_search(app); // Ctrl+F
             return;
         }
         if self.search.open && !self.editing {
             self.handle_search_key(app, code, ctrl, shift, alt);
-            return;
-        }
-        if self.settings_open && code == 1 {
-            self.settings_open = false;
-            app.request_repaint(self.layout.sidebar);
             return;
         }
         if self.editing {
@@ -1892,6 +1987,9 @@ impl Files {
             return;
         }
         if ctrl && code == 30 {
+            if self.picker.as_ref().is_some_and(|picker| !picker.multiple) {
+                return;
+            }
             self.selected.clear(); // Ctrl+A
             for i in 0..self.view_len() {
                 self.selected.insert(i);
@@ -1957,11 +2055,13 @@ impl Files {
             return;
         }
         if (code == 68 && shift) || code == 139 {
-            let x = self.layout.rows.x as f64 + 24.0;
+            let viewport = view::viewport(&self.layout, self.view_mode);
+            let x = viewport.x as f64 + 24.0;
             let y = if let Some(index) = self.cursor {
-                self.layout.rows.y as f64 + index as f64 * ROW_H as f64 - self.scroll as f64 + 10.0
+                let rect = view::item_rect(&self.layout, self.view_mode, index, self.scroll, self.grid_zoom);
+                rect.y as f64 + (rect.h as f64 * 0.5)
             } else {
-                self.layout.rows.y as f64 + 120.0
+                viewport.y as f64 + 120.0
             };
             self.open_context_menu(app, x, y);
             return;
@@ -1969,7 +2069,7 @@ impl Files {
         if ctrl || alt {
             return;
         }
-        let page = (self.layout.rows.h as usize / ROW_H as usize).max(1) as i32;
+        let page = view::page_step(&self.layout, self.view_mode, self.grid_zoom);
         let current = self.cursor.unwrap_or(0) as i32;
         let last = self.view_len().saturating_sub(1) as i32;
         match code {
@@ -1987,8 +2087,21 @@ impl Files {
                 }
             }
             63 => self.refresh_path(app), // F5
+            103 | 108 | 105 | 106 if self.view_mode == ViewMode::Grid => {
+                if let Some(next) = view::grid_move(
+                    &self.layout,
+                    self.cursor.unwrap_or(0),
+                    code,
+                    self.view_len(),
+                    self.grid_zoom,
+                ) {
+                    self.move_cursor(next as i32, shift, app);
+                }
+            }
             103 => self.move_cursor(current.saturating_sub(1), shift, app),
             108 => self.move_cursor(current.saturating_add(1), shift, app),
+            105 => self.move_cursor(current.saturating_sub(1), shift, app),
+            106 => self.move_cursor(current.saturating_add(1), shift, app),
             104 => self.move_cursor(current.saturating_sub(page), shift, app),
             109 => self.move_cursor(current.saturating_add(page), shift, app),
             102 => self.move_cursor(0, shift, app),
@@ -2024,26 +2137,19 @@ impl Files {
         }
         app.request_repaint(self.layout.top);
     }
-    pub(crate) fn handle_scroll(&mut self, app: &mut App, x: f64, y: f64, dy: f64) {
+    pub(crate) fn handle_scroll(&mut self, app: &mut App, x: f64, y: f64, dy: f64, ctrl: bool) {
+        if self.settings.is_some() {
+            self.handle_settings_scroll(app, x, y, dy);
+            return;
+        }
+        if ctrl {
+            self.zoom_icons(app, dy);
+            return;
+        }
         if self.menu.is_some() || self.dialog.is_some() {
             return;
         }
-        if self.settings_open && self.layout.themes_rect().contains(x, y) {
-            let max = Theme::count().saturating_sub(4);
-            let next = if dy > 0.0 {
-                self.theme_scroll.saturating_add(1).min(max)
-            } else if dy < 0.0 {
-                self.theme_scroll.saturating_sub(1)
-            } else {
-                self.theme_scroll
-            };
-            if next != self.theme_scroll {
-                self.theme_scroll = next;
-                app.request_repaint(self.layout.sidebar);
-            }
-            return;
-        }
-        if self.layout.list.contains(x, y) {
+        if view::viewport(&self.layout, self.view_mode).contains(x, y) {
             let delta = (dy * 24.0).round() as i32;
             self.scroll_by(delta, app);
         }
@@ -2055,14 +2161,27 @@ impl Files {
         self.drag = None;
         self.clear_ghost(app);
         self.external_drag = None;
-        self.layout = Layout::new(width, height, app.content_top());
+        self.layout = Layout::with_picker(
+            width,
+            height,
+            app.content_top(),
+            self.picker.is_some(),
+        );
         self.layout.set_search_open(self.search.open);
         self.last_click = None;
-        app.set_borderless_move_zone(self.layout.move_rect());
+        self.update_move_zone(app);
         if !app.set_paint_regions(&self.layout.regions()) {
             app.request_layout();
         }
         self.clamp_scroll();
+        self.invalidate_thumbnails(false);
+        self.sync_thumbnails(app);
+        if self.trace {
+            eprintln!(
+                "rfiles resize list_w={} list_h={}",
+                self.layout.list.w, self.layout.list.h
+            );
+        }
         app.request_layout();
     }
 }

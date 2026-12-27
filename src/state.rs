@@ -34,7 +34,28 @@ pub(crate) const PAPER_EDGE: Color = Color::rgb(154, 164, 180);
 pub(crate) const CLOSE_BG: Color = Color::rgb(232, 235, 241);
 pub(crate) const CLOSE_INK: Color = Color::rgb(82, 89, 102);
 
-pub(crate) const TOP_H: i32 = 44;
+pub(crate) fn breadcrumb_segments(path: &std::path::Path) -> Vec<(String, PathBuf)> {
+    let mut segments = Vec::new();
+    let mut prefix = PathBuf::from("/");
+    for component in path.components() {
+        if let std::path::Component::Normal(part) = component {
+            prefix.push(part);
+            segments.push((part.to_string_lossy().into_owned(), prefix.clone()));
+        }
+    }
+    if segments.is_empty() {
+        segments.push(("root".to_string(), PathBuf::from("/")));
+    }
+    segments
+}
+
+pub(crate) const TOP_H: i32 = 76;
+pub(crate) const TABS_H: i32 = 36;
+pub(crate) const TOOLBAR_OFFSET: i32 = 6;
+pub(crate) const TAB_W: i32 = 152;
+pub(crate) const TAB_GAP: i32 = 6;
+pub(crate) const TAB_X: i32 = 10;
+pub(crate) const MAX_TABS: usize = 12;
 pub(crate) const STATUS_H: i32 = 24;
 pub(crate) const SIDE_W: i32 = 188;
 pub(crate) const HEADER_H: i32 = 30;
@@ -117,14 +138,21 @@ pub(crate) struct Layout {
     pub(crate) header: Rect,
     pub(crate) rows: Rect,
     search_open: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
+    picker_footer: bool,
 }
 impl Layout {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn new(width: u32, height: u32, top_offset: i32) -> Self {
+        Self::with_picker(width, height, top_offset, false)
+    }
+    pub(crate) fn with_picker(width: u32, height: u32, top_offset: i32, picker: bool) -> Self {
         let width = width.min(i32::MAX as u32) as i32;
         let height = height.min(i32::MAX as u32) as i32;
         let y0 = top_offset.clamp(0, height);
         let top_h = TOP_H.min((height - y0).max(0));
-        let status_h = STATUS_H.min((height - y0 - top_h).max(0));
+        let status_wanted = if picker { 56 } else { STATUS_H };
+        let status_h = status_wanted.min((height - y0 - top_h).max(0));
         let body_y = y0 + top_h;
         let body_h = (height - body_y - status_h).max(0);
         let side_w = SIDE_W.min(width);
@@ -153,6 +181,7 @@ impl Layout {
             header,
             rows,
             search_open: false,
+            picker_footer: picker,
         }
     }
     pub(crate) fn set_search_open(&mut self, open: bool) {
@@ -175,46 +204,68 @@ impl Layout {
         regions
     }
     pub(crate) fn back_rect(&self) -> Rect {
-        Rect::new(12, self.top.y + 8, 28, 28)
+        Rect::new(12, self.top.y + TABS_H + TOOLBAR_OFFSET, 28, 28)
     }
     pub(crate) fn forward_rect(&self) -> Rect {
-        Rect::new(46, self.top.y + 8, 28, 28)
+        Rect::new(46, self.top.y + TABS_H + TOOLBAR_OFFSET, 28, 28)
     }
     pub(crate) fn up_rect(&self) -> Rect {
-        Rect::new(80, self.top.y + 8, 28, 28)
+        Rect::new(80, self.top.y + TABS_H + TOOLBAR_OFFSET, 28, 28)
+    }
+    pub(crate) fn refresh_rect(&self) -> Rect {
+        Rect::new(114, self.top.y + TABS_H + TOOLBAR_OFFSET, 28, 28)
     }
     pub(crate) fn close_rect(&self) -> Rect {
-        Rect::new((self.width - 40).max(0), self.top.y + 8, 28, 28)
+        Rect::new((self.width - 38).max(0), self.top.y + 3, 28, 29)
     }
     pub(crate) fn search_area(&self) -> Rect {
-        let left = 118;
-        let right = self.width - 48;
+        let left = 150;
+        let right = (self.width - 12).max(left);
         let available = (right - left).max(0);
         if available == 0 {
-            return Rect::new(left, self.top.y + 8, 0, 28);
+            return Rect::new(left, self.top.y + TABS_H + TOOLBAR_OFFSET, 0, 28);
         }
         // Responsive field: compact when closed, wider while searching, and
         // always leaving room for the directory bar and window controls.
-        let ratio = if self.search_open { 52 } else { 34 };
+        let ratio = if self.search_open { 40 } else { 24 };
         let desired = available * ratio / 100;
         let minimum_path = 88.min(available / 3);
         let cap = 420.min((available - 8 - minimum_path).max(0));
         let minimum_search = 96.min(cap);
         let width = desired.min(cap).max(minimum_search);
-        Rect::new((right - width).max(left), self.top.y + 8, width as u32, 28)
+        Rect::new((right - width).max(left), self.top.y + TABS_H + TOOLBAR_OFFSET, width as u32, 28)
     }
     pub(crate) fn search_field_rect(&self) -> Rect {
         self.search_area()
     }
     pub(crate) fn path_rect(&self) -> Rect {
-        let x = 118;
+        let x = 150;
         let search = self.search_area();
         let w = (search.x - 8 - x).max(0);
-        Rect::new(x, self.top.y + 8, w as u32, 28)
+        Rect::new(x, self.top.y + TABS_H + TOOLBAR_OFFSET, w as u32, 28)
     }
-    pub(crate) fn move_rect(&self) -> Option<Rect> {
-        let w = self.width - 72 - 42;
-        (w > 0).then(|| Rect::new(self.width - 72, self.top.y, 30, self.top.h.min(44)))
+    pub(crate) fn tab_capacity(&self) -> usize {
+        let stride = TAB_W + TAB_GAP;
+        let usable = (self.width - TAB_X - 40).max(0);
+        ((usable + TAB_GAP) / stride).max(1) as usize
+    }
+    pub(crate) fn tab_start(&self, active: usize, count: usize) -> usize {
+        active.saturating_sub(self.tab_capacity().saturating_sub(1))
+            .min(count.saturating_sub(self.tab_capacity()))
+    }
+    pub(crate) fn tab_rect(&self, index: usize, active: usize, count: usize) -> Rect {
+        let start = self.tab_start(active, count);
+        let stride = TAB_W + TAB_GAP;
+        let x = (TAB_X + (index.saturating_sub(start) as i32).saturating_mul(stride))
+            .min(self.width.max(0));
+        let w = (self.width - x - 48).clamp(0, TAB_W);
+        Rect::new(x, self.top.y + 3, if index < start || index >= start + self.tab_capacity() { 0 } else { w as u32 }, 29)
+    }
+    pub(crate) fn tab_add_rect(&self, active: usize, count: usize) -> Rect {
+        let visible = count.saturating_sub(self.tab_start(active, count)).min(self.tab_capacity());
+        let stride = TAB_W + TAB_GAP;
+        Rect::new((TAB_X + visible as i32 * stride).min((self.width - 36).max(0)),
+            self.top.y + 3, 28.min(self.width.max(0)) as u32, 29)
     }
     pub(crate) fn side_item_rect(&self, index: usize) -> Rect {
         Rect::new(
@@ -233,23 +284,29 @@ impl Layout {
             h,
         )
     }
-    pub(crate) fn themes_rect(&self) -> Rect {
-        let settings = self.settings_rect();
-        let h = 120.min((settings.y - self.sidebar.y - 8).max(0));
-        Rect::new(settings.x, settings.y - h - 4, settings.w, h as u32)
+    pub(crate) fn picker_accept_rect(&self) -> Rect {
+        let h = 32.min(self.status.h as i32);
+        let y = self.status.y + ((self.status.h as i32 - h) / 2).max(0);
+        Rect::new(
+            (self.width - 12 - 112).max(0),
+            y,
+            112.min(self.width.max(0)) as u32,
+            h.max(0) as u32,
+        )
     }
-    pub(crate) fn theme_row_rect(&self, row: usize) -> Rect {
-        let area = self.themes_rect();
-        Rect::new(area.x + 4, area.y + 14 + row as i32 * 25, area.w.saturating_sub(8), 24)
+    pub(crate) fn picker_cancel_rect(&self) -> Rect {
+        let accept = self.picker_accept_rect();
+        let h = accept.h as i32;
+        Rect::new(
+            (accept.x - 8 - 92).max(0),
+            accept.y,
+            92.min(accept.x.saturating_sub(8).max(0)) as u32,
+            h as u32,
+        )
     }
-    pub(crate) fn place_visible(&self, index: usize, settings_open: bool) -> bool {
+    pub(crate) fn place_visible(&self, index: usize) -> bool {
         let item = self.side_item_rect(index);
-        let limit = if settings_open {
-            self.themes_rect().y
-        } else {
-            self.settings_rect().y
-        };
-        item.y + item.h as i32 <= limit
+        item.y + item.h as i32 <= self.settings_rect().y
     }
     pub(crate) fn name_x(&self) -> i32 {
         self.list.x + 38
@@ -352,6 +409,13 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             label: "New Window",
             enabled: true,
             submenu: false,
+            separator: false,
+        },
+        MenuEntry {
+            id: MenuItemId::NewTab,
+            label: "New Tab",
+            enabled: true,
+            submenu: false,
             separator: true,
         },
         MenuEntry {
@@ -365,6 +429,13 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             id: MenuItemId::Paste,
             label: "Paste",
             enabled: paste,
+            submenu: false,
+            separator: false,
+        },
+        MenuEntry {
+            id: MenuItemId::SelectAll,
+            label: "Select All",
+            enabled: true,
             submenu: false,
             separator: true,
         },
@@ -541,7 +612,7 @@ pub(crate) fn drop_target_at(
     y: f64,
 ) -> Option<DropTarget> {
     if let Some(place) = (0..places.len()).find(|index| {
-        layout.place_visible(*index, false) && layout.side_item_rect(*index).contains(x, y)
+        layout.place_visible(*index) && layout.side_item_rect(*index).contains(x, y)
     }) {
         return Some(DropTarget::Place(place));
     }
@@ -558,6 +629,7 @@ pub(crate) fn drop_target_at(
 pub(crate) enum MenuItemId {
     NewFolder,
     NewWindow,
+    NewTab,
     OpenDefault,
     RunProgram,
     Paste,
@@ -568,6 +640,7 @@ pub(crate) enum MenuItemId {
     Rename,
     Compress,
     Trash,
+    SelectAll,
     Properties,
 }
 #[derive(Clone, Copy)]
@@ -631,10 +704,15 @@ pub(crate) struct Files {
     pub(crate) fonts: Fonts,
     pub(crate) places: Vec<Place>,
     pub(crate) theme: Theme,
-    pub(crate) settings_open: bool,
-    pub(crate) theme_scroll: usize,
+    pub(crate) settings: Option<crate::settings::SettingsModal>,
+    pub(crate) view_mode: crate::view::ViewMode,
+    pub(crate) grid_zoom: usize,
+    pub(crate) marquee: Option<crate::marquee::Marquee>,
     pub(crate) current: Option<PathBuf>,
+    pub(crate) tabs: Vec<TabView>,
+    pub(crate) active_tab: usize,
     pub(crate) current_display: String,
+    pub(crate) path_hits: Vec<(Rect, PathBuf)>,
     pub(crate) entries: Arc<Vec<Entry>>,
     pub(crate) sort: SortKey,
     pub(crate) descending: bool,
@@ -684,6 +762,32 @@ pub(crate) struct Files {
     pub(crate) search_receiver: Receiver<rfiles::rsearch::JobResult>,
     pub(crate) search_job_id: u64,
     pub(crate) search_cancel: Option<Arc<AtomicBool>>,
+    pub(crate) thumbnails: crate::rthumb::ThumbnailManager,
+    pub(crate) thumb_view: Vec<(usize, crate::rthumb::ThumbKey)>,
+    pub(crate) default_apps: crate::default_apps::DefaultApps,
+    pub(crate) picker: Option<crate::picker::Picker>,
+}
+
+pub(crate) struct TabView {
+    pub(crate) path: PathBuf,
+    pub(crate) current: Option<PathBuf>,
+    pub(crate) current_display: String,
+    pub(crate) entries: Arc<Vec<Entry>>,
+    pub(crate) back: Vec<PathBuf>,
+    pub(crate) forward: Vec<PathBuf>,
+    pub(crate) selected: BTreeSet<usize>,
+    pub(crate) anchor: Option<usize>,
+    pub(crate) cursor: Option<usize>,
+    pub(crate) scroll: i32,
+}
+impl TabView {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self {
+            path, current: None, current_display: String::new(),
+            entries: Arc::new(Vec::new()), back: Vec::new(), forward: Vec::new(),
+            selected: BTreeSet::new(), anchor: None, cursor: None, scroll: 0,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -726,7 +830,7 @@ mod tests {
         assert!(!touch.should_long_press());
     }
     #[test]
-        fn layout_regions_partition_the_window_without_overlap() {
+    fn layout_regions_partition_the_window_without_overlap() {
         let l = Layout::new(900, 600, 0);
         let regions = l.regions();
         assert_eq!(regions.len(), 4);
@@ -738,8 +842,8 @@ mod tests {
                 assert_eq!(overlap.w * overlap.h, 0);
             }
         }
-        assert_eq!(l.row_at(260.0, 75.0, 0, 10), Some(0));
-        assert_eq!(l.row_at(260.0, 75.0, 28, 10), Some(1));
+        assert_eq!(l.row_at(260.0, l.rows.y as f64 + 1.0, 0, 10), Some(0));
+        assert_eq!(l.row_at(260.0, l.rows.y as f64 + 1.0, 28, 10), Some(1));
         assert_eq!(l.row_at(260.0, 10.0, 0, 10), None);
         // Whole row width and fractional scroll offset stay aligned.
         assert_eq!(
@@ -768,6 +872,29 @@ mod tests {
             ),
             Some(1)
         );
+    }
+    #[test]
+    fn tabs_fit_and_keep_active_visible_at_window_edges() {
+        for width in [1, 64, 320, 760] {
+            let layout = Layout::new(width, 500, 0);
+            for active in 0..MAX_TABS {
+                let rect = layout.tab_rect(active, active, MAX_TABS);
+                assert!(rect.w > 0 || width < 53);
+                assert!(rect.x + rect.w as i32 <= width as i32);
+                let add = layout.tab_add_rect(active, MAX_TABS);
+                assert!(add.x >= 0 && add.x < width as i32);
+                assert!(add.y < layout.back_rect().y);
+            }
+        }
+    }
+    #[test]
+    fn new_tab_has_independent_navigation_and_empty_listing() {
+        let first = TabView::new(PathBuf::from("/a"));
+        let mut second = TabView::new(PathBuf::from("/b"));
+        second.back.push(PathBuf::from("/before"));
+        assert_eq!(first.path, PathBuf::from("/a"));
+        assert!(first.back.is_empty() && first.entries.is_empty());
+        assert_eq!(second.back, [PathBuf::from("/before")]);
     }
     #[test]
     fn context_menu_geometry_stays_inside_window_and_hit_tests() {
@@ -817,27 +944,17 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            ["New Folder...", "New Window", "Open With", "Paste", "Properties"]
+            ["New Folder...", "New Window", "New Tab", "Open With", "Paste", "Select All", "Properties"]
         );
     }
     #[test]
-    fn settings_footer_and_theme_rows_do_not_overlap_visible_places() {
+    fn settings_footer_and_places_do_not_overlap() {
         let layout = Layout::new(760, 500, 0);
         let settings = layout.settings_rect();
-        let panel = layout.themes_rect();
         assert!(layout.sidebar.intersect(settings) == settings);
-        assert!(layout.sidebar.intersect(panel) == panel);
-        assert!(panel.y + panel.h as i32 <= settings.y);
-        for row in 0..4 {
-            let rect = layout.theme_row_rect(row);
-            assert!(panel.intersect(rect) == rect);
-        }
         for index in 0..20 {
             let place = layout.side_item_rect(index);
-            if layout.place_visible(index, true) {
-                assert!(place.y + place.h as i32 <= panel.y);
-            }
-            if layout.place_visible(index, false) {
+            if layout.place_visible(index) {
                 assert!(place.y + place.h as i32 <= settings.y);
             }
         }
@@ -864,6 +981,9 @@ mod tests {
             executable: false,
             size: is_dir.then_some(None).flatten().or(Some(1)),
             modified: None,
+            dev: 1,
+            ino: 1,
+            modified_nsec: 0,
         };
         let entries = vec![
             entry("Folder", true, false),
@@ -871,11 +991,11 @@ mod tests {
             entry("broken-link", true, true),
         ];
         assert_eq!(
-            drop_target_at(&layout, &places, &entries, 0, 20.0, 60.0),
+            drop_target_at(&layout, &places, &entries, 0, 20.0, layout.side_item_rect(0).y as f64 + 8.0),
             Some(DropTarget::Place(0))
         );
         assert_eq!(
-            drop_target_at(&layout, &places, &entries, 0, 20.0, 92.0),
+            drop_target_at(&layout, &places, &entries, 0, 20.0, layout.side_item_rect(1).y as f64 + 8.0),
             Some(DropTarget::Place(1))
         );
         let row_y = layout.rows.y as f64 + ROW_H as f64 * 0.5;
@@ -933,14 +1053,14 @@ mod tests {
         let open = layout.search_field_rect().w;
         assert!(open > closed);
         assert!(layout.path_rect().x + layout.path_rect().w as i32 + 8 <= layout.search_area().x);
-        assert!(layout.search_area().x + layout.search_area().w as i32 <= layout.close_rect().x);
+        assert!(layout.search_area().x + layout.search_area().w as i32 <= layout.width as i32 - 12);
         for width in [320, 520, 1200] {
             let mut layout = Layout::new(width, 500, 0);
             layout.set_search_open(true);
             let path = layout.path_rect();
             let search = layout.search_area();
             assert!(search.x >= path.x + path.w as i32 + 8);
-            assert!(search.x + search.w as i32 <= layout.close_rect().x);
+            assert!(search.x + search.w as i32 <= layout.width as i32 - 12);
             assert!(search.w > 0);
         }
     }
