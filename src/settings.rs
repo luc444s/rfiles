@@ -1,5 +1,6 @@
 //! Real centered Settings modal: themes, view, thumbnails and default apps.
 use crate::default_apps::{DefaultApps, CATEGORIES};
+use crate::font::FontChoice;
 use crate::rthumb::ThumbnailQuality;
 use crate::state::{Files, Layout};
 use crate::theme::Theme;
@@ -9,7 +10,7 @@ use rgui_wayland::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 50;
-pub(crate) const CONTENT_BOTTOM: i32 = 656;
+pub(crate) const CONTENT_BOTTOM: i32 = 792;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct SettingsModal {
@@ -104,6 +105,20 @@ pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
     )
 }
 
+pub(crate) fn font_button_rect(modal: Rect, index: usize) -> Rect {
+    let inner = modal.w.saturating_sub(40) as i32;
+    let gap = 10;
+    let width = ((inner - gap) / 2).max(0);
+    let col = index % 2;
+    let row = index / 2;
+    Rect::new(
+        modal.x + 20 + col as i32 * (width + gap),
+        modal.y + 704 + row as i32 * 40,
+        width as u32,
+        32,
+    )
+}
+
 pub(crate) fn done_rect(modal: Rect) -> Rect {
     Rect::new(
         modal.x + modal.w as i32 - 20 - 96,
@@ -150,6 +165,29 @@ impl Files {
             app.request_repaint(region);
         }
         app.request_overlay_repaint();
+    }
+
+    pub(crate) fn apply_font_choice(&mut self, app: &mut App, choice: FontChoice) {
+        if choice == self.font_choice {
+            return;
+        }
+        let Some(fonts) = crate::font::load_fonts(choice, self.scale) else {
+            self.error = Some("Could not load selected font".into());
+            self.notice = None;
+            app.request_repaint(self.layout.status);
+            return;
+        };
+        self.fonts = fonts;
+        self.font_choice = choice;
+        if let Err(error) = choice.save_preference() {
+            self.error = Some(format!("Could not save font: {error}"));
+            self.notice = None;
+        }
+        for region in self.layout.regions() {
+            app.request_repaint(region);
+        }
+        app.request_overlay_repaint();
+        app.request_repaint(self.layout.status);
     }
 
     pub(crate) fn apply_view_mode(&mut self, app: &mut App, mode: ViewMode) {
@@ -240,6 +278,12 @@ impl Files {
                 }
                 app.request_repaint(self.layout.status);
                 app.request_overlay_repaint();
+                return;
+            }
+        }
+        for (index, choice) in FontChoice::ALL.into_iter().enumerate() {
+            if hit(font_button_rect(rect, index)) {
+                self.apply_font_choice(app, choice);
                 return;
             }
         }

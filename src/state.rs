@@ -735,6 +735,7 @@ pub(crate) struct Fonts {
 pub(crate) struct Files {
     pub(crate) layout: Layout,
     pub(crate) fonts: Fonts,
+    pub(crate) font_choice: crate::font::FontChoice,
     pub(crate) scale: u32,
     pub(crate) places: Vec<Place>,
     pub(crate) theme: Theme,

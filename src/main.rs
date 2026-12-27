@@ -4,6 +4,7 @@ mod clipboard;
 mod default_apps;
 mod file_icons;
 mod files;
+mod font;
 mod format;
 mod fs;
 mod rfs;
@@ -22,7 +23,6 @@ mod thumbnail_ui;
 mod zoom;
 
 use fs::SortKey;
-use rgui_draw::font::Font;
 use rgui_wayland::{App, InputEvent};
 use state::*;
 use std::{
@@ -33,8 +33,6 @@ use std::{
     sync::{mpsc, Arc},
     time::Duration,
 };
-
-static FONT_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rfiles.rfont"));
 
 fn print_usage() {
     println!(
@@ -126,7 +124,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|picker| picker.title.clone())
         .unwrap_or_else(|| "rfiles".to_string());
     let picker_active = picker.is_some();
-    let font = Font::from_bytes(FONT_BYTES)?;
     let theme = theme::Theme::load_preference();
     let mut app = App::new_borderless(760, 500)?;
     if picker_active {
@@ -167,15 +164,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if hybrid && !app.set_paint_regions(&layout.regions()) {
         return Err("could not configure rfiles paint regions".into());
     }
-    let small = font
-        .strike((12 * scale) as u16)
-        .ok_or("missing 12px strike")?;
-    let body = font
-        .strike((14 * scale) as u16)
-        .ok_or("missing 14px strike")?;
-    let title = font
-        .strike((16 * scale) as u16)
-        .ok_or("missing 16px strike")?;
+    let font_choice = font::FontChoice::load_preference();
+    let fonts = font::load_fonts(font_choice, scale).ok_or("missing font strikes")?;
     let (wake_reader, wake_writer) = UnixStream::pair()?;
     wake_reader.set_nonblocking(true)?;
     let (sender, receiver) = mpsc::channel();
@@ -190,7 +180,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let thumbnails = rthumb::ThumbnailManager::new(thumb_config, wake_writer.try_clone()?)?;
     let mut state = Files {
         layout,
-        fonts: Fonts { small, body, title },
+        fonts,
+        font_choice,
         scale,
         places: fs::places(),
         theme,

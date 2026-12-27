@@ -295,6 +295,7 @@ const ICON_CHEVRON_UP: &str = include_str!("../assets/icons/chevron-up.svg");
 const ICON_CHEVRON_DOWN: &str = include_str!("../assets/icons/chevron-down.svg");
 const ICON_LIST: &str = include_str!("../assets/icons/list.svg");
 const ICON_LAYOUT_GRID: &str = include_str!("../assets/icons/layout-grid.svg");
+const ICON_TYPE: &str = include_str!("../assets/icons/type.svg");
 
 fn paint_sdf<F: Fn(f32, f32) -> f32>(
     p: &mut Painter<'_, '_>,
@@ -1427,6 +1428,55 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 TEXT
             },
         );
+    }
+    p.fill(r.x + 20, r.y + 672, r.w.saturating_sub(40) as i32, 1, BORDER);
+    draw_svg_icon(
+        p,
+        ICON_TYPE,
+        r.x as f32 + 32.0,
+        r.y as f32 + 687.0,
+        14.0,
+        2.0,
+        TEXT,
+    );
+    p.text(&fonts.small, r.x + 44, r.y + 692, "FONT", TEXT);
+    for (index, choice) in crate::font::FontChoice::ALL.into_iter().enumerate() {
+        let rect = settings::font_button_rect(r, index);
+        let selected = state.font_choice == choice;
+        p.rounded(
+            rect.x,
+            rect.y,
+            rect.w as i32,
+            rect.h as i32,
+            8,
+            if selected { SELECT } else { FIELD },
+        );
+        if selected {
+            p.rounded_border(
+                rect.x,
+                rect.y,
+                rect.w as i32,
+                rect.h as i32,
+                8,
+                1,
+                ACCENT,
+                SELECT,
+            );
+        }
+        let label = choice.label();
+        let label_w = p.text_width(&fonts.body, label);
+        let content_w = 16 + 8 + label_w;
+        let start_x = rect.x + (rect.w as i32 - content_w) / 2;
+        draw_svg_icon(
+            p,
+            ICON_TYPE,
+            start_x as f32 + 8.0,
+            rect.y as f32 + 16.0,
+            16.0,
+            2.0,
+            TEXT,
+        );
+        p.text(&fonts.body, start_x + 24, rect.y + 21, label, TEXT);
     }
     p.region.y = saved_region_y;
     p.canvas
