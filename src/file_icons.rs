@@ -1,35 +1,12 @@
 //! File-type icons compiled from assets/icons/files/*.svg to static geometry.
 //! Directory icons and the image-specific fallback have no v2 equivalents.
+use crate::icon_geometry::{draw_geometry, IconOp};
 use crate::paint::Painter;
 use crate::state::{ACCENT, PAPER};
 use rgui_core::Color;
 
 #[path = "file_icon_data.rs"]
 mod data;
-
-#[derive(Clone, Copy)]
-enum IconOp {
-    Rect {
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        r: f32,
-        color: Color,
-    },
-    Circle {
-        x: f32,
-        y: f32,
-        r: f32,
-        color: Color,
-    },
-    Path {
-        edges: &'static [(f32, f32, f32, f32)],
-        fill: bool,
-        width: f32,
-        color: Color,
-    },
-}
 
 const IMAGE_COLOR: Color = Color::rgb(88, 166, 224);
 
@@ -156,45 +133,7 @@ pub(crate) fn draw(
 ) {
     let size = size.max(12);
     if let Some(ops) = geometry(kind) {
-        let unit = size as f32 / 92.0;
-        let left = x as f32 + (size as f32 - 80.0 * unit) / 2.0;
-        for op in ops {
-            match *op {
-                IconOp::Rect {
-                    x,
-                    y: top,
-                    w,
-                    h,
-                    r,
-                    color,
-                } => {
-                    p.rounded(
-                        (left + x * unit).round() as i32,
-                        (y as f32 + top * unit).round() as i32,
-                        (w * unit).round().max(1.0) as i32,
-                        (h * unit).round().max(1.0) as i32,
-                        (r * unit).round() as u32,
-                        color,
-                    );
-                }
-                IconOp::Circle { x, y: cy, r, color } => {
-                    p.circle(
-                        (left + (x - r) * unit).round() as i32,
-                        (y as f32 + (cy - r) * unit).round() as i32,
-                        (2.0 * r * unit).round().max(1.0) as i32,
-                        color,
-                    );
-                }
-                IconOp::Path {
-                    edges,
-                    fill,
-                    width,
-                    color,
-                } => {
-                    p.icon_path(left, y as f32, unit, edges, fill, width, color);
-                }
-            }
-        }
+        draw_geometry(p, x, y, size, 80.0, 92.0, ops);
     } else {
         // The supplied set has no image icon; retain its distinct thumbnail cue.
         let left = x + size / 8;

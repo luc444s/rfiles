@@ -10,19 +10,43 @@ use std::{
 const ICON_SIZES: [i32; 12] = [20, 28, 36, 48, 64, 84, 102, 124, 148, 176, 208, 256];
 pub(crate) const DEFAULT_ZOOM: usize = 2;
 pub(crate) const MAX_ZOOM: usize = ICON_SIZES.len() - 1;
+const THIS_PC_BASE_CARD_W: i32 = 260;
+const THIS_PC_BASE_CARD_H: i32 = 92;
+const THIS_PC_BASE_FOLDER_H: i32 = 68;
+pub(crate) const THIS_PC_SECTION_H: i32 = 34;
+pub(crate) const THIS_PC_BASE_ICON: i32 = 40;
+pub(crate) const THIS_PC_BASE_DRIVE_ICON: i32 = 48;
+
+pub(crate) fn this_pc_scale(zoom: usize) -> f32 {
+    let percent = (70 + zoom.min(MAX_ZOOM) as i32 * 15).min(200);
+    percent as f32 / 100.0
+}
+
+fn scaled_px(value: i32, zoom: usize) -> i32 {
+    ((value as f32) * this_pc_scale(zoom)).round() as i32
+}
+
+pub(crate) fn this_pc_card_height(zoom: usize) -> i32 {
+    scaled_px(THIS_PC_BASE_CARD_H, zoom).max(64)
+}
+
+pub(crate) fn this_pc_folder_height(zoom: usize) -> i32 {
+    scaled_px(THIS_PC_BASE_FOLDER_H, zoom).max(48)
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ViewMode {
     #[default]
     List,
     Grid,
+    ThisPc,
 }
 
 impl ViewMode {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::List => "List",
-            Self::Grid => "Grid",
+            Self::Grid | Self::ThisPc => "Grid",
         }
     }
 
@@ -87,8 +111,13 @@ fn write_preference(name: &str, value: &str) -> io::Result<()> {
 pub(crate) fn viewport(layout: &Layout, mode: ViewMode) -> Rect {
     match mode {
         ViewMode::List => layout.rows,
-        ViewMode::Grid => layout.list,
+        ViewMode::Grid | ViewMode::ThisPc => layout.list,
     }
+}
+
+pub(crate) fn this_pc_columns(viewport: Rect, zoom: usize) -> usize {
+    (viewport.w as i32 / scaled_px(THIS_PC_BASE_CARD_W, zoom).max(180))
+        .max(1) as usize
 }
 
 fn grid_min_width(zoom: usize) -> i32 {
@@ -107,6 +136,18 @@ pub(crate) fn grid_cell_width(viewport: Rect, zoom: usize) -> i32 {
     (viewport.w as i32 / grid_columns(viewport, zoom) as i32).max(1)
 }
 
+fn this_pc_folder_rows(layout: &Layout, count: usize, zoom: usize) -> i32 {
+    let folders = layout.this_pc_folders.min(count);
+    let cols = this_pc_columns(layout.list, zoom);
+    (folders as i32 + cols as i32 - 1) / cols as i32
+}
+
+fn this_pc_drive_top(layout: &Layout, count: usize, zoom: usize) -> i32 {
+    THIS_PC_SECTION_H
+        + this_pc_folder_rows(layout, count, zoom) * this_pc_folder_height(zoom)
+        + THIS_PC_SECTION_H
+}
+
 pub(crate) fn content_height(
     layout: &Layout,
     mode: ViewMode,
@@ -120,6 +161,14 @@ pub(crate) fn content_height(
             let rows = count.div_ceil(cols);
             (rows as i32).saturating_mul(grid_cell_height(zoom))
         }
+        ViewMode::ThisPc => {
+            let cols = this_pc_columns(layout.list, zoom);
+            let folders = layout.this_pc_folders.min(count);
+            let drives = count.saturating_sub(folders);
+            let drive_rows = drives.div_ceil(cols);
+            this_pc_drive_top(layout, count, zoom)
+                + (drive_rows as i32).saturating_mul(this_pc_card_height(zoom))
+        }
     }
 }
 
@@ -130,13 +179,32 @@ pub(crate) fn item_top(layout: &Layout, mode: ViewMode, index: usize, zoom: usiz
             let cols = grid_columns(layout.list, zoom);
             ((index / cols) as i32).saturating_mul(grid_cell_height(zoom))
         }
+        ViewMode::ThisPc => {
+            let cols = this_pc_columns(layout.list, zoom);
+            let folders = layout.this_pc_folders;
+            if index < folders {
+                THIS_PC_SECTION_H
+                    + ((index / cols) as i32).saturating_mul(this_pc_folder_height(zoom))
+            } else {
+                let drive = index - folders;
+                this_pc_drive_top(layout, folders.max(index + 1), zoom)
+                    + ((drive / cols) as i32).saturating_mul(this_pc_card_height(zoom))
+            }
+        }
     }
 }
 
-pub(crate) fn item_height(mode: ViewMode, zoom: usize) -> i32 {
+pub(crate) fn item_height(layout: &Layout, mode: ViewMode, index: usize, zoom: usize) -> i32 {
     match mode {
         ViewMode::List => ROW_H,
         ViewMode::Grid => grid_cell_height(zoom),
+        ViewMode::ThisPc => {
+            if index < layout.this_pc_folders {
+                this_pc_folder_height(zoom)
+            } else {
+                this_pc_card_height(zoom)
+            }
+        }
     }
 }
 
@@ -241,6 +309,24 @@ pub(crate) fn item_rect(
                 grid_cell_height(zoom) as u32,
             )
         }
+        ViewMode::ThisPc => {
+            let cols = this_pc_columns(viewport, zoom);
+            let cell_w = (viewport.w as i32 / cols as i32).max(1);
+            let folders = layout.this_pc_folders;
+            let col = if index < folders {
+                index % cols
+            } else {
+                (index - folders) % cols
+            };
+            let top = item_top(layout, ViewMode::ThisPc, index, zoom);
+            let height = item_height(layout, ViewMode::ThisPc, index, zoom);
+            Rect::new(
+                viewport.x + col as i32 * cell_w,
+                viewport.y + top - scroll,
+                cell_w as u32,
+                height as u32,
+            )
+        }
     }
 }
 
@@ -310,6 +396,7 @@ pub(crate) fn inline_edit_rect(
                 22,
             )
         }
+        ViewMode::ThisPc => Rect::new(0, 0, 0, 0),
     }
 }
 
@@ -346,6 +433,31 @@ pub(crate) fn item_at(
             let index = row * cols + col;
             (index < count).then_some(index)
         }
+        ViewMode::ThisPc => {
+            let cols = this_pc_columns(viewport, zoom);
+            let cell_w = (viewport.w as i32 / cols as i32).max(1);
+            let col = ((x as i32 - viewport.x) / cell_w).max(0) as usize;
+            if col >= cols {
+                return None;
+            }
+            let folder_h = this_pc_folder_height(zoom);
+            let card_h = this_pc_card_height(zoom);
+            let folders = layout.this_pc_folders.min(count);
+            let folder_rows = this_pc_folder_rows(layout, count, zoom);
+            let folders_bottom = THIS_PC_SECTION_H + folder_rows * folder_h;
+            if local_y >= THIS_PC_SECTION_H && local_y < folders_bottom {
+                let row = ((local_y - THIS_PC_SECTION_H) / folder_h) as usize;
+                let index = row * cols + col;
+                return (index < folders).then_some(index);
+            }
+            let drives_top = folders_bottom + THIS_PC_SECTION_H;
+            if local_y < drives_top {
+                return None;
+            }
+            let row = ((local_y - drives_top) / card_h) as usize;
+            let index = folders + row * cols + col;
+            (index < count).then_some(index)
+        }
     }
 }
 
@@ -380,6 +492,10 @@ pub(crate) fn visible_range(
             let start = first_row.saturating_mul(cols).min(count);
             start..count.min(start.saturating_add(visible_rows.saturating_mul(cols)))
         }
+        ViewMode::ThisPc => {
+            let _ = (viewport, scroll);
+            0..count
+        }
     }
 }
 
@@ -391,17 +507,25 @@ pub(crate) fn page_step(layout: &Layout, mode: ViewMode, zoom: usize) -> i32 {
             let cols = grid_columns(viewport, zoom) as i32;
             (viewport.h as i32 / grid_cell_height(zoom)).max(1) * cols
         }
+        ViewMode::ThisPc => {
+            let cols = this_pc_columns(viewport, zoom) as i32;
+            (viewport.h as i32 / this_pc_card_height(zoom)).max(1) * cols
+        }
     }
 }
 
 pub(crate) fn grid_move(
     layout: &Layout,
+    mode: ViewMode,
     index: usize,
     code: u32,
     count: usize,
     zoom: usize,
 ) -> Option<usize> {
-    let cols = grid_columns(layout.list, zoom) as i32;
+    let cols = match mode {
+        ViewMode::ThisPc => this_pc_columns(layout.list, zoom) as i32,
+        _ => grid_columns(layout.list, zoom) as i32,
+    };
     let current = index as i32;
     let last = count.saturating_sub(1) as i32;
     let next = match code {
@@ -438,16 +562,47 @@ mod tests {
     }
 
     #[test]
+    fn this_pc_cards_use_rows_and_roundtrip_hit_testing() {
+        let mut layout = Layout::new(900, 600, 0);
+        let mode = ViewMode::ThisPc;
+        assert_eq!(viewport(&layout, mode), layout.list);
+        let zoom = 2;
+        let cols = this_pc_columns(layout.list, zoom);
+        assert!(cols >= 1);
+        let folders = cols + 1;
+        layout.this_pc_folders = folders;
+        let count = folders + cols * 2;
+        assert_eq!(
+            item_height(&layout, mode, 0, zoom),
+            this_pc_folder_height(zoom)
+        );
+        assert_eq!(
+            item_height(&layout, mode, folders, zoom),
+            this_pc_card_height(zoom)
+        );
+        for index in 0..count {
+            let scroll = item_top(&layout, mode, index, zoom);
+            let rect = item_rect(&layout, mode, index, scroll, zoom);
+            let x = rect.x as f64 + rect.w as f64 / 2.0;
+            let y = rect.y as f64 + rect.h as f64 / 2.0;
+            assert_eq!(
+                item_at(&layout, mode, x, y, scroll, count, zoom),
+                Some(index)
+            );
+        }
+    }
+
+    #[test]
     fn grid_zoom_changes_columns_and_navigation() {
         let layout = Layout::new(900, 600, 0);
         assert!(grid_columns(layout.list, 0) >= grid_columns(layout.list, MAX_ZOOM));
         let cols = grid_columns(layout.list, DEFAULT_ZOOM);
         assert_eq!(
-            grid_move(&layout, 0, 108, 50, DEFAULT_ZOOM),
+            grid_move(&layout, ViewMode::Grid, 0, 108, 50, DEFAULT_ZOOM),
             Some(cols.min(49))
         );
         assert_eq!(
-            grid_move(&layout, cols.min(49), 103, 50, DEFAULT_ZOOM),
+            grid_move(&layout, ViewMode::Grid, cols.min(49), 103, 50, DEFAULT_ZOOM),
             Some(0)
         );
     }

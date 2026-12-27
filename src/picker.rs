@@ -13,8 +13,11 @@ pub(crate) struct Picker {
     pub(crate) output: PathBuf,
     pub(crate) multiple: bool,
     pub(crate) directory: bool,
+    pub(crate) save: bool,
     pub(crate) title: String,
     pub(crate) accept_label: String,
+    pub(crate) name_edit: InlineEdit,
+    pub(crate) name_focused: bool,
     /// `None` while open, `Some(true)` after accepting, `Some(false)` on cancel.
     pub(crate) finished: Option<bool>,
 }
@@ -24,21 +27,56 @@ impl Picker {
         output: PathBuf,
         multiple: bool,
         directory: bool,
+        save: bool,
+        current_name: Option<String>,
         title: Option<String>,
         accept_label: Option<String>,
     ) -> Self {
         let title = title
             .filter(|title| !title.trim().is_empty())
-            .unwrap_or_else(|| if directory { "Select Folder".into() } else { "Select File".into() });
+            .unwrap_or_else(|| {
+                if save {
+                    "Save File".into()
+                } else if directory {
+                    "Select Folder".into()
+                } else {
+                    "Select File".into()
+                }
+            });
         let accept_label = accept_label
             .filter(|label| !label.trim().is_empty())
-            .unwrap_or_else(|| if directory { "Select Folder".into() } else { "Open".into() });
+            .unwrap_or_else(|| {
+                if save {
+                    "Save".into()
+                } else if directory {
+                    "Select Folder".into()
+                } else {
+                    "Open".into()
+                }
+            });
+        let text = if save {
+            current_name
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| "Untitled".into())
+        } else {
+            String::new()
+        };
+        let cursor = text.chars().count();
         Self {
             output,
             multiple,
             directory,
+            save,
             title,
             accept_label,
+            name_edit: InlineEdit {
+                path: PathBuf::new(),
+                text,
+                cursor,
+                anchor: save.then_some(0),
+                selecting: false,
+            },
+            name_focused: save,
             finished: None,
         }
     }
@@ -58,13 +96,36 @@ impl Files {
         };
         let directory = picker.directory;
         let multiple = picker.multiple;
+        let save = picker.save;
+        let name = picker.name_edit.text.trim().to_string();
         let output = picker.output.clone();
         let mut paths: Vec<PathBuf> = self
             .selected
             .iter()
             .filter_map(|index| self.view_path(*index))
             .collect();
-        if directory {
+        if save {
+            if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
+                self.error = Some("Enter a valid file name".into());
+                self.notice = None;
+                app.request_repaint(self.layout.status);
+                return;
+            }
+            let Some(current) = self.current.clone() else {
+                self.error = Some("Choose a folder".into());
+                self.notice = None;
+                app.request_repaint(self.layout.status);
+                return;
+            };
+            let target = current.join(&name);
+            if target.exists() {
+                self.error = Some(format!("Already exists: {name}"));
+                self.notice = None;
+                app.request_repaint(self.layout.status);
+                return;
+            }
+            paths = vec![target];
+        } else if directory {
             if paths.is_empty() && self.selected.is_empty() {
                 if let Some(current) = self.current.clone() {
                     paths.push(current);
@@ -116,6 +177,24 @@ impl Files {
         if cancel.contains(x, y) {
             self.picker_cancel(app);
             return true;
+        }
+        if let Some(picker) = self.picker.as_mut() {
+            if picker.save {
+                let field = self.layout.picker_name_rect();
+                if field.contains(x, y) {
+                    picker.name_focused = true;
+                    let len = picker.name_edit.text.chars().count();
+                    picker.name_edit.cursor = len;
+                    picker.name_edit.anchor = Some(0);
+                    self.error = None;
+                    app.request_repaint(self.layout.status);
+                    return true;
+                }
+                if picker.name_focused {
+                    picker.name_focused = false;
+                    app.request_repaint(self.layout.status);
+                }
+            }
         }
         false
     }

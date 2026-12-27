@@ -6,11 +6,14 @@ mod default_apps;
 mod defaults;
 mod file_icons;
 mod files;
+mod folder_icons;
 mod gui;
 mod font;
 mod format;
 mod fs;
+mod icon_geometry;
 mod key_repeat;
+mod location;
 mod rfs;
 mod scroll;
 mod marquee;
@@ -67,11 +70,11 @@ fn create_app(
 
 fn print_usage() {
     println!(
-        "Usage: rfiles [DIRECTORY] [--trace]\n\
+        "Usage: rfiles [DIRECTORY] [--this-pc] [--trace]\n\
          \n\
          File picker mode (used by xdg-desktop-portal):\n\
-         rfiles --picker --output FILE [--multiple] [--directory]\n\
-         \x20       [--title TEXT] [--accept-label TEXT] [DIRECTORY]\n\
+         rfiles --picker --output FILE [--multiple] [--directory] [--save]\n\
+         \x20       [--name NAME] [--title TEXT] [--accept-label TEXT] [DIRECTORY]\n\
          \n\
          Portal backend service:\n\
          rfiles --portal"
@@ -82,10 +85,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let mut trace = false;
     let mut portal_mode = false;
+    let mut start_this_pc = false;
     let mut picker_mode = false;
     let mut picker_output: Option<PathBuf> = None;
     let mut picker_multiple = false;
     let mut picker_directory = false;
+    let mut picker_save = false;
+    let mut picker_name: Option<String> = None;
     let mut picker_title: Option<String> = None;
     let mut picker_accept_label: Option<String> = None;
     let mut initial_arg: Option<PathBuf> = None;
@@ -94,9 +100,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--trace" => trace = true,
             "--portal" => portal_mode = true,
+            "--this-pc" => start_this_pc = true,
             "--picker" => picker_mode = true,
             "--multiple" => picker_multiple = true,
             "--directory" => picker_directory = true,
+            "--save" => picker_save = true,
+            "--name" => {
+                picker_name = Some(iter.next().ok_or("--name requires text")?);
+            }
             "--output" => {
                 let value = iter.next().ok_or("--output requires a file path")?;
                 picker_output = Some(PathBuf::from(value));
@@ -140,12 +151,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !picker_mode && picker_output.is_some() {
         return Err("--output requires --picker".into());
     }
+    if picker_save && picker_directory {
+        return Err("--save cannot be combined with --directory".into());
+    }
+    if picker_name.is_some() && !picker_save {
+        return Err("--name requires --save".into());
+    }
     let picker = if picker_mode {
         let output = picker_output.ok_or("--picker requires --output FILE")?;
         Some(picker::Picker::new(
             output,
             picker_multiple,
             picker_directory,
+            picker_save,
+            picker_name.take(),
             picker_title.take(),
             picker_accept_label.take(),
         ))
@@ -209,9 +228,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (prop_sender0, prop_receiver0) = mpsc::channel();
     let (search_sender0, search_receiver0) = mpsc::channel();
     let home = sys::home_dir();
+    if !picker_active && initial_arg.is_none() && !start_this_pc {
+        if let Some(remembered) = location::load() {
+            if is_this_pc_path(&remembered) {
+                start_this_pc = true;
+            } else {
+                initial_arg = Some(remembered);
+            }
+        }
+    }
     let initial = initial_arg.unwrap_or_else(|| home.clone());
     let thumb_config = rthumb::ThumbConfig::load();
     let thumbnails = rthumb::ThumbnailManager::new(thumb_config, wake_writer.try_clone()?)?;
+    let places = fs::places();
+    let home_children: Vec<_> = places
+        .iter()
+        .filter(|place| place.kind.is_home_child())
+        .cloned()
+        .collect();
+    let partitions: Vec<_> = places
+        .iter()
+        .filter(|place| place.kind == fs::PlaceKind::Partition)
+        .cloned()
+        .collect();
     let mut state = Files {
         layout,
         fonts,
@@ -220,7 +259,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scroll_speed: scroll::load_preference(),
         held_key: None,
         scale,
-        places: fs::places(),
+        places,
+        drives: Vec::new(),
+        this_pc_folders_expanded: true,
+        this_pc_drives_expanded: true,
+        home_children,
+        home_expanded: true,
+        partitions,
+        disks_expanded: true,
         theme,
         window_bar,
         titlebar: titlebar::TitlebarConfig::load_preference(),
@@ -292,7 +338,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         picker,
     };
     state.update_move_zone(&mut app);
-    state.request_load(&mut app, initial, Action::Normal);
+    if start_this_pc {
+        state.show_this_pc(&mut app, Action::Normal);
+    } else {
+        state.request_load(&mut app, initial, Action::Normal);
+    }
     let wake_fd = state.wake_reader.wait_handle();
     if state.picker.is_none() {
         println!(
@@ -384,6 +434,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         paint::paint_files,
     )?;
+    if state.picker.is_none() {
+        state.remember_location();
+    }
     if let Some(picker) = &state.picker {
         if picker.finished != Some(true) {
             std::process::exit(1);

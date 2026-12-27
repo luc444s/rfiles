@@ -3,12 +3,14 @@
 `rfiles` puede actuar como backend `org.freedesktop.impl.portal.FileChooser`
 para que Firefox, Chromium y otras aplicaciones que usan
 `xdg-desktop-portal` abran la ventana compacta de `rfiles` al subir un
-archivo (`<input type="file">`) o al elegir un archivo mediante el portal.
+archivo (`<input type="file">`), al guardar/exportar con «Guardar como» o al
+elegir carpeta mediante el portal.
 
 ## Uso manual (sin portal)
 
 ```sh
 rfiles --picker --output resultado.uri [--multiple] [--directory] \
+        [--save [--name NOMBRE]] \
         [--title "Subir archivo"] [--accept-label Subir] [DIRECTORIO]
 ```
 
@@ -20,6 +22,12 @@ actual si no hay selección). Los botones **Cancel** y la acción principal
 están siempre visibles en la barra inferior. Al aceptar escribe una lista
 `file://...` (`text/uri-list`) en `--output` y sale con código 0; al cancelar
 sale con código 1.
+
+Con `--save` la barra inferior muestra un campo de nombre editable con
+`--name` como valor inicial (por defecto `Untitled`) y el botón **Save**. Se
+puede navegar a otra carpeta y editar el nombre con teclado o ratón; al
+aceptar se devuelve la URI del archivo nuevo sin crearlo ni sobrescribir uno
+existente. Si el nombre ya existe se muestra un error y no se acepta.
 
 ## Integración con xdg-desktop-portal
 
@@ -50,8 +58,9 @@ scripts/uninstall-portal.sh
 
 Notas:
 
-- El servicio solo implementa `OpenFile`; `SaveFile`/`SaveFiles` devuelven
-  respuesta `2` (no soportado).
+- El servicio implementa `OpenFile`, `SaveFile` y `SaveFiles`. En guardado se
+  respetan `current_name`, `current_folder` y `current_file` cuando el
+  frontend del portal los envía.
 - `rfiles` no necesita D-Bus en tiempo de ejecución para su uso normal; el
   protocolo D-Bus se implementa en Rust dentro del binario, sin dependencias
   nuevas.

@@ -1,4 +1,4 @@
-use crate::fs::{self, Entry, LoadResult, Place, SortKey};
+use crate::fs::{self, Entry, LoadResult, Place, PlaceKind, SortKey};
 use crate::wake::{WakeReader, WakeWriter};
 use rfiles::rsearch::{FuzzyMatcher, Ranked, RecursiveCorpus};
 use crate::theme::Theme;
@@ -34,17 +34,54 @@ pub(crate) const PAPER_EDGE: Color = Color::rgb(154, 164, 180);
 pub(crate) const CLOSE_BG: Color = Color::rgb(232, 235, 241);
 pub(crate) const CLOSE_INK: Color = Color::rgb(82, 89, 102);
 
-pub(crate) fn breadcrumb_segments(path: &std::path::Path) -> Vec<(String, PathBuf)> {
+pub(crate) fn breadcrumb_trail(
+    path: &std::path::Path,
+    places: &[Place],
+) -> Vec<(String, PathBuf)> {
+    let shortcut = places
+        .iter()
+        .filter(|place| {
+            place.kind == PlaceKind::Partition
+                || place.kind == PlaceKind::Home
+                || place.kind == PlaceKind::RecycleBin
+                || place.kind.is_home_child()
+        })
+        .filter(|place| path.starts_with(&place.path))
+        .max_by_key(|place| {
+            (
+                place.path.components().count(),
+                place.path.as_os_str().len(),
+            )
+        });
+    if let Some(place) = shortcut {
+        let mut segments = vec![(place.label.clone(), place.path.clone())];
+        let mut prefix = place.path.clone();
+        if let Ok(rest) = path.strip_prefix(&place.path) {
+            for component in rest.components() {
+                if let std::path::Component::Normal(part) = component {
+                    prefix.push(part);
+                    segments.push((part.to_string_lossy().into_owned(), prefix.clone()));
+                }
+            }
+        }
+        return segments;
+    }
     let mut segments = Vec::new();
-    let mut prefix = PathBuf::from("/");
+    let mut prefix = PathBuf::new();
     for component in path.components() {
-        if let std::path::Component::Normal(part) = component {
-            prefix.push(part);
-            segments.push((part.to_string_lossy().into_owned(), prefix.clone()));
+        match component {
+            std::path::Component::Prefix(_) | std::path::Component::RootDir => {
+                prefix.push(component.as_os_str());
+            }
+            std::path::Component::Normal(part) => {
+                prefix.push(part);
+                segments.push((part.to_string_lossy().into_owned(), prefix.clone()));
+            }
+            _ => {}
         }
     }
     if segments.is_empty() {
-        segments.push(("root".to_string(), PathBuf::from("/")));
+        segments.push(("System".to_string(), path.to_path_buf()));
     }
     segments
 }
@@ -57,7 +94,7 @@ pub(crate) const TAB_GAP: i32 = 6;
 pub(crate) const TAB_X: i32 = 10;
 pub(crate) const MAX_TABS: usize = 12;
 pub(crate) const STATUS_H: i32 = 24;
-pub(crate) const SIDE_W: i32 = 188;
+pub(crate) const SIDE_W: i32 = 212;
 pub(crate) const HEADER_H: i32 = 30;
 pub(crate) const ROW_H: i32 = 28;
 pub(crate) const SIZE_W: i32 = 82;
@@ -66,6 +103,14 @@ pub(crate) const MENU_W: i32 = 240;
 pub(crate) const SUBMENU_W: i32 = 220;
 pub(crate) const MENU_ITEM_H: i32 = 28;
 pub(crate) const MENU_SEP_H: i32 = 8;
+
+pub(crate) fn this_pc_path() -> PathBuf {
+    PathBuf::from("\0This PC")
+}
+
+pub(crate) fn is_this_pc_path(path: &std::path::Path) -> bool {
+    path.as_os_str().as_encoded_bytes() == b"\0This PC"
+}
 
 pub(crate) struct SavedView {
     pub(crate) selected: BTreeSet<usize>,
@@ -138,6 +183,8 @@ pub(crate) struct Layout {
     pub(crate) header: Rect,
     pub(crate) rows: Rect,
     search_open: bool,
+    pub(crate) sidebar_scroll: i32,
+    pub(crate) this_pc_folders: usize,
     #[cfg_attr(not(test), allow(dead_code))]
     picker_footer: bool,
 }
@@ -181,6 +228,8 @@ impl Layout {
             header,
             rows,
             search_open: false,
+            sidebar_scroll: 0,
+            this_pc_folders: 0,
             picker_footer: picker,
         }
     }
@@ -271,10 +320,22 @@ impl Layout {
     pub(crate) fn side_item_rect(&self, index: usize) -> Rect {
         Rect::new(
             self.sidebar.x + 8,
-            self.sidebar.y + 8 + index as i32 * 32,
+            self.sidebar.y + 8 + index as i32 * 32 - self.sidebar_scroll,
             self.sidebar.w.saturating_sub(16),
             28,
         )
+    }
+    pub(crate) fn side_disclosure_rect(&self, index: usize) -> Rect {
+        let item = self.side_item_rect(index);
+        Rect::new(item.x, item.y, item.w.min(24), item.h)
+    }
+    pub(crate) fn sidebar_visible_rows(&self) -> i32 {
+        let top = self.sidebar.y + 8;
+        let bottom = self.settings_rect().y;
+        ((bottom - top) / 32).max(0)
+    }
+    pub(crate) fn sidebar_max_scroll(&self, count: usize) -> i32 {
+        (count as i32 - self.sidebar_visible_rows()).max(0) * 32
     }
     pub(crate) fn settings_rect(&self) -> Rect {
         let h = if self.sidebar.h >= 36 { 28 } else { 0 };
@@ -305,9 +366,21 @@ impl Layout {
             h as u32,
         )
     }
+    pub(crate) fn picker_name_rect(&self) -> Rect {
+        let accept = self.picker_accept_rect();
+        let cancel = self.picker_cancel_rect();
+        let x = self.status.x + 14;
+        let right = (cancel.x - 12).max(x);
+        Rect::new(
+            x,
+            accept.y,
+            (right - x).max(0) as u32,
+            accept.h,
+        )
+    }
     pub(crate) fn place_visible(&self, index: usize) -> bool {
         let item = self.side_item_rect(index);
-        item.y + item.h as i32 <= self.settings_rect().y
+        item.y >= self.sidebar.y && item.y + item.h as i32 <= self.settings_rect().y
     }
     pub(crate) fn name_x(&self) -> i32 {
         self.list.x + 38
@@ -718,6 +791,7 @@ pub(crate) enum MenuTarget {
     Background,
     Entries,
     Place,
+    ThisPc,
 }
 pub(crate) struct Menu {
     pub(crate) x: i32,
@@ -798,6 +872,13 @@ pub(crate) struct Files {
     pub(crate) held_key: Option<HeldKey>,
     pub(crate) scale: u32,
     pub(crate) places: Vec<Place>,
+    pub(crate) drives: Vec<fs::DriveInfo>,
+    pub(crate) this_pc_folders_expanded: bool,
+    pub(crate) this_pc_drives_expanded: bool,
+    pub(crate) home_children: Vec<Place>,
+    pub(crate) home_expanded: bool,
+    pub(crate) partitions: Vec<Place>,
+    pub(crate) disks_expanded: bool,
     pub(crate) theme: Theme,
     pub(crate) window_bar: crate::window_bar::WindowBar,
     pub(crate) titlebar: crate::titlebar::TitlebarConfig,
@@ -1066,9 +1147,30 @@ mod tests {
         for index in 0..20 {
             let place = layout.side_item_rect(index);
             if layout.place_visible(index) {
+                assert!(place.y >= layout.sidebar.y);
                 assert!(place.y + place.h as i32 <= settings.y);
             }
         }
+    }
+    #[test]
+    fn sidebar_scroll_reveals_every_place_without_touching_settings() {
+        let mut layout = Layout::new(760, 500, 0);
+        let settings = layout.settings_rect();
+        let count = 20;
+        let rows = layout.sidebar_visible_rows();
+        assert!(rows > 0 && rows < count as i32);
+        assert_eq!(layout.sidebar_max_scroll(count), (count as i32 - rows) * 32);
+        layout.sidebar_scroll = layout.sidebar_max_scroll(count);
+        assert!(!layout.place_visible(0));
+        assert!(layout.place_visible(count - 1));
+        let last = layout.side_item_rect(count - 1);
+        assert!(last.y >= layout.sidebar.y);
+        assert!(last.y + last.h as i32 <= settings.y);
+        let first = layout.side_item_rect(0);
+        let disclosure = layout.side_disclosure_rect(0);
+        assert_eq!(disclosure.x, first.x);
+        assert!(disclosure.w <= 24);
+        assert_eq!(disclosure.h, first.h);
     }
     #[test]
         fn drop_targets_resolve_sidebar_folders_and_reject_files_and_background() {
@@ -1077,10 +1179,12 @@ mod tests {
             Place {
                 label: "Home".into(),
                 path: PathBuf::from("/home"),
+                kind: crate::fs::PlaceKind::Home,
             },
             Place {
                 label: "Documents".into(),
                 path: PathBuf::from("/home/Documents"),
+                kind: crate::fs::PlaceKind::Documents,
             },
         ];
         let entry = |name: &str, is_dir: bool, broken: bool| Entry {
@@ -1187,5 +1291,42 @@ mod tests {
                 .iter()
                 .all(|r| r.intersect(Rect::new(0, 0, w, h)) == *r));
         }
+    }
+
+    #[test]
+    fn breadcrumbs_use_this_pc_disks_and_known_folder_shortcuts() {
+        let places = vec![
+            Place {
+                label: "Home".into(),
+                path: PathBuf::from("/root"),
+                kind: crate::fs::PlaceKind::Home,
+            },
+            Place {
+                label: "Desktop".into(),
+                path: PathBuf::from("/root/Desktop"),
+                kind: crate::fs::PlaceKind::Desktop,
+            },
+            Place {
+                label: "sda35".into(),
+                path: PathBuf::from("/"),
+                kind: crate::fs::PlaceKind::Partition,
+            },
+            Place {
+                label: "sda4".into(),
+                path: PathBuf::from("/home"),
+                kind: crate::fs::PlaceKind::Partition,
+            },
+        ];
+        let labels = |path: &str| {
+            breadcrumb_trail(std::path::Path::new(path), &places)
+                .into_iter()
+                .map(|(label, _)| label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels("/"), ["sda35"]);
+        assert_eq!(labels("/etc"), ["sda35", "etc"]);
+        assert_eq!(labels("/root/Desktop"), ["Desktop"]);
+        assert_eq!(labels("/root/Desktop/docs"), ["Desktop", "docs"]);
+        assert_eq!(labels("/home/lucas"), ["sda4", "lucas"]);
     }
 }

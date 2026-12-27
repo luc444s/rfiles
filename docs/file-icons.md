@@ -28,4 +28,6 @@ estos doce recursos (`#rrggbb`, grupos de color, rectángulos, círculos,
 paths M/L/H/V/Q/C/S/Z, relativos y absolutos). Los trazos circulares
 discontinuos se aproximan con pequeños arcos. No es un parser SVG universal.
 Las fuentes SVG y el código generado se versionan juntos para poder compilar
-Win32 sin ninguna herramienta adicional.
+Win32 sin ninguna herramienta adicional. El mismo compilador genera la
+geometría de las carpetas estándar de This PC desde `assets/icons/folders/`
+hacia `src/folder_icon_data.rs`.

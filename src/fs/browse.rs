@@ -33,10 +33,126 @@ impl Entry {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SortKey { Name, Size, Modified }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceKind {
+    Home,
+    Desktop,
+    Documents,
+    Downloads,
+    Pictures,
+    Music,
+    Videos,
+    RecycleBin,
+    ThisPc,
+    Partition,
+}
+
+impl PlaceKind {
+    pub fn is_home_child(self) -> bool {
+        matches!(
+            self,
+            Self::Desktop
+                | Self::Documents
+                | Self::Downloads
+                | Self::Pictures
+                | Self::Music
+                | Self::Videos
+        )
+    }
+}
+
 #[derive(Clone)]
 pub struct Place {
-    pub label: &'static str,
+    pub label: String,
     pub path: PathBuf,
+    pub kind: PlaceKind,
+}
+
+#[derive(Clone)]
+pub struct DriveInfo {
+    pub label: String,
+    pub path: PathBuf,
+    pub total: u64,
+    pub free: u64,
+    pub available: bool,
+}
+
+impl DriveInfo {
+    pub fn used_fraction(&self) -> f32 {
+        if !self.available || self.total == 0 {
+            return 0.0;
+        }
+        self.total.saturating_sub(self.free) as f32 / self.total as f32
+    }
+}
+
+#[cfg(unix)]
+fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `path` is NUL-terminated and `stats` is writable for statvfs.
+    if unsafe { libc::statvfs(path.as_ptr(), &mut stats) } != 0 {
+        return None;
+    }
+    let block = u64::from(stats.f_frsize);
+    let total = block.saturating_mul(stats.f_blocks);
+    let free = block.saturating_mul(stats.f_bavail);
+    Some((total, free))
+}
+
+#[cfg(windows)]
+fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::ffi::OsStrExt;
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(
+            directory: *const u16,
+            free_to_caller: *mut u64,
+            total: *mut u64,
+            total_free: *mut u64,
+        ) -> i32;
+    }
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut free = 0u64;
+    let mut total = 0u64;
+    let mut total_free = 0u64;
+    // SAFETY: all pointers reference valid buffers for the call duration.
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            &mut total,
+            &mut total_free,
+        )
+    };
+    (ok != 0).then_some((total, free))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn disk_space(_path: &Path) -> Option<(u64, u64)> {
+    None
+}
+
+pub fn drive_infos(places: &[Place]) -> Vec<DriveInfo> {
+    places
+        .iter()
+        .filter(|place| place.kind == PlaceKind::Partition)
+        .map(|place| {
+            let space = disk_space(&place.path);
+            DriveInfo {
+                label: place.label.clone(),
+                path: place.path.clone(),
+                total: space.map_or(0, |(total, _)| total),
+                free: space.map_or(0, |(_, free)| free),
+                available: space.is_some(),
+            }
+        })
+        .collect()
 }
 
 fn bytes(name: &std::ffi::OsStr) -> &[u8] { crate::sys::os_bytes(name) }
@@ -147,6 +263,105 @@ fn fs_root() -> PathBuf {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn mount_path(raw: &str) -> PathBuf {
+    let bytes = raw.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'\\'
+            && index + 3 < bytes.len()
+            && bytes[index + 1..=index + 3]
+                .iter()
+                .all(|byte| (b'0'..=b'7').contains(byte))
+        {
+            let value = (bytes[index + 1] - b'0') * 64
+                + (bytes[index + 2] - b'0') * 8
+                + (bytes[index + 3] - b'0');
+            decoded.push(value);
+            index += 4;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    PathBuf::from(crate::sys::os_from_bytes(decoded))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn partitions_from_mountinfo(text: &str) -> Vec<Place> {
+    use std::collections::BTreeMap;
+    let mut by_device: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for line in text.lines() {
+        let Some((left, right)) = line.split_once(" - ") else { continue };
+        let Some(mount) = left.split_whitespace().nth(4) else { continue };
+        let mut right = right.split_whitespace();
+        let Some(_filesystem) = right.next() else { continue };
+        let Some(source) = right.next() else { continue };
+        if !source.starts_with("/dev/") || source.starts_with("/dev/loop") {
+            continue;
+        }
+        let Some(device) = Path::new(source).file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let mount = mount_path(mount);
+        if mount.as_os_str().is_empty() {
+            continue;
+        }
+        let key = |path: &Path| (path.components().count(), path.as_os_str().len(), path.to_path_buf());
+        let better = by_device
+            .get(device)
+            .is_none_or(|existing| key(&mount) < key(existing));
+        if better {
+            by_device.insert(device.to_string(), mount);
+        }
+    }
+    let mut partitions: Vec<Place> = by_device
+        .into_iter()
+        .map(|(device, path)| Place {
+            label: device,
+            path,
+            kind: PlaceKind::Partition,
+        })
+        .collect();
+    partitions.sort_by(|a, b| {
+        (a.path.components().count(), &a.path, &a.label)
+            .cmp(&(b.path.components().count(), &b.path, &b.label))
+    });
+    partitions
+}
+
+fn known_partitions() -> Vec<Place> {
+    #[cfg(target_os = "linux")]
+    {
+        let text = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+        partitions_from_mountinfo(&text)
+    }
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn GetLogicalDrives() -> u32;
+        }
+        // SAFETY: GetLogicalDrives takes no pointers and cannot fail destructively.
+        let mask = unsafe { GetLogicalDrives() };
+        (0..26)
+            .filter(|index| mask & (1 << index) != 0)
+            .map(|index| {
+                let letter = char::from(b'A' + index as u8);
+                Place {
+                    label: format!("{letter}:"),
+                    path: PathBuf::from(format!("{letter}:\\")),
+                    kind: PlaceKind::Partition,
+                }
+            })
+            .collect()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        Vec::new()
+    }
+}
+
 pub fn places() -> Vec<Place> {
     let home = crate::sys::home_dir();
     let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
@@ -176,15 +391,60 @@ pub fn places() -> Vec<Place> {
     let trash = data.join("Trash/files");
     let _ = fs::create_dir_all(&trash);
     let _ = fs::create_dir_all(data.join("Trash/info"));
-    vec![
-        Place { label: "Home", path: home.clone() },
-        Place { label: "Desktop", path: fallback(configured[0].1.clone(), "Desktop") },
-        Place { label: "Documents", path: fallback(configured[1].1.clone(), "Documents") },
-        Place { label: "Downloads", path: fallback(configured[2].1.clone(), "Downloads") },
-        Place { label: "Pictures", path: fallback(configured[3].1.clone(), "Pictures") },
-        Place { label: "Music", path: fallback(configured[4].1.clone(), "Music") },
-        Place { label: "Videos", path: fallback(configured[5].1.clone(), "Videos") },
-        Place { label: "Recycle Bin", path: trash },
-        Place { label: "Filesystem", path: fs_root() },
-    ]
+    let mut places = vec![
+        Place { label: "Home".into(), path: home.clone(), kind: PlaceKind::Home },
+        Place { label: "Desktop".into(), path: fallback(configured[0].1.clone(), "Desktop"), kind: PlaceKind::Desktop },
+        Place { label: "Documents".into(), path: fallback(configured[1].1.clone(), "Documents"), kind: PlaceKind::Documents },
+        Place { label: "Downloads".into(), path: fallback(configured[2].1.clone(), "Downloads"), kind: PlaceKind::Downloads },
+        Place { label: "Pictures".into(), path: fallback(configured[3].1.clone(), "Pictures"), kind: PlaceKind::Pictures },
+        Place { label: "Music".into(), path: fallback(configured[4].1.clone(), "Music"), kind: PlaceKind::Music },
+        Place { label: "Videos".into(), path: fallback(configured[5].1.clone(), "Videos"), kind: PlaceKind::Videos },
+        Place { label: "Recycle Bin".into(), path: trash, kind: PlaceKind::RecycleBin },
+        Place { label: "This PC".into(), path: fs_root(), kind: PlaceKind::ThisPc },
+    ];
+    places.extend(known_partitions());
+    places
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mountinfo_lists_real_partitions_once_and_ignores_virtual_mounts() {
+        let mountinfo = "\
+29 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw
+36 29 0:28 / /dev rw - tmpfs tmpfs rw
+70 29 8:4 / /home rw - ext4 /dev/sda4 rw
+71 29 259:2 / /boot/efi rw - vfat /dev/nvme0n1p1 rw
+72 29 7:0 / /snap/core ro - squashfs /dev/loop0 ro
+73 29 253:0 / /srv/data rw - xfs /dev/mapper/vg-data rw
+74 29 8:1 / /var/lib/containers rw - ext4 /dev/sda1 rw
+75 29 0:30 / /run/user/1000 rw - tmpfs tmpfs rw
+76 29 8:17 / /media/My\\040Disk rw - ext4 /dev/sdb1 rw
+";
+        let places = partitions_from_mountinfo(mountinfo);
+        let labels: Vec<&str> = places.iter().map(|place| place.label.as_str()).collect();
+        assert_eq!(labels, ["sda1", "sda4", "nvme0n1p1", "sdb1", "vg-data"]);
+        assert!(places.iter().all(|place| place.kind == PlaceKind::Partition));
+        assert_eq!(places[0].path, PathBuf::from("/"));
+        assert_eq!(places[3].path, PathBuf::from("/media/My Disk"));
+    }
+
+    #[test]
+    fn drive_usage_fraction_tracks_free_space() {
+        let drive = DriveInfo {
+            label: "sda1".into(),
+            path: PathBuf::from("/"),
+            total: 1000,
+            free: 250,
+            available: true,
+        };
+        assert!((drive.used_fraction() - 0.75).abs() < f32::EPSILON);
+        let unavailable = DriveInfo {
+            available: false,
+            ..drive
+        };
+        assert_eq!(unavailable.used_fraction(), 0.0);
+    }
 }

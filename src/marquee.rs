@@ -23,10 +23,11 @@ impl Files {
         ctrl: bool,
         shift: bool,
     ) -> bool {
-        if self.view_mode != ViewMode::Grid {
+        let mode = self.active_view_mode();
+        if !matches!(mode, ViewMode::Grid | ViewMode::ThisPc) {
             return false;
         }
-        let viewport = view::viewport(&self.layout, self.view_mode);
+        let viewport = view::viewport(&self.layout, mode);
         if !viewport.contains(x, y) || self.item_at(x, y).is_some() {
             return false;
         }
@@ -54,7 +55,8 @@ impl Files {
         let Some(marquee) = self.marquee.as_ref() else {
             return false;
         };
-        let viewport = view::viewport(&self.layout, self.view_mode);
+        let mode = self.active_view_mode();
+        let viewport = view::viewport(&self.layout, mode);
         let clamp_x = |value: f64| {
             value.clamp(
                 viewport.x as f64,
@@ -83,14 +85,19 @@ impl Files {
         if active {
             let range = view::visible_range(
                 &self.layout,
-                ViewMode::Grid,
+                mode,
                 self.scroll,
                 self.view_len(),
                 self.grid_zoom,
             );
             for index in range {
-                let cell =
-                    view::item_rect(&self.layout, ViewMode::Grid, index, self.scroll, self.grid_zoom);
+                let cell = view::item_rect(
+                    &self.layout,
+                    mode,
+                    index,
+                    self.scroll,
+                    self.grid_zoom,
+                );
                 let overlap = cell.intersect(rect);
                 if overlap.w > 0 && overlap.h > 0 {
                     selected.insert(index);

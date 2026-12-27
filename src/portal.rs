@@ -62,6 +62,7 @@ struct OpenOptions {
     directory: bool,
     accept_label: Option<String>,
     current_folder: Option<PathBuf>,
+    current_name: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -398,6 +399,25 @@ impl<'a> Decoder<'a> {
                             Some(PathBuf::from(OsString::from_vec(bytes)));
                     }
                 }
+                ("current_file", "ay") => {
+                    let len = self.u32()? as usize;
+                    let mut bytes = self.take(len)?.to_vec();
+                    while bytes.last() == Some(&0) {
+                        bytes.pop();
+                    }
+                    if !bytes.is_empty() {
+                        let path = PathBuf::from(OsString::from_vec(bytes));
+                        if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+                            if options.current_name.is_none() {
+                                options.current_name = Some(name.to_string());
+                            }
+                        }
+                        if options.current_folder.is_none() {
+                            options.current_folder = path.parent().map(PathBuf::from);
+                        }
+                    }
+                }
+                ("current_name", "s") => options.current_name = Some(self.string()?),
                 _ => self.skip_value(&signature)?,
             }
         }
@@ -819,7 +839,7 @@ fn ensure_gui_environment(command: &mut Command) {
     }
 }
 
-fn launch_picker(title: &str, options: &OpenOptions) -> Result<Vec<String>, String> {
+fn launch_picker(title: &str, options: &OpenOptions, save: bool) -> Result<Vec<String>, String> {
     // A running service may outlive an upgrade that replaces its binary. In
     // that case current_exe() points at a "(deleted)" path; /proc/self/exe
     // still refers to the running executable and can launch the picker.
@@ -844,11 +864,18 @@ fn launch_picker(title: &str, options: &OpenOptions) -> Result<Vec<String>, Stri
         .arg("--output")
         .arg(&output)
         .stdin(Stdio::null());
-    if options.multiple {
-        command.arg("--multiple");
-    }
-    if options.directory {
-        command.arg("--directory");
+    if save {
+        command.arg("--save");
+        if let Some(name) = &options.current_name {
+            command.arg("--name").arg(name);
+        }
+    } else {
+        if options.multiple {
+            command.arg("--multiple");
+        }
+        if options.directory {
+            command.arg("--directory");
+        }
     }
     if let Some(label) = &options.accept_label {
         command.arg("--accept-label").arg(label);
@@ -956,7 +983,7 @@ fn handle_message(client: &mut BusClient, message: Message) -> io::Result<()> {
                     return Ok(());
                 }
             };
-            let response = match launch_picker(&request.title, &request.options) {
+            let response = match launch_picker(&request.title, &request.options, false) {
                 Ok(uris) if !uris.is_empty() => encode_selector_reply(RESPONSE_SUCCESS, &uris),
                 Ok(_) => encode_selector_reply(RESPONSE_CANCELLED, &[]),
                 Err(error) => {
@@ -967,8 +994,25 @@ fn handle_message(client: &mut BusClient, message: Message) -> io::Result<()> {
             client.send_return(&message, Some("ua{sv}"), &response)?;
         }
         (INTERFACE_FILE_CHOOSER, "SaveFile" | "SaveFiles") if path == OBJECT_PATH => {
-            let body = encode_selector_reply(RESPONSE_OTHER, &[]);
-            client.send_return(&message, Some("ua{sv}"), &body)?;
+            let signature = message.fields.signature.as_deref().unwrap_or("");
+            let request = match parse_open_file(signature, &message.body) {
+                Ok(request) => request,
+                Err(error) => {
+                    eprintln!("rfiles portal: invalid SaveFile request: {error}");
+                    let body = encode_selector_reply(RESPONSE_OTHER, &[]);
+                    client.send_return(&message, Some("ua{sv}"), &body)?;
+                    return Ok(());
+                }
+            };
+            let response = match launch_picker(&request.title, &request.options, true) {
+                Ok(uris) if !uris.is_empty() => encode_selector_reply(RESPONSE_SUCCESS, &uris),
+                Ok(_) => encode_selector_reply(RESPONSE_CANCELLED, &[]),
+                Err(error) => {
+                    eprintln!("rfiles portal: SaveFile failed: {error}");
+                    encode_selector_reply(RESPONSE_OTHER, &[])
+                }
+            };
+            client.send_return(&message, Some("ua{sv}"), &response)?;
         }
         (INTERFACE_REQUEST, "Close") => {
             client.send_return(&message, None, &[])?;
@@ -1081,6 +1125,12 @@ mod tests {
                 enc.string(label);
             });
         }
+        if let Some(name) = &options.current_name {
+            key_value(&mut enc, "current_name", |enc| {
+                enc.signature("s");
+                enc.string(name);
+            });
+        }
         if let Some(folder) = &options.current_folder {
             key_value(&mut enc, "current_folder", |enc| {
                 enc.signature("ay");
@@ -1128,6 +1178,7 @@ mod tests {
             directory: false,
             accept_label: Some("Upload".into()),
             current_folder: Some(PathBuf::from("/tmp")),
+            current_name: None,
         };
         let body = encode_open_body("osssa{sv}", "Upload File", &expected);
         let request = parse_open_file("osssa{sv}", &body).unwrap();
@@ -1139,6 +1190,18 @@ mod tests {
         let request = parse_open_file("ossssa{sv}", &body).unwrap();
         assert_eq!(request.title, "Subir archivo");
         assert_eq!(request.options, expected);
+
+        let save = OpenOptions {
+            multiple: false,
+            directory: false,
+            accept_label: Some("Save".into()),
+            current_folder: Some(PathBuf::from("/home/user/Downloads")),
+            current_name: Some("informe.pdf".into()),
+        };
+        let body = encode_open_body("osssa{sv}", "Save As", &save);
+        let request = parse_open_file("osssa{sv}", &body).unwrap();
+        assert_eq!(request.title, "Save As");
+        assert_eq!(request.options, save);
     }
 
     #[test]

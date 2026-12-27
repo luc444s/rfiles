@@ -1,5 +1,5 @@
 use crate::clipboard;
-use crate::fs::{self, LoadResult, SortKey};
+use crate::fs::{self, Entry, LoadResult, SortKey};
 use crate::state::*;
 use crate::view::{self, ViewMode};
 use rgui_core::Rect;
@@ -27,6 +27,16 @@ fn open_with_default(path: &Path) -> std::io::Result<std::process::Child> {
 }
 
 impl Files {
+    pub(crate) fn this_pc_view(&self) -> bool {
+        self.current.as_deref().is_some_and(is_this_pc_path)
+    }
+    pub(crate) fn active_view_mode(&self) -> ViewMode {
+        if self.this_pc_view() {
+            ViewMode::ThisPc
+        } else {
+            self.view_mode
+        }
+    }
     pub(crate) fn handle_touch_down(&mut self, app: &mut App, serial: u32, x: f64, y: f64) {
         let started = Instant::now();
         self.touch = Some(TouchGesture {
@@ -49,16 +59,16 @@ impl Files {
             self.update_scrollbar_drag(app, y);
             return;
         }
-        let Some(gesture) = self.touch.as_mut() else { return };
-        if gesture.long_pressed {
-            return;
-        }
         let in_settings = self.settings.is_some();
         let rows = if in_settings {
             crate::settings::modal_rect(&self.layout)
         } else {
-            view::viewport(&self.layout, self.view_mode)
+            view::viewport(&self.layout, self.active_view_mode())
         };
+        let Some(gesture) = self.touch.as_mut() else { return };
+        if gesture.long_pressed {
+            return;
+        }
         let motion = gesture.advance(x, y, rows);
         let on_rows = rows.contains(gesture.start.0, gesture.start.1);
         let serial = gesture.serial;
@@ -110,7 +120,7 @@ impl Files {
             if !gesture.activated {
                 self.handle_click(app, gesture.serial, gesture.last.0, gesture.last.1, false, false);
             }
-            if !gesture.activated || view::viewport(&self.layout, self.view_mode).contains(gesture.start.0, gesture.start.1) {
+            if !gesture.activated || view::viewport(&self.layout, self.active_view_mode()).contains(gesture.start.0, gesture.start.1) {
                 self.handle_pointer_up(app, gesture.last.0, gesture.last.1, false);
             }
         }
@@ -418,11 +428,16 @@ impl Files {
         }
         if let Some(index) = self.place_at(x, y) {
             let path = self.places[index].path.clone();
+            let target = if self.places[index].kind == crate::fs::PlaceKind::ThisPc {
+                MenuTarget::ThisPc
+            } else {
+                MenuTarget::Place
+            };
             let submenu = self.open_with_submenu(&path, None);
             self.menu = Some(Menu {
                 x: x as i32,
                 y: y as i32,
-                target: MenuTarget::Place,
+                target,
                 dir: path.clone(),
                 paths: vec![path],
                 items: menu_entries_place(),
@@ -432,6 +447,33 @@ impl Files {
                 submenu_hover: None,
             });
             self.sync_overlay(app);
+            return;
+        }
+        if self.this_pc_view() {
+            if let Some(row) = self.item_at(x, y) {
+                if !self.selected.contains(&row) {
+                    self.select_single(row);
+                    self.selection_changed(app);
+                }
+                let Some(path) = self.view_path(row) else {
+                    return;
+                };
+                let submenu = self.open_with_submenu(&path, None);
+                self.menu = Some(Menu {
+                    x: x as i32,
+                    y: y as i32,
+                    target: MenuTarget::Place,
+                    dir: path.clone(),
+                    paths: vec![path],
+                    items: menu_entries_place(),
+                    submenu,
+                    submenu_open: false,
+                    hover: None,
+                    submenu_hover: None,
+                });
+                self.sync_overlay(app);
+                return;
+            }
             return;
         }
         let Some(dir) = self.current.clone() else {
@@ -472,7 +514,7 @@ impl Files {
                 hover: None,
                 submenu_hover: None,
             });
-        } else if view::viewport(&self.layout, self.view_mode).contains(x, y) {
+        } else if view::viewport(&self.layout, self.active_view_mode()).contains(x, y) {
             let paste = self.clipboard.as_ref().is_some_and(|c| !c.paths.is_empty());
             let submenu = self.open_with_submenu(&dir, None);
             self.menu = Some(Menu {
@@ -524,17 +566,23 @@ impl Files {
                 self.add_tab(app);
             }
             MenuItemId::Open => {
-                if let Some(path) = paths.first().cloned() {
+                if menu.target == MenuTarget::ThisPc {
+                    self.navigate(app, this_pc_path(), Action::Normal);
+                } else if let Some(path) = paths.first().cloned() {
                     self.navigate(app, path, Action::Normal);
                 }
             }
             MenuItemId::OpenNewTab => {
-                if let Some(path) = paths.first().cloned() {
+                if menu.target == MenuTarget::ThisPc {
+                    self.add_tab_at(app, this_pc_path());
+                } else if let Some(path) = paths.first().cloned() {
                     self.add_tab_at(app, path);
                 }
             }
             MenuItemId::OpenNewWindow => {
-                if let Some(path) = paths.first().cloned() {
+                if menu.target == MenuTarget::ThisPc {
+                    self.open_new_window_at(app, None);
+                } else if let Some(path) = paths.first().cloned() {
                     self.open_new_window_at(app, Some(&path));
                 }
             }
@@ -796,13 +844,201 @@ impl Files {
         app.request_repaint(self.layout.status);
     }
     fn refresh_path(&mut self, app: &mut App) {
+        if self.this_pc_view() {
+            self.refresh_drives(app);
+            app.request_repaint(self.layout.list);
+            app.request_repaint(self.layout.status);
+            return;
+        }
         if let Some(path) = self.current.clone() {
             self.request_load(app, path, Action::Reload);
         }
     }
+    pub(crate) fn remember_location(&self) {
+        if self.picker.is_none() {
+            if let Some(current) = self.current.as_ref() {
+                let _ = crate::location::save(current);
+            }
+        }
+    }
+    pub(crate) fn refresh_drives(&mut self, _app: &mut App) {
+        let folders: Vec<Entry> = self
+            .home_children
+            .iter()
+            .map(|place| Entry {
+                name: place.path.as_os_str().to_os_string(),
+                lossy_display: Some(place.label.clone()),
+                is_dir: true,
+                is_symlink: false,
+                broken: false,
+                executable: false,
+                size: None,
+                modified: std::fs::metadata(&place.path)
+                    .ok()
+                    .and_then(|meta| meta.modified().ok())
+                    .and_then(|time| {
+                        time.duration_since(std::time::UNIX_EPOCH)
+                            .ok()
+                            .map(|duration| duration.as_secs())
+                    }),
+                dev: 0,
+                ino: 0,
+                modified_nsec: 0,
+            })
+            .collect();
+        self.drives = fs::drive_infos(&self.partitions);
+        let mut entries = if self.this_pc_folders_expanded {
+            folders
+        } else {
+            Vec::new()
+        };
+        self.layout.this_pc_folders = entries.len();
+        if self.this_pc_drives_expanded {
+            entries.extend(self.drives.iter().map(|drive| Entry {
+                name: drive.path.as_os_str().to_os_string(),
+                lossy_display: Some(drive.label.clone()),
+                is_dir: true,
+                is_symlink: false,
+                broken: false,
+                executable: false,
+                size: Some(drive.total),
+                modified: None,
+                dev: 0,
+                ino: 0,
+                modified_nsec: 0,
+            }));
+        }
+        self.entries = Arc::new(entries);
+        self.thumb_view.clear();
+        self.clamp_scroll();
+    }
+    fn toggle_this_pc_folders(&mut self, app: &mut App) {
+        self.this_pc_folders_expanded = !self.this_pc_folders_expanded;
+        self.selected.clear();
+        self.anchor = None;
+        self.cursor = None;
+        self.last_click = None;
+        self.refresh_drives(app);
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+    }
+    fn toggle_this_pc_drives(&mut self, app: &mut App) {
+        self.this_pc_drives_expanded = !self.this_pc_drives_expanded;
+        self.selected.clear();
+        self.anchor = None;
+        self.cursor = None;
+        self.last_click = None;
+        self.refresh_drives(app);
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+    }
+    fn handle_this_pc_section_click(&mut self, app: &mut App, x: f64, y: f64) -> bool {
+        if !self.this_pc_view() {
+            return false;
+        }
+        let viewport = view::viewport(&self.layout, ViewMode::ThisPc);
+        if !viewport.contains(x, y) {
+            return false;
+        }
+        let folders_rect = Rect::new(
+            viewport.x,
+            viewport.y - self.scroll,
+            viewport.w,
+            crate::view::THIS_PC_SECTION_H as u32,
+        );
+        if folders_rect.contains(x, y) {
+            if !self.home_children.is_empty() {
+                self.toggle_this_pc_folders(app);
+            }
+            return true;
+        }
+        let visible_folders = self.layout.this_pc_folders.min(self.entries.len());
+        let cols = view::this_pc_columns(viewport, self.grid_zoom);
+        let folder_rows = if visible_folders == 0 {
+            0
+        } else {
+            (visible_folders + cols - 1) / cols
+        };
+        let drives_header_top = crate::view::THIS_PC_SECTION_H
+            + folder_rows as i32 * view::this_pc_folder_height(self.grid_zoom);
+        let drives_rect = Rect::new(
+            viewport.x,
+            viewport.y + drives_header_top - self.scroll,
+            viewport.w,
+            crate::view::THIS_PC_SECTION_H as u32,
+        );
+        if drives_rect.contains(x, y) {
+            if !self.drives.is_empty() {
+                self.toggle_this_pc_drives(app);
+            }
+            return true;
+        }
+        false
+    }
+    pub(crate) fn restore_this_pc(&mut self, app: &mut App) {
+        self.current = Some(this_pc_path());
+        self.current_display = "This PC".into();
+        self.tabs[self.active_tab].path = this_pc_path();
+        self.selected.clear();
+        self.anchor = None;
+        self.cursor = None;
+        self.scroll = 0;
+        self.loading = false;
+        self.editing = false;
+        self.inline_edit = None;
+        self.last_click = None;
+        self.refresh_drives(app);
+        self.remember_location();
+        app.request_layout();
+    }
+    pub(crate) fn show_this_pc(&mut self, app: &mut App, action: Action) {
+        if self.search.open {
+            self.close_search(app);
+        }
+        self.pending_id = self.pending_id.wrapping_add(1).max(1);
+        self.loading = false;
+        self.close_popups(app);
+        let target = this_pc_path();
+        let old = self.current.take();
+        match action {
+            Action::Normal => {
+                if let Some(old) = old {
+                    if old != target {
+                        self.back.push(old);
+                        self.forward.clear();
+                    }
+                }
+            }
+            Action::Back => {
+                if self.back.last().is_some_and(|path| path == &target) {
+                    self.back.pop();
+                }
+                if let Some(old) = old.filter(|path| path != &target) {
+                    self.forward.push(old);
+                }
+            }
+            Action::Forward => {
+                if self.forward.last().is_some_and(|path| path == &target) {
+                    self.forward.pop();
+                }
+                if let Some(old) = old.filter(|path| path != &target) {
+                    self.back.push(old);
+                }
+            }
+            Action::Reload => {}
+        }
+        self.editing = false;
+        self.inline_edit = None;
+        self.restore_this_pc(app);
+        self.invalidate_thumbnails(true);
+    }
     fn navigate(&mut self, app: &mut App, path: PathBuf, action: Action) {
         self.editing = false;
         self.inline_edit = None;
+        if is_this_pc_path(&path) {
+            self.show_this_pc(app, action);
+            return;
+        }
         self.request_load(app, path, action);
     }
     fn go_back(&mut self, app: &mut App) {
@@ -816,6 +1052,9 @@ impl Files {
         }
     }
     fn go_up(&mut self, app: &mut App) {
+        if self.this_pc_view() {
+            return;
+        }
         if let Some(parent) = self
             .current
             .as_ref()
@@ -864,6 +1103,7 @@ impl Files {
                 self.current_display = data.path.to_string_lossy().into_owned();
                 self.tabs[self.active_tab].path = data.path.clone();
                 self.current = Some(data.path.clone());
+                self.remember_location();
                 self.entries = Arc::new(data.entries);
                 self.selected.clear();
                 self.anchor = None;
@@ -919,8 +1159,8 @@ impl Files {
         }
     }
     pub(crate) fn clamp_scroll(&mut self) {
-        let content = view::content_height(&self.layout, self.view_mode, self.view_len(), self.grid_zoom);
-        let viewport_h = view::viewport(&self.layout, self.view_mode).h as i32;
+        let content = view::content_height(&self.layout, self.active_view_mode(), self.view_len(), self.grid_zoom);
+        let viewport_h = view::viewport(&self.layout, self.active_view_mode()).h as i32;
         let max = (content - viewport_h).max(0);
         self.scroll = self.scroll.clamp(0, max);
     }
@@ -938,7 +1178,7 @@ impl Files {
     fn scrollbar_geometry(&self) -> Option<view::ScrollbarGeometry> {
         view::scrollbar(
             &self.layout,
-            self.view_mode,
+            self.active_view_mode(),
             self.view_len(),
             self.grid_zoom,
         )
@@ -1005,10 +1245,11 @@ impl Files {
     }
     pub(crate) fn ensure_visible(&mut self, app: &mut App, index: usize) {
         let before = self.scroll;
-        let top = view::item_top(&self.layout, self.view_mode, index, self.grid_zoom);
-        let bottom = top + view::item_height(self.view_mode, self.grid_zoom);
+        let mode = self.active_view_mode();
+        let top = view::item_top(&self.layout, mode, index, self.grid_zoom);
+        let bottom = top + view::item_height(&self.layout, mode, index, self.grid_zoom);
         let view_top = self.scroll;
-        let viewport_h = view::viewport(&self.layout, self.view_mode).h as i32;
+        let viewport_h = view::viewport(&self.layout, mode).h as i32;
         let view_bottom = view_top + viewport_h;
         if top < view_top {
             self.scroll = top;
@@ -1057,6 +1298,19 @@ impl Files {
         let name = self.view_display(index).unwrap_or("?").to_owned();
         if self.view_is_dir(index) {
             self.navigate(app, path, Action::Normal);
+        } else if self.picker.as_ref().is_some_and(|picker| picker.save) {
+            let len = name.chars().count();
+            if let Some(picker) = self.picker.as_mut() {
+                picker.name_edit.text = name;
+                picker.name_edit.cursor = len;
+                picker.name_edit.anchor = None;
+                picker.name_focused = false;
+            }
+            if !self.selected.contains(&index) {
+                self.select_single(index);
+                self.selection_changed(app);
+            }
+            self.picker_accept(app);
         } else if let Some(directory) = self.picker.as_ref().map(|picker| picker.directory) {
             if directory {
                 self.error = Some(format!("{name}: select a folder"));
@@ -1140,7 +1394,11 @@ impl Files {
         let path = if raw.is_absolute() {
             raw
         } else {
-            self.current.as_ref().unwrap_or(&home).join(raw)
+            self.current
+                .as_ref()
+                .filter(|path| !is_this_pc_path(path))
+                .unwrap_or(&home)
+                .join(raw)
         };
         self.editing = false;
         self.navigate(app, path, Action::Normal);
@@ -1167,7 +1425,7 @@ impl Files {
     pub(crate) fn item_at(&self, x: f64, y: f64) -> Option<usize> {
         view::item_at(
             &self.layout,
-            self.view_mode,
+            self.active_view_mode(),
             x,
             y,
             self.scroll,
@@ -1202,7 +1460,7 @@ impl Files {
     fn target_name(&self, target: DropTarget) -> Option<&str> {
         match target {
             DropTarget::Row(index) => self.view_display(index),
-            DropTarget::Place(index) => self.places.get(index).map(|place| place.label),
+            DropTarget::Place(index) => self.places.get(index).map(|place| place.label.as_str()),
         }
     }
     pub(crate) fn drop_highlight(&self) -> Option<DropTarget> {
@@ -1318,6 +1576,9 @@ impl Files {
         app.request_repaint(self.layout.list);
     }
     pub(crate) fn clipboard_from_selection(&mut self, app: &mut App, mode: ClipMode) {
+        if self.this_pc_view() {
+            return;
+        }
         let paths = self.selected_paths();
         self.set_clipboard(app, mode, paths);
     }
@@ -1362,11 +1623,17 @@ impl Files {
         app.request_repaint(self.layout.list);
     }
     pub(crate) fn paste_clipboard(&mut self, app: &mut App) {
+        if self.this_pc_view() {
+            return;
+        }
         if let Some(dir) = self.current.clone() {
             self.paste_clipboard_into(app, dir);
         }
     }
     pub(crate) fn rename_selection(&mut self, app: &mut App) {
+        if self.this_pc_view() {
+            return;
+        }
         let paths = self.selected_paths();
         if paths.len() != 1 {
             self.status_notice(app, "Select one item to rename");
@@ -1624,6 +1891,9 @@ impl Files {
         unreachable!()
     }
     pub(crate) fn trash_selection(&mut self, app: &mut App) {
+        if self.this_pc_view() {
+            return;
+        }
         let paths = self.selected_paths();
         if paths.is_empty() {
             self.status_notice(app, "Nothing selected");
@@ -1632,6 +1902,9 @@ impl Files {
         self.spawn_task(app, fs::Task::Trash { paths });
     }
     fn new_folder_dialog(&mut self, app: &mut App) {
+        if self.this_pc_view() {
+            return;
+        }
         let Some(dir) = self.current.clone() else {
             return;
         };
@@ -1656,7 +1929,11 @@ impl Files {
         let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rfiles"));
         let mut command = Command::new(executable);
         if let Some(dir) = dir {
-            command.arg(dir);
+            if is_this_pc_path(dir) {
+                command.arg("--this-pc");
+            } else {
+                command.arg(dir);
+            }
         }
         match command.spawn() {
             Ok(_) => self.status_notice(app, "Opened new window"),
@@ -2386,6 +2663,9 @@ impl Files {
             if self.editing {
                 return;
             }
+            if self.this_pc_view() {
+                return;
+            }
             let target = self
                 .path_hits
                 .iter()
@@ -2413,6 +2693,9 @@ impl Files {
         }
         if self.layout.refresh_rect().contains(x, y) {
             self.refresh_path(app);
+            return;
+        }
+        if self.handle_this_pc_section_click(app, x, y) {
             return;
         }
         if let Some(row) = self.item_at(x, y) {
@@ -2450,7 +2733,7 @@ impl Files {
                     .iter()
                     .filter_map(|index| self.view_path(*index))
                     .collect();
-                if !paths.is_empty() && self.picker.is_none() {
+                if !self.this_pc_view() && !paths.is_empty() && self.picker.is_none() {
                     self.drag = Some(DragState {
                         paths,
                         primary_row: row,
@@ -2465,7 +2748,7 @@ impl Files {
             }
             return;
         }
-        if self.view_mode == ViewMode::List && self.layout.header.contains(x, y) {
+        if self.active_view_mode() == ViewMode::List && self.layout.header.contains(x, y) {
             if self.search.open {
                 return;
             }
@@ -2487,7 +2770,24 @@ impl Files {
                 .find(|(i, _)| self.layout.place_visible(*i) && self.layout.side_item_rect(*i).contains(x, y))
                 .map(|(i, _)| i)
             {
-                let path = self.places[index].path.clone();
+                if self.layout.side_disclosure_rect(index).contains(x, y) {
+                    match self.places[index].kind {
+                        crate::fs::PlaceKind::Home if !self.home_children.is_empty() => {
+                            self.toggle_home(app);
+                            return;
+                        }
+                        crate::fs::PlaceKind::ThisPc if !self.partitions.is_empty() => {
+                            self.toggle_disks(app);
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+                let path = if self.places[index].kind == crate::fs::PlaceKind::ThisPc {
+                    this_pc_path()
+                } else {
+                    self.places[index].path.clone()
+                };
                 self.navigate(app, path, Action::Normal);
             }
             return;
@@ -2495,7 +2795,7 @@ impl Files {
         if self.begin_marquee(app, x, y, ctrl, shift) {
             return;
         }
-        if view::viewport(&self.layout, self.view_mode).contains(x, y) && !self.selected.is_empty() {
+        if view::viewport(&self.layout, self.active_view_mode()).contains(x, y) && !self.selected.is_empty() {
             self.selected.clear();
             self.anchor = None;
             self.cursor = None;
@@ -2614,6 +2914,11 @@ impl Files {
             self.handle_menu_key(app, code);
             return;
         }
+        if self.picker.as_ref().is_some_and(|picker| picker.save && picker.name_focused)
+            && self.handle_picker_name_key(app, code, ctrl, shift, alt)
+        {
+            return;
+        }
         if self.inline_edit.is_some() {
             self.handle_inline_edit_key(app, code, ctrl, shift, alt);
             return;
@@ -2728,10 +3033,11 @@ impl Files {
             return;
         }
         if (code == 68 && shift) || code == 139 {
-            let viewport = view::viewport(&self.layout, self.view_mode);
+            let mode = self.active_view_mode();
+            let viewport = view::viewport(&self.layout, mode);
             let x = viewport.x as f64 + 24.0;
             let y = if let Some(index) = self.cursor {
-                let rect = view::item_rect(&self.layout, self.view_mode, index, self.scroll, self.grid_zoom);
+                let rect = view::item_rect(&self.layout, mode, index, self.scroll, self.grid_zoom);
                 rect.y as f64 + (rect.h as f64 * 0.5)
             } else {
                 viewport.y as f64 + 120.0
@@ -2742,7 +3048,8 @@ impl Files {
         if ctrl || alt {
             return;
         }
-        let page = view::page_step(&self.layout, self.view_mode, self.grid_zoom);
+        let mode = self.active_view_mode();
+        let page = view::page_step(&self.layout, mode, self.grid_zoom);
         let current = self.cursor.unwrap_or(0) as i32;
         let last = self.view_len().saturating_sub(1) as i32;
         match code {
@@ -2760,9 +3067,10 @@ impl Files {
                 }
             }
             63 => self.refresh_path(app), // F5
-            103 | 108 | 105 | 106 if self.view_mode == ViewMode::Grid => {
+            103 | 108 | 105 | 106 if matches!(mode, ViewMode::Grid | ViewMode::ThisPc) => {
                 if let Some(next) = view::grid_move(
                     &self.layout,
+                    mode,
                     self.cursor.unwrap_or(0),
                     code,
                     self.view_len(),
@@ -2787,6 +3095,91 @@ impl Files {
             }
             _ => {}
         }
+    }
+    fn handle_picker_name_key(
+        &mut self,
+        app: &mut App,
+        code: u32,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+    ) -> bool {
+        let handled = match code {
+            1 => {
+                self.picker_cancel(app);
+                return true;
+            }
+            28 | 96 => {
+                self.picker_accept(app);
+                return true;
+            }
+            15 => {
+                if let Some(picker) = self.picker.as_mut() {
+                    picker.name_focused = false;
+                }
+                true
+            }
+            14 => {
+                if let Some(picker) = self.picker.as_mut() {
+                    inline_backspace(&mut picker.name_edit);
+                }
+                true
+            }
+            111 if !ctrl && !alt => {
+                if let Some(picker) = self.picker.as_mut() {
+                    inline_delete_forward(&mut picker.name_edit);
+                }
+                true
+            }
+            105 | 106 if !alt => {
+                let delta = if code == 105 { -1 } else { 1 };
+                if let Some(picker) = self.picker.as_mut() {
+                    if ctrl {
+                        inline_move_word(&mut picker.name_edit, delta, shift);
+                    } else {
+                        inline_move_cursor(&mut picker.name_edit, delta as isize, shift);
+                    }
+                }
+                true
+            }
+            102 | 107 if !alt => {
+                if let Some(picker) = self.picker.as_mut() {
+                    let len = picker.name_edit.text.chars().count();
+                    inline_move_to(&mut picker.name_edit, if code == 102 { 0 } else { len }, shift);
+                }
+                true
+            }
+            22 if ctrl => {
+                if let Some(picker) = self.picker.as_mut() {
+                    picker.name_edit.text.clear();
+                    picker.name_edit.cursor = 0;
+                    picker.name_edit.anchor = None;
+                }
+                true
+            }
+            30 if ctrl => {
+                if let Some(picker) = self.picker.as_mut() {
+                    let len = picker.name_edit.text.chars().count();
+                    picker.name_edit.anchor = Some(0);
+                    picker.name_edit.cursor = len;
+                }
+                true
+            }
+            103 | 104 | 108 | 109 => false,
+            _ if !ctrl && !alt => evdev_char(code, shift).is_some_and(|ch| {
+                if let Some(picker) = self.picker.as_mut() {
+                    inline_insert_char(&mut picker.name_edit, ch);
+                }
+                true
+            }),
+            _ => false,
+        };
+        if handled {
+            self.error = None;
+            self.notice = None;
+            app.request_repaint(self.layout.status);
+        }
+        handled
     }
     fn handle_edit_key(&mut self, app: &mut App, code: u32, ctrl: bool, shift: bool, alt: bool) {
         match code {
@@ -2838,10 +3231,49 @@ impl Files {
         if self.menu.is_some() {
             return;
         }
-        if view::viewport(&self.layout, self.view_mode).contains(x, y) {
+        if self.layout.sidebar.contains(x, y) && !self.layout.settings_rect().contains(x, y) {
+            let delta = (dy.signum() * 32.0) as i32;
+            self.scroll_sidebar_by(app, delta);
+            return;
+        }
+        if view::viewport(&self.layout, self.active_view_mode()).contains(x, y) {
             let delta = (dy * self.scroll_speed as f64).round() as i32;
             self.scroll_by(delta, app);
         }
+    }
+    fn scroll_sidebar_by(&mut self, app: &mut App, delta: i32) {
+        if delta == 0 {
+            return;
+        }
+        let max = self.layout.sidebar_max_scroll(self.places.len());
+        let next = (self.layout.sidebar_scroll + delta).clamp(0, max);
+        if next != self.layout.sidebar_scroll {
+            self.layout.sidebar_scroll = next;
+            app.request_repaint(self.layout.sidebar);
+        }
+    }
+    fn toggle_home(&mut self, app: &mut App) {
+        if self.home_expanded {
+            self.places.retain(|place| !place.kind.is_home_child());
+        } else if let Some(index) = self.places.iter().position(|place| place.kind == crate::fs::PlaceKind::Home) {
+            self.places.splice(index + 1..index + 1, self.home_children.iter().cloned());
+        }
+        self.home_expanded = !self.home_expanded;
+        self.finish_sidebar_toggle(app);
+    }
+    fn toggle_disks(&mut self, app: &mut App) {
+        if self.disks_expanded {
+            self.places.retain(|place| place.kind != crate::fs::PlaceKind::Partition);
+        } else {
+            self.places.extend(self.partitions.iter().cloned());
+        }
+        self.disks_expanded = !self.disks_expanded;
+        self.finish_sidebar_toggle(app);
+    }
+    fn finish_sidebar_toggle(&mut self, app: &mut App) {
+        self.layout.sidebar_scroll = self.layout.sidebar_scroll
+            .clamp(0, self.layout.sidebar_max_scroll(self.places.len()));
+        app.request_repaint(self.layout.sidebar);
     }
     pub(crate) fn handle_resize(&mut self, app: &mut App, width: u32, height: u32) {
         self.scrollbar_visible_until = None;
@@ -2851,12 +3283,17 @@ impl Files {
         self.drag = None;
         self.clear_ghost(app);
         self.external_drag = None;
+        let sidebar_scroll = self.layout.sidebar_scroll;
+        let this_pc_folders = self.layout.this_pc_folders;
         self.layout = Layout::with_picker(
             width,
             height,
             app.content_top(),
             self.picker.is_some(),
         );
+        self.layout.sidebar_scroll = sidebar_scroll
+            .clamp(0, self.layout.sidebar_max_scroll(self.places.len()));
+        self.layout.this_pc_folders = this_pc_folders;
         self.layout.set_search_open(self.search.open);
         self.last_click = None;
         self.update_move_zone(app);

@@ -1,5 +1,5 @@
 use crate::format::{self, StackString};
-use crate::fs::{Entry, SortKey};
+use crate::fs::{Entry, PlaceKind, SortKey};
 use crate::settings;
 use crate::state::*;
 use crate::theme::{Palette, Theme};
@@ -584,6 +584,59 @@ mod geometric_icon_tests {
     }
 
     #[test]
+    fn renders_compiled_folder_icons() {
+        let kinds = [
+            PlaceKind::Desktop,
+            PlaceKind::Documents,
+            PlaceKind::Downloads,
+            PlaceKind::Pictures,
+            PlaceKind::Music,
+            PlaceKind::Videos,
+        ];
+        let mut bytes = vec![0; 192 * 128 * 4];
+        let mut canvas = Canvas::new(&mut bytes, 192, 128).unwrap();
+        canvas.fill(Rect::new(0, 0, 192, 128), Color::rgb(255, 255, 255));
+        let mut painter = Painter {
+            canvas: &mut canvas,
+            region: Rect::new(0, 0, 192, 128),
+            scale: 1,
+            palette: Theme::Porcelain.palette(),
+        };
+        for (index, kind) in kinds.into_iter().enumerate() {
+            let x = (index % 3) as i32 * 64;
+            let y = (index / 3) as i32 * 64;
+            assert!(crate::folder_icons::draw(&mut painter, x, y, 64, kind));
+        }
+        assert!(bytes.chunks_exact(4).any(|pixel| pixel[2] != 255));
+        if let Ok(path) = std::env::var("RFILES_ICON_PREVIEW") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+    }
+
+    #[test]
+    fn renders_windows11_this_pc_sidebar_icon() {
+        let mut bytes = vec![0; 128 * 128 * 4];
+        let mut canvas = Canvas::new(&mut bytes, 128, 128).unwrap();
+        canvas.fill(Rect::new(0, 0, 128, 128), Color::rgb(255, 255, 255));
+        let mut painter = Painter {
+            canvas: &mut canvas,
+            region: Rect::new(0, 0, 16, 16),
+            scale: 8,
+            palette: Theme::Porcelain.palette(),
+        };
+        draw_side_icon(&mut painter, 0, 0, PlaceKind::ThisPc);
+        let pixels: Vec<[u8; 3]> = bytes
+            .chunks_exact(4)
+            .map(|pixel| [pixel[2], pixel[1], pixel[0]])
+            .collect();
+        assert!(pixels.contains(&[68, 211, 235]));
+        assert!(pixels.contains(&[150, 161, 171]));
+        if let Ok(path) = std::env::var("RFILES_ICON_PREVIEW") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+    }
+
+    #[test]
     fn renders_every_compiled_file_icon() {
         use crate::file_icons::FileIconKind as Kind;
         let kinds = [
@@ -639,29 +692,29 @@ fn flat_triangle_right(p: &mut Painter<'_, '_>, left: i32, top: i32, width: i32,
     }
 }
 
-fn draw_side_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, label: &str) {
+fn draw_side_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, kind: PlaceKind) {
     let cut = p.palette.surface;
-    match label {
-        "Home" => {
+    match kind {
+        PlaceKind::Home => {
             let color = ACCENT;
             flat_triangle_up(p, x + 8, y + 1, 15, 8, color);
             p.rounded(x + 3, y + 7, 10, 8, 1, color);
             p.rounded(x + 7, y + 10, 2, 5, 1, cut);
         }
-        "Desktop" => {
-            let color = ACCENT;
-            p.rounded(x + 1, y + 2, 14, 10, 2, color);
-            p.fill(x + 7, y + 12, 2, 2, color);
-            p.rounded(x + 4, y + 14, 8, 1, 0, color);
+        PlaceKind::Desktop => {
+            p.rounded(x + 1, y + 1, 14, 14, 2, Color::rgb(72, 132, 214));
+            p.rounded(x + 2, y + 2, 12, 3, 1, Color::rgb(40, 44, 54));
+            p.circle(x + 3, y + 3, 2, Color::rgb(245, 246, 250));
+            p.fill(x + 10, y + 3, 3, 1, Color::rgb(220, 225, 235));
         }
-        "Documents" => {
+        PlaceKind::Documents => {
             let color = PAPER_EDGE;
             p.rounded(x + 3, y + 1, 10, 14, 2, color);
             p.fill(x + 5, y + 5, 6, 1, cut);
             p.fill(x + 5, y + 8, 6, 1, cut);
             p.fill(x + 5, y + 11, 4, 1, cut);
         }
-        "Downloads" => {
+        PlaceKind::Downloads => {
             let color = Color::rgb(62, 165, 119);
             p.fill(x + 7, y + 1, 2, 7, color);
             for row in 0..5 {
@@ -673,14 +726,14 @@ fn draw_side_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, label: &str) {
             p.rounded(x + 2, y + 14, 12, 2, 1, color);
             p.fill(x + 3, y + 12, 10, 2, color);
         }
-        "Pictures" => {
+        PlaceKind::Pictures => {
             let color = ACCENT;
             p.rounded(x + 1, y + 2, 14, 12, 2, color);
             p.circle(x + 5, y + 4, 3, cut);
             flat_triangle_up(p, x + 8, y + 6, 12, 7, cut);
             flat_triangle_up(p, x + 5, y + 9, 7, 4, cut);
         }
-        "Music" => {
+        PlaceKind::Music => {
             let color = Color::rgb(225, 139, 67);
             p.rounded(x + 2, y + 10, 5, 4, 2, color);
             p.rounded(x + 9, y + 9, 5, 4, 2, color);
@@ -688,12 +741,12 @@ fn draw_side_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, label: &str) {
             p.fill(x + 13, y + 3, 1, 8, color);
             p.fill(x + 6, y + 3, 8, 2, color);
         }
-        "Videos" => {
+        PlaceKind::Videos => {
             let color = Color::rgb(149, 113, 213);
             p.rounded(x + 1, y + 2, 14, 12, 3, color);
             flat_triangle_right(p, x + 5, y + 5, 6, 7, cut);
         }
-        "Recycle Bin" => {
+        PlaceKind::RecycleBin => {
             let color = PAPER_EDGE;
             p.rounded(x + 6, y + 1, 4, 2, 1, color);
             p.fill(x + 2, y + 3, 12, 2, color);
@@ -701,15 +754,19 @@ fn draw_side_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, label: &str) {
             p.fill(x + 6, y + 7, 1, 5, cut);
             p.fill(x + 9, y + 7, 1, 5, cut);
         }
-        "Filesystem" => {
-            let color = PAPER_EDGE;
-            p.rounded(x + 1, y + 3, 14, 10, 2, color);
-            p.fill(x + 2, y + 8, 12, 1, cut);
-            p.circle(x + 12, y + 10, 2, cut);
+        PlaceKind::ThisPc => {
+            p.rounded(x + 1, y + 1, 14, 10, 2, Color::rgb(15, 113, 184));
+            p.rounded(x + 2, y + 2, 12, 8, 1, Color::rgb(26, 157, 215));
+            p.rounded(x + 3, y + 3, 5, 4, 1, Color::rgb(68, 211, 235));
+            p.rounded(x + 7, y + 6, 6, 3, 1, Color::rgb(18, 132, 201));
+            p.fill(x + 7, y + 11, 2, 2, Color::rgb(176, 184, 190));
+            p.rounded(x + 4, y + 13, 8, 2, 1, Color::rgb(150, 161, 171));
         }
-        _ => {
-            p.rounded(x + 1, y + 2, 8, 5, 2, FOLDER_TAB);
-            p.rounded(x, y + 4, 16, 10, 2, FOLDER);
+        PlaceKind::Partition => {
+            let color = PAPER_EDGE;
+            p.rounded(x + 1, y + 4, 14, 9, 2, color);
+            p.fill(x + 3, y + 8, 6, 1, cut);
+            p.circle(x + 11, y + 7, 3, cut);
         }
     }
 }
@@ -816,7 +873,8 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
             (l.forward_rect(), !state.forward.is_empty(), 1),
             (
                 l.up_rect(),
-                state.current.as_ref().and_then(|p| p.parent()).is_some(),
+                !state.this_pc_view()
+                    && state.current.as_ref().and_then(|p| p.parent()).is_some(),
                 2,
             ),
             (l.refresh_rect(), true, 3),
@@ -872,29 +930,48 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                 let mut stack = StackString::new();
                 let _ = write!(&mut stack, "{}|", &state.edit_text[cutoff..]);
                 p.text(&fonts.title, path.x + 10, path.y + 20, stack.as_str(), TEXT);
+            } else if state.this_pc_view() {
+                let icon_x = path.x + 10;
+                state.path_hits.clear();
+                draw_side_icon(&mut p, icon_x, path.y + 6, PlaceKind::ThisPc);
+                p.text(&fonts.body, icon_x + 24, path.y + 19, "This PC", TEXT);
             } else {
                 let icon_x = path.x + 10;
-                let first_sep = icon_x + 18;
-                let text_start = first_sep + 12;
-                let right = path.x + path.w as i32 - 10;
-                let max_w = (right - text_start).max(0);
+                let this_x = icon_x + 24;
                 let separator = 18;
+                let right = path.x + path.w as i32 - 10;
                 let path_ref = state
                     .current
                     .as_deref()
                     .unwrap_or_else(|| std::path::Path::new(&state.current_display));
-                let segments = breadcrumb_segments(path_ref);
-                let widths: Vec<i32> = segments
+                let trail = breadcrumb_trail(path_ref, &state.places);
+                let this_label = "This PC";
+                let this_w = p.text_width(&fonts.body, this_label);
+                state.path_hits.clear();
+                state.path_hits.push((
+                    Rect::new(
+                        icon_x - 4,
+                        path.y,
+                        (this_x + this_w - icon_x + 8).max(24) as u32,
+                        path.h,
+                    ),
+                    this_pc_path(),
+                ));
+                draw_side_icon(&mut p, icon_x, path.y + 6, PlaceKind::ThisPc);
+                p.text(&fonts.body, this_x, path.y + 19, this_label, MUTED);
+                let trail_start = this_x + this_w + separator;
+                let max_w = (right - trail_start).max(0);
+                let widths: Vec<i32> = trail
                     .iter()
                     .map(|(label, _)| p.text_width(&fonts.body, label))
                     .collect();
                 let total = widths.iter().sum::<i32>()
-                    + separator * segments.len().saturating_sub(1) as i32;
-                let mut shown: Vec<(String, PathBuf)> = segments.clone();
-                if total > max_w && segments.len() > 1 {
+                    + separator * trail.len().saturating_sub(1) as i32;
+                let mut shown: Vec<(String, PathBuf)> = trail.clone();
+                if total > max_w && trail.len() > 1 {
                     let mut tail = Vec::new();
-                    let mut used = p.text_width(&fonts.body, "...");
-                    for (label, prefix) in segments.iter().rev() {
+                    let mut used = 0;
+                    for (label, prefix) in trail.iter().rev() {
                         let width = p.text_width(&fonts.body, label) + separator;
                         if used + width > max_w && !tail.is_empty() {
                             break;
@@ -907,24 +984,10 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                     shown.push(("...".to_string(), PathBuf::new()));
                     shown.extend(tail);
                 }
-                state.path_hits.clear();
-                let home = state
-                    .places
-                    .iter()
-                    .find(|place| place.label == "Home")
-                    .map(|place| place.path.clone())
-                    .unwrap_or_else(|| PathBuf::from("/"));
-                state
-                    .path_hits
-                    .push((Rect::new(icon_x - 4, path.y, 24, path.h), home));
-                draw_side_icon(&mut p, icon_x, path.y + 6, "Home");
-                draw_path_separator(&mut p, first_sep + 6, path.y + 14, MUTED);
-                let mut cursor = text_start;
+                let mut cursor = this_x + this_w;
                 for (index, (label, prefix)) in shown.iter().enumerate() {
-                    if index > 0 {
-                        draw_path_separator(&mut p, cursor + 9, path.y + 14, MUTED);
-                        cursor += separator;
-                    }
+                    draw_path_separator(&mut p, cursor + 9, path.y + 14, MUTED);
+                    cursor += separator;
                     let current = index + 1 == shown.len();
                     let width = p.text_width(&fonts.body, label);
                     if !prefix.as_os_str().is_empty() {
@@ -933,16 +996,26 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                             prefix.clone(),
                         ));
                     }
-                    p.text(
-                        &fonts.body,
-                        cursor,
-                        path.y + 19,
-                        label,
-                        if current { TEXT } else { MUTED },
-                    );
+                    if current && width > (right - cursor).max(0) {
+                        p.text_fit(
+                            &fonts.body,
+                            cursor,
+                            path.y + 19,
+                            label,
+                            (right - cursor).max(0),
+                            TEXT,
+                        );
+                    } else {
+                        p.text(
+                            &fonts.body,
+                            cursor,
+                            path.y + 19,
+                            label,
+                            if current { TEXT } else { MUTED },
+                        );
+                    }
                     cursor += width;
                 }
-
             }
         }
     }
@@ -962,7 +1035,7 @@ fn draw_file_scrollbar(state: &Files, p: &mut Painter<'_, '_>) {
     }
     let Some(geo) = view::scrollbar(
         &state.layout,
-        state.view_mode,
+        state.active_view_mode(),
         state.view_len(),
         state.grid_zoom,
     ) else {
@@ -1430,10 +1503,15 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
         if !l.place_visible(i) {
             continue;
         }
-        let selected = state
-            .current
-            .as_ref()
-            .is_some_and(|path| path == &place.path);
+        let selected = if place.kind == PlaceKind::ThisPc {
+            state.this_pc_view()
+        } else {
+            !state.this_pc_view()
+                && state
+                    .current
+                    .as_ref()
+                    .is_some_and(|path| path == &place.path)
+        };
         let drop = state.drop_highlight() == Some(DropTarget::Place(i));
         if selected || drop {
             p.rounded(item.x, item.y, item.w as i32, item.h as i32, 7, SELECT);
@@ -1450,15 +1528,41 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                 SELECT,
             );
         }
-        draw_side_icon(p, item.x + 8, item.y + 6, place.label);
+        let indent = if place.kind.is_home_child() || place.kind == PlaceKind::Partition {
+            14
+        } else {
+            0
+        };
+        let disclosure = match place.kind {
+            PlaceKind::Home if !state.home_children.is_empty() => Some(state.home_expanded),
+            PlaceKind::ThisPc if !state.partitions.is_empty() => Some(state.disks_expanded),
+            _ => None,
+        };
+        draw_side_icon(p, item.x + 24 + indent, item.y + 6, place.kind);
         p.text_fit(
             &fonts.body,
-            item.x + 32,
+            item.x + 48 + indent,
             item.y + 19,
-            place.label,
-            item.w as i32 - 38,
+            &place.label,
+            item.w as i32 - 54 - indent,
             TEXT,
         );
+        if let Some(expanded) = disclosure {
+            let arrow = l.side_disclosure_rect(i);
+            draw_svg_icon(
+                p,
+                if expanded {
+                    ICON_CHEVRON_DOWN
+                } else {
+                    ICON_CHEVRON_RIGHT
+                },
+                (arrow.x + arrow.w as i32 / 2) as f32,
+                item.y as f32 + 14.0,
+                14.0,
+                2.0,
+                MUTED,
+            );
+        }
     }
     let settings = l.settings_rect();
     if settings.h == 0 || settings.y + settings.h as i32 > l.sidebar.y + l.sidebar.h as i32 {
@@ -1616,7 +1720,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         }
         let svg = match mode {
             ViewMode::List => ICON_LIST,
-            ViewMode::Grid => ICON_LAYOUT_GRID,
+            ViewMode::Grid | ViewMode::ThisPc => ICON_LAYOUT_GRID,
         };
         let label = mode.label();
         let label_w = p.text_width(&fonts.body, label);
@@ -2390,7 +2494,232 @@ fn draw_inline_textbox(
     p.fill(caret_x, y + 4, caret_w, h - 8, TEXT);
 }
 
+fn draw_home_folder_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32, kind: PlaceKind) {
+    if !crate::folder_icons::draw(p, x, y, size, kind) {
+        draw_grid_icon(p, x + size / 2, y, size, "", true, false, false);
+    }
+}
+
+fn draw_drive_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32) {
+    let px = |v: i32| x + (v * size + 24) / 48;
+    let py = |v: i32| y + (v * size + 24) / 48;
+    let sz = |v: i32| ((v * size + 24) / 48).max(1);
+    let rad = |v: u32| ((v as i32 * size + 24) / 48).max(0) as u32;
+    p.rounded(px(2), py(8), sz(44), sz(30), rad(5), Color::rgb(112, 126, 145));
+    p.rounded(px(3), py(6), sz(42), sz(27), rad(5), Color::rgb(166, 178, 193));
+    p.rounded(px(6), py(8), sz(36), sz(11), rad(3), Color::rgb(220, 227, 235));
+    p.rounded(px(3), py(23), sz(42), sz(12), rad(4), Color::rgb(145, 158, 174));
+    p.fill(px(8), py(28), sz(20), sz(2), Color::rgb(90, 103, 120));
+    p.circle(px(38), py(27), sz(4), Color::rgb(196, 206, 218));
+    p.circle(px(39), py(27), sz(2), Color::rgb(67, 164, 125));
+}
+
+fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
+    let viewport = l.list;
+    if viewport.w == 0
+        || viewport.h == 0
+        || !p.intersects(viewport.x, viewport.y, viewport.w as i32, viewport.h as i32)
+    {
+        return;
+    }
+    let total = state.entries.len();
+    let visible_folders = l.this_pc_folders.min(total);
+    let total_folders = state.home_children.len();
+    let total_drives = state.drives.len();
+    let scale = view::this_pc_scale(state.grid_zoom);
+    let cols = view::this_pc_columns(viewport, state.grid_zoom);
+    let folder_height = view::this_pc_folder_height(state.grid_zoom);
+    let folder_rows = if visible_folders == 0 {
+        0
+    } else {
+        (visible_folders + cols - 1) / cols
+    };
+    let folders_title = viewport.y - state.scroll + 22;
+    if folders_title >= viewport.y && folders_title < viewport.y + viewport.h as i32 + 20 {
+        if total_folders > 0 {
+            draw_svg_icon(
+                p,
+                if state.this_pc_folders_expanded {
+                    ICON_CHEVRON_DOWN
+                } else {
+                    ICON_CHEVRON_RIGHT
+                },
+                viewport.x as f32 + 17.0,
+                folders_title as f32 - 5.0,
+                14.0,
+                2.0,
+                MUTED,
+            );
+        }
+        let mut title = StackString::new();
+        let _ = write!(&mut title, "Folders ({total_folders})");
+        p.text(
+            &fonts.body,
+            viewport.x + 34,
+            folders_title,
+            title.as_str(),
+            TEXT,
+        );
+    }
+    let drives_header = viewport.y - state.scroll
+        + view::THIS_PC_SECTION_H
+        + folder_rows as i32 * folder_height
+        + 22;
+    if drives_header >= viewport.y && drives_header < viewport.y + viewport.h as i32 + 20 {
+        if total_drives > 0 {
+            draw_svg_icon(
+                p,
+                if state.this_pc_drives_expanded {
+                    ICON_CHEVRON_DOWN
+                } else {
+                    ICON_CHEVRON_RIGHT
+                },
+                viewport.x as f32 + 17.0,
+                drives_header as f32 - 5.0,
+                14.0,
+                2.0,
+                MUTED,
+            );
+        }
+        let mut title = StackString::new();
+        let _ = write!(&mut title, "Devices and drives ({total_drives})");
+        p.text(
+            &fonts.body,
+            viewport.x + 34,
+            drives_header,
+            title.as_str(),
+            TEXT,
+        );
+    }
+    for index in 0..total {
+        let cell = view::item_rect(l, ViewMode::ThisPc, index, state.scroll, state.grid_zoom);
+        if cell.y + cell.h as i32 <= viewport.y
+            || cell.y >= viewport.y + viewport.h as i32
+            || !p.intersects(cell.x, cell.y, cell.w as i32, cell.h as i32)
+        {
+            continue;
+        }
+        let selected = state.selected.contains(&index);
+        let cursor = state.cursor == Some(index);
+        if selected || cursor {
+            p.rounded(
+                cell.x + 4,
+                cell.y + 4,
+                (cell.w as i32 - 8).max(0),
+                (cell.h as i32 - 8).max(0),
+                8,
+                if selected {
+                    SELECT
+                } else {
+                    Color::rgb(244, 247, 252)
+                },
+            );
+        }
+        let margin = ((14.0 * scale).round() as i32).max(6);
+        if index < visible_folders {
+            let Some(label) = state.view_display(index) else {
+                continue;
+            };
+            let kind = state
+                .home_children
+                .get(index)
+                .map(|place| place.kind)
+                .unwrap_or(PlaceKind::Home);
+            let icon_size = ((view::THIS_PC_BASE_ICON as f32) * scale).round().max(20.0) as i32;
+            let icon_x = cell.x + margin;
+            let icon_y = cell.y + ((cell.h as i32 - icon_size) / 2).max(0);
+            draw_home_folder_icon(p, icon_x, icon_y, icon_size, kind);
+            let text_x = icon_x + icon_size + 10;
+            let text_w = (cell.x + cell.w as i32 - margin - text_x).max(20);
+            p.text_fit(
+                &fonts.body,
+                text_x,
+                cell.y + cell.h as i32 / 2 + 5,
+                label,
+                text_w,
+                TEXT,
+            );
+            continue;
+        }
+        let Some(drive) = state.drives.get(index - visible_folders) else {
+            continue;
+        };
+        let drive_icon =
+            ((view::THIS_PC_BASE_DRIVE_ICON as f32) * scale).round().max(24.0) as i32;
+        let icon_x = cell.x + margin;
+        let icon_center_h = (44.0 * scale).round() as i32;
+        let icon_y = cell.y + ((cell.h as i32 - icon_center_h) / 2).max(0);
+        draw_drive_icon(p, icon_x, icon_y, drive_icon);
+        let text_x = icon_x + drive_icon + 10;
+        let text_w = (cell.x + cell.w as i32 - margin - text_x).max(20);
+        let title_y = cell.y + (28.0 * scale).round() as i32;
+        let bar_y = cell.y + (42.0 * scale).round() as i32;
+        let bar_h = ((7.0 * scale).round() as i32).max(4);
+        let bar_radius = (bar_h / 2).max(1) as u32;
+        p.text_fit(
+            &fonts.body,
+            text_x,
+            title_y,
+            &drive.label,
+            text_w,
+            TEXT,
+        );
+        let bar_w = text_w;
+        p.rounded(
+            text_x,
+            bar_y,
+            bar_w,
+            bar_h,
+            bar_radius,
+            Color::rgb(226, 231, 238),
+        );
+        if drive.available && drive.total > 0 {
+            let ratio = drive.used_fraction().clamp(0.0, 1.0);
+            let fill_w = (bar_w as f32 * ratio).round() as i32;
+            if fill_w > 0 {
+                let fill = if ratio >= 0.9 {
+                    Color::rgb(210, 86, 86)
+                } else {
+                    Color::rgb(31, 145, 222)
+                };
+                p.rounded(
+                    text_x,
+                    bar_y,
+                    fill_w.max(bar_h).min(bar_w),
+                    bar_h,
+                    bar_radius,
+                    fill,
+                );
+            }
+        }
+        let mut detail = StackString::new();
+        if drive.available {
+            let _ = write!(
+                &mut detail,
+                "{} free of {}",
+                format::size(drive.free).as_str(),
+                format::size(drive.total).as_str()
+            );
+        } else {
+            let _ = write!(&mut detail, "Space unavailable");
+        }
+        p.text_fit(
+            &fonts.small,
+            text_x,
+            cell.y + (66.0 * scale).round() as i32,
+            detail.as_str(),
+            text_w,
+            MUTED,
+        );
+    }
+    crate::marquee::paint_marquee(state, p);
+}
+
 fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
+    if state.this_pc_view() {
+        draw_this_pc(state, p, l, fonts);
+        return;
+    }
     if state.view_mode == ViewMode::Grid {
         draw_grid(state, p, l, fonts);
         return;
@@ -2743,38 +3072,94 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         let cancel = l.picker_cancel_rect();
         let accept = l.picker_accept_rect();
         let row_baseline = l.status.y + l.status.h as i32 / 2 + 5;
-        let selected = state.selected.len();
-        let mut text = StackString::new();
-        if let Some(error) = &state.error {
-            let _ = write!(&mut text, "{error}");
-        } else if selected == 0 {
-            if picker.directory {
-                let _ = write!(&mut text, "Choose a folder");
-            } else if picker.multiple {
-                let _ = write!(&mut text, "Select one or more files");
+        if picker.save {
+            let field = l.picker_name_rect();
+            let border = if state.error.is_some() {
+                Color::rgb(170, 52, 52)
+            } else if picker.name_focused {
+                ACCENT
             } else {
-                let _ = write!(&mut text, "Select a file");
-            }
-        } else if selected == 1 {
-            if let Some(index) = state.selected.iter().next().copied() {
-                let _ = write!(&mut text, "Selected: {}", state.view_display(index).unwrap_or(""));
+                BORDER
+            };
+            p.rounded_border(
+                field.x,
+                field.y,
+                field.w as i32,
+                field.h as i32,
+                8,
+                1,
+                border,
+                FIELD,
+            );
+            let text_x = field.x + 10;
+            let text_w = (field.w as i32 - 20).max(0);
+            if let Some(error) = &state.error {
+                p.text_fit(
+                    &fonts.body,
+                    text_x,
+                    field.y + 21,
+                    error,
+                    text_w,
+                    Color::rgb(170, 52, 52),
+                );
+            } else {
+                let edit = &picker.name_edit;
+                let all_selected = edit.anchor == Some(0)
+                    && edit.cursor == edit.text.chars().count()
+                    && !edit.text.is_empty();
+                if picker.name_focused && all_selected {
+                    let width = p.text_width(&fonts.body, &edit.text).min(text_w);
+                    p.rounded(
+                        text_x - 2,
+                        field.y + 6,
+                        width + 4,
+                        field.h as i32 - 12,
+                        4,
+                        SELECT,
+                    );
+                }
+                p.text_fit(&fonts.body, text_x, field.y + 21, &edit.text, text_w, TEXT);
+                if picker.name_focused && !all_selected {
+                    let byte_end = crate::view::char_byte_index(&edit.text, edit.cursor);
+                    let (prefix, _) = p.fit(&fonts.body, &edit.text[..byte_end], text_w);
+                    let cursor_x = text_x + p.text_width(&fonts.body, prefix);
+                    p.fill(cursor_x, field.y + 8, 1, field.h as i32 - 16, ACCENT);
+                }
             }
         } else {
-            let _ = write!(&mut text, "{selected} files selected");
-        }
-        let text_right = cancel.x - 12;
-        p.text_fit(
-            &fonts.body,
-            l.status.x + 14,
-            row_baseline,
-            text.as_str(),
-            (text_right - (l.status.x + 14)).max(0),
-            if state.error.is_some() {
-                Color::rgb(170, 52, 52)
+            let selected = state.selected.len();
+            let mut text = StackString::new();
+            if let Some(error) = &state.error {
+                let _ = write!(&mut text, "{error}");
+            } else if selected == 0 {
+                if picker.directory {
+                    let _ = write!(&mut text, "Choose a folder");
+                } else if picker.multiple {
+                    let _ = write!(&mut text, "Select one or more files");
+                } else {
+                    let _ = write!(&mut text, "Select a file");
+                }
+            } else if selected == 1 {
+                if let Some(index) = state.selected.iter().next().copied() {
+                    let _ = write!(&mut text, "Selected: {}", state.view_display(index).unwrap_or(""));
+                }
             } else {
-                TEXT
-            },
-        );
+                let _ = write!(&mut text, "{selected} files selected");
+            }
+            let text_right = cancel.x - 12;
+            p.text_fit(
+                &fonts.body,
+                l.status.x + 14,
+                row_baseline,
+                text.as_str(),
+                (text_right - (l.status.x + 14)).max(0),
+                if state.error.is_some() {
+                    Color::rgb(170, 52, 52)
+                } else {
+                    TEXT
+                },
+            );
+        }
         p.rounded_border(
             cancel.x,
             cancel.y,
@@ -2902,8 +3287,29 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         );
         return;
     }
-    let count = state.entries.len();
     let selected = state.selected.len();
+    if state.this_pc_view() {
+        let folders = state.home_children.len();
+        let drives = state.drives.len();
+        let _ = write!(
+            &mut text,
+            "{folders} {}, {drives} {}",
+            if folders == 1 { "folder" } else { "folders" },
+            if drives == 1 { "drive" } else { "drives" }
+        );
+        if selected > 0 {
+            let _ = write!(&mut text, "  |  {selected} selected");
+        }
+        p.text(
+            &fonts.small,
+            l.status.x + 10,
+            baseline,
+            text.as_str(),
+            MUTED,
+        );
+        return;
+    }
+    let count = state.entries.len();
     let item_word = if count == 1 { "item" } else { "items" };
     if selected == 0 {
         let _ = write!(&mut text, "{count} {item_word}");

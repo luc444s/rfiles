@@ -34,7 +34,7 @@ mod properties_impl;
 pub use uri::{parse_uri_list, uri_list};
 pub use worker::{spawn_properties, spawn_task};
 #[allow(unused_imports)]
-pub use browse::{Entry, SortKey, Place, DirData, LoadResult, spawn_load, sort_entries, places};
+pub use browse::{Entry, SortKey, Place, PlaceKind, DriveInfo, DirData, LoadResult, spawn_load, sort_entries, places, drive_infos};
 #[cfg(test)]
 use browse::{scan, xdg_value};
 use trash_impl::trash;

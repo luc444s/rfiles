@@ -40,8 +40,9 @@ compilados y las primitivas CPU existentes.
 - Vista de propiedades recursiva o cálculo de tamaño de directorios grandes.
 - Diálogo avanzado de opciones de compresión (formatos múltiples).
 - Persistencia de ventanas múltiples o pestañas.
-- Menús contextuales de la barra lateral o de la barra superior (no forman
-  parte del requisito actual).
+- Menús contextuales de la barra superior (no forman parte del requisito
+  actual). Los menús de los lugares del sidebar se especifican en
+  `sidebar-spec.md`.
 
 ## 3. Entrada y presentación del menú
 
@@ -59,8 +60,8 @@ compilados y las primitivas CPU existentes.
 - Click derecho sobre el espacio vacío del listado, o sobre una zona sin fila
   bajo el encabezado, conserva la selección actual y abre el menú de fondo del
   directorio; si no hay selección, el menú trabaja sobre el directorio actual.
-- Click derecho en la barra lateral o en la barra superior no abre estos menús
-  en esta fase.
+- Click derecho sobre un lugar de la barra lateral abre su menú de lugar
+  según `sidebar-spec.md`; la barra superior no abre estos menús.
 
 ### 3.2 Geometría y pintado
 

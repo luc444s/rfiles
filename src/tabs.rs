@@ -71,7 +71,14 @@ impl Files {
         self.store_active_tab();
         self.restore_tab(index);
         if self.current.is_none() {
-            self.request_load(app, self.tabs[index].path.clone(), Action::Reload);
+            let path = self.tabs[index].path.clone();
+            if is_this_pc_path(&path) {
+                self.restore_this_pc(app);
+            } else {
+                self.request_load(app, path, Action::Reload);
+            }
+        } else if self.this_pc_view() {
+            self.refresh_drives(app);
         }
         self.update_move_zone(app);
         self.invalidate_thumbnails(false);
@@ -123,7 +130,14 @@ impl Files {
         let next = index.min(self.tabs.len() - 1);
         self.restore_tab(next);
         if self.current.is_none() {
-            self.request_load(app, self.tabs[next].path.clone(), Action::Reload);
+            let path = self.tabs[next].path.clone();
+            if is_this_pc_path(&path) {
+                self.restore_this_pc(app);
+            } else {
+                self.request_load(app, path, Action::Reload);
+            }
+        } else if self.this_pc_view() {
+            self.refresh_drives(app);
         }
         self.update_move_zone(app);
         self.invalidate_thumbnails(false);
@@ -169,6 +183,9 @@ impl Files {
         } else {
             self.tabs[index].current.as_ref().unwrap_or(&self.tabs[index].path)
         };
+        if is_this_pc_path(path) {
+            return "This PC".into();
+        }
         path.file_name()
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| path.as_os_str())
