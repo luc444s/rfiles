@@ -598,6 +598,7 @@ pub struct App {
     title: String,
     title_text_enabled: bool,
     borderless: bool,
+    maximized: bool,
     borderless_move_zone: Option<Rect>,
     shapes: Vec<Shape>,
     decorations: Vec<Decoration>,

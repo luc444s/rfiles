@@ -2317,7 +2317,6 @@ impl Files {
             self.editing = false;
             app.request_repaint(self.layout.top);
         }
-        #[cfg(windows)]
         if !self.window_bar.is_native() {
             if self.layout.minimize_rect().contains(x, y) {
                 app.minimize();

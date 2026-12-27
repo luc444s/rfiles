@@ -252,8 +252,7 @@ impl Layout {
     }
     pub(crate) fn tab_capacity(&self) -> usize {
         let stride = TAB_W + TAB_GAP;
-        let right_reserve = if cfg!(windows) { 98 } else { 40 };
-        let usable = (self.width - TAB_X - right_reserve).max(0);
+        let usable = (self.width - TAB_X - 98).max(0);
         ((usable + TAB_GAP) / stride).max(1) as usize
     }
     pub(crate) fn tab_start(&self, active: usize, count: usize) -> usize {

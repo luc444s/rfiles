@@ -35,9 +35,6 @@ impl WindowBar {
     }
 
     pub(crate) fn load_preference() -> Self {
-        if !cfg!(windows) {
-            return WindowBar::Custom;
-        }
         let Some(path) = Self::preference_path() else {
             return Self::default_for_platform();
         };

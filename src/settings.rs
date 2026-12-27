@@ -10,7 +10,7 @@ use crate::gui::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 62;
-pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 1000 } else { 920 };
+pub(crate) const CONTENT_BOTTOM: i32 = 1000;
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
@@ -325,7 +325,6 @@ impl Files {
         app.request_overlay_repaint();
     }
 
-    #[cfg(windows)]
     fn apply_window_bar(&mut self, app: &mut App, bar: crate::window_bar::WindowBar) {
         if bar == self.window_bar {
             return;
@@ -335,7 +334,13 @@ impl Files {
             self.error = Some(format!("Could not save window bar: {error}"));
             self.notice = None;
         }
+        #[cfg(windows)]
         app.set_borderless(!bar.is_native());
+        #[cfg(not(windows))]
+        {
+            self.error = None;
+            self.notice = Some("Restart rfiles to apply the selected window bar".into());
+        }
         self.update_move_zone(app);
         for region in self.layout.regions() {
             app.request_repaint(region);
@@ -527,7 +532,6 @@ impl Files {
             self.adjust_key_repeat(app, 1);
             return;
         }
-        #[cfg(windows)]
         for (index, bar) in crate::window_bar::WindowBar::ALL.into_iter().enumerate() {
             if hit(window_bar_button_rect(rect, index)) {
                 self.apply_window_bar(app, bar);

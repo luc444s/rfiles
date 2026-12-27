@@ -1161,7 +1161,6 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
 }
 
 fn draw_close(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout) {
-    #[cfg(windows)]
     if !state.window_bar.is_native() {
         let minimize = l.minimize_rect();
         if p.intersects(minimize.x, minimize.y, minimize.w as i32, minimize.h as i32) {
@@ -1589,7 +1588,6 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         TEXT,
     );
 
-    #[cfg(windows)]
     {
         p.fill(r.x + 20, r.y + 912, r.w.saturating_sub(40) as i32, 1, BORDER);
         p.text(&fonts.small, r.x + 24, r.y + 932, "WINDOW BAR", TEXT);

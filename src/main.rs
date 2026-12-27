@@ -56,8 +56,11 @@ fn create_app(
     }
     #[cfg(not(windows))]
     {
-        let _ = (title, bar);
-        App::new_borderless(760, 500)
+        if bar.is_native() {
+            App::new(title, 760, 500)
+        } else {
+            App::new_borderless(760, 500)
+        }
     }
 }
 
