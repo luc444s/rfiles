@@ -375,6 +375,7 @@ pub(crate) fn dialog_rect(layout: &Layout, dialog: &Dialog) -> Rect {
         DialogKind::Input { .. } => 168,
         DialogKind::Properties => 300,
         DialogKind::ConfirmUndo => 190,
+        DialogKind::AppChooser { .. } => 460,
     };
     let h = wanted.min(layout.height - 16).max(120);
     Rect::new(
@@ -395,53 +396,70 @@ pub(crate) fn dialog_buttons(layout: &Layout, dialog: &Dialog) -> (Rect, Rect) {
     let cancel = Rect::new(ok.x - 8 - 96, ok.y, 96, 28);
     (cancel, ok)
 }
+pub(crate) const APP_CHOOSER_ROW_H: i32 = 30;
+
+pub(crate) fn app_chooser_list_rect(layout: &Layout, dialog: &Dialog) -> Rect {
+    let r = dialog_rect(layout, dialog);
+    Rect::new(
+        r.x + 12,
+        r.y + 58,
+        (r.w as i32 - 30).max(0) as u32,
+        (r.h as i32 - 58 - 52).max(0) as u32,
+    )
+}
+
+pub(crate) fn app_chooser_max_scroll(layout: &Layout, dialog: &Dialog, count: usize) -> i32 {
+    let list = app_chooser_list_rect(layout, dialog);
+    (count as i32 * APP_CHOOSER_ROW_H - list.h as i32).max(0)
+}
+
 pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
     vec![
         MenuEntry {
             id: MenuItemId::NewFolder,
-            label: "New Folder",
+            label: "New Folder".into(),
             enabled: true,
             submenu: false,
             separator: true,
         },
         MenuEntry {
             id: MenuItemId::NewWindow,
-            label: "New Window",
+            label: "New Window".into(),
             enabled: true,
             submenu: false,
             separator: false,
         },
         MenuEntry {
             id: MenuItemId::NewTab,
-            label: "New Tab",
+            label: "New Tab".into(),
             enabled: true,
             submenu: false,
             separator: true,
         },
         MenuEntry {
             id: MenuItemId::OpenDefault,
-            label: "Open With",
+            label: "Open With".into(),
             enabled: true,
             submenu: true,
             separator: false,
         },
         MenuEntry {
             id: MenuItemId::Paste,
-            label: "Paste",
+            label: "Paste".into(),
             enabled: paste,
             submenu: false,
             separator: false,
         },
         MenuEntry {
             id: MenuItemId::SelectAll,
-            label: "Select All",
+            label: "Select All".into(),
             enabled: true,
             submenu: false,
             separator: true,
         },
         MenuEntry {
             id: MenuItemId::Properties,
-            label: "Properties",
+            label: "Properties".into(),
             enabled: true,
             submenu: false,
             separator: false,
@@ -452,63 +470,63 @@ pub(crate) fn menu_entries_files() -> Vec<MenuEntry> {
     vec![
         MenuEntry {
             id: MenuItemId::OpenDefault,
-            label: "Open With",
+            label: "Open With".into(),
             enabled: true,
             submenu: true,
             separator: true,
         },
         MenuEntry {
             id: MenuItemId::Cut,
-            label: "Cut",
+            label: "Cut".into(),
             enabled: true,
             submenu: false,
             separator: false,
         },
         MenuEntry {
             id: MenuItemId::Copy,
-            label: "Copy",
+            label: "Copy".into(),
             enabled: true,
             submenu: false,
             separator: true,
         },
         MenuEntry {
             id: MenuItemId::MoveTo,
-            label: "Move To...",
+            label: "Move To...".into(),
             enabled: true,
             submenu: false,
             separator: false,
         },
         MenuEntry {
             id: MenuItemId::CopyTo,
-            label: "Copy To...",
+            label: "Copy To...".into(),
             enabled: true,
             submenu: false,
             separator: true,
         },
         MenuEntry {
             id: MenuItemId::Rename,
-            label: "Rename",
+            label: "Rename".into(),
             enabled: true,
             submenu: false,
             separator: true,
         },
         MenuEntry {
             id: MenuItemId::Compress,
-            label: "Compress...",
+            label: "Compress...".into(),
             enabled: true,
             submenu: false,
             separator: true,
         },
         MenuEntry {
             id: MenuItemId::Trash,
-            label: "Move to Trash",
+            label: "Move to Trash".into(),
             enabled: true,
             submenu: false,
             separator: true,
         },
         MenuEntry {
             id: MenuItemId::Properties,
-            label: "Properties",
+            label: "Properties".into(),
             enabled: true,
             submenu: false,
             separator: false,
@@ -631,6 +649,7 @@ pub(crate) enum MenuItemId {
     NewWindow,
     NewTab,
     OpenDefault,
+    OpenOther,
     RunProgram,
     Paste,
     Cut,
@@ -643,10 +662,10 @@ pub(crate) enum MenuItemId {
     SelectAll,
     Properties,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct MenuEntry {
     pub(crate) id: MenuItemId,
-    pub(crate) label: &'static str,
+    pub(crate) label: String,
     pub(crate) enabled: bool,
     pub(crate) submenu: bool,
     pub(crate) separator: bool,
@@ -692,6 +711,11 @@ pub(crate) enum DialogKind {
     },
     Properties,
     ConfirmUndo,
+    AppChooser {
+        paths: Vec<PathBuf>,
+        apps: Vec<(String, String)>,
+        scroll: i32,
+    },
 }
 pub(crate) struct Dialog {
     pub(crate) kind: DialogKind,
@@ -921,14 +945,14 @@ mod tests {
             submenu: vec![
                 MenuEntry {
                     id: MenuItemId::OpenDefault,
-                    label: "Default Application",
+                    label: "Default Application".into(),
                     enabled: true,
                     submenu: false,
                     separator: false,
                 },
                 MenuEntry {
                     id: MenuItemId::RunProgram,
-                    label: "Run as Program",
+                    label: "Run as Program".into(),
                     enabled: false,
                     submenu: false,
                     separator: false,
@@ -950,10 +974,8 @@ mod tests {
             main.y as f64 + 10.0
         )
         .is_some());
-        let labels: Vec<_> = menu_entries_background(true)
-            .iter()
-            .map(|e| e.label)
-            .collect();
+        let entries = menu_entries_background(true);
+        let labels: Vec<&str> = entries.iter().map(|e| e.label.as_str()).collect();
         assert_eq!(
             labels,
             ["New Folder", "New Window", "New Tab", "Open With", "Paste", "Select All", "Properties"]
@@ -976,11 +998,11 @@ mod tests {
         let layout = Layout::new(900, 600, 0);
         let places = vec![
             Place {
-                label: "Home",
+                label: "Home".into(),
                 path: PathBuf::from("/home"),
             },
             Place {
-                label: "Documents",
+                label: "Documents".into(),
                 path: PathBuf::from("/home/Documents"),
             },
         ];

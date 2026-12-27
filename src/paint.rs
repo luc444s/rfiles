@@ -914,7 +914,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                     &fonts.body,
                     r.x + 12,
                     yy + 19,
-                    item.label,
+                    &item.label,
                     r.w as i32 - if submenu || item.submenu { 34 } else { 20 },
                     color,
                 );
@@ -959,6 +959,64 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
     );
     p.text(&fonts.title, r.x + 18, r.y + 30, &dialog.title, TEXT);
     let (cancel, ok) = dialog_buttons(&state.layout, dialog);
+    if let DialogKind::AppChooser { apps, scroll, .. } = &dialog.kind {
+        p.text_fit(
+            &fonts.small,
+            r.x + 18,
+            r.y + 50,
+            &dialog.text,
+            r.w as i32 - 36,
+            MUTED,
+        );
+        let list = app_chooser_list_rect(&state.layout, dialog);
+        let mut shown = 0usize;
+        for (index, (_, name)) in apps.iter().enumerate() {
+            let row_y = list.y + index as i32 * APP_CHOOSER_ROW_H - *scroll;
+            if row_y + APP_CHOOSER_ROW_H <= list.y
+                || row_y >= list.y + list.h as i32
+            {
+                continue;
+            }
+            shown += 1;
+            p.rounded(
+                list.x,
+                row_y + 1,
+                list.w as i32,
+                APP_CHOOSER_ROW_H - 4,
+                6,
+                FIELD,
+            );
+            p.text_fit(
+                &fonts.body,
+                list.x + 12,
+                row_y + 20,
+                name,
+                list.w as i32 - 24,
+                TEXT,
+            );
+        }
+        let max_scroll = app_chooser_max_scroll(&state.layout, dialog, apps.len());
+        if max_scroll > 0 && list.h > 0 {
+            let track_top = list.y;
+            let track_h = list.h as i32;
+            let content_h = (apps.len() as i32 * APP_CHOOSER_ROW_H).max(1);
+            let thumb_h = (track_h * track_h / (content_h + max_scroll)).clamp(24, track_h);
+            let travel = (track_h - thumb_h).max(0);
+            let thumb_y = track_top + (*scroll * travel / max_scroll.max(1));
+            p.rounded(r.x + r.w as i32 - 18, track_top, 3, track_h, 1, FIELD);
+            p.rounded(r.x + r.w as i32 - 18, thumb_y, 3, thumb_h, 1, ACCENT);
+        }
+        let _ = shown;
+        p.rounded(cancel.x, cancel.y, cancel.w as i32, cancel.h as i32, 7, FIELD);
+        p.text(
+            &fonts.body,
+            cancel.x + 26,
+            cancel.y + 19,
+            "Cancel",
+            TEXT,
+        );
+        return;
+    }
     let is_props = matches!(dialog.kind, DialogKind::Properties);
     let is_confirm = matches!(dialog.kind, DialogKind::ConfirmUndo);
     if is_props || is_confirm {
@@ -1046,7 +1104,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
     p.text(&fonts.body, cancel.x + 26, cancel.y + 19, "Cancel", TEXT);
     p.rounded(ok.x, ok.y, ok.w as i32, ok.h as i32, 7, ACCENT);
     let action = match &dialog.kind {
-        DialogKind::Properties => "Close",
+        DialogKind::Properties | DialogKind::AppChooser { .. } => "Close",
         DialogKind::ConfirmUndo => "Delete Anyway",
         DialogKind::Input { action, .. } => *action,
     };

@@ -4,6 +4,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 pub(crate) struct AppCategory {
@@ -41,6 +42,7 @@ struct DesktopApp {
     name: String,
     mime_types: Vec<String>,
     no_display: bool,
+    path: PathBuf,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -167,6 +169,7 @@ fn parse_desktop(path: &Path) -> Option<(DesktopApp, bool)> {
                 name: String::new(),
                 mime_types: Vec::new(),
                 no_display: true,
+                path: path.to_path_buf(),
             },
             true,
         ));
@@ -180,6 +183,7 @@ fn parse_desktop(path: &Path) -> Option<(DesktopApp, bool)> {
             name,
             mime_types,
             no_display,
+            path: path.to_path_buf(),
         },
         false,
     ))
@@ -362,6 +366,54 @@ fn write_defaults(
     Ok(())
 }
 
+fn guess_mime(path: &Path) -> String {
+    if path.is_dir() {
+        return "inode/directory".into();
+    }
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match ext.as_str() {
+        "txt" | "md" | "log" | "ini" | "cfg" | "conf" | "toml" | "yaml" | "yml" | "json"
+        | "xml" | "html" | "htm" | "css" | "rs" | "py" | "js" | "ts" | "c" | "h" | "cpp"
+        | "sh" => "text/plain",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "mp4" => "video/mp4",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "mp3" => "audio/mpeg",
+        "flac" => "audio/flac",
+        "ogg" => "audio/ogg",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+    .to_string()
+}
+
+pub(crate) fn mime_for_path(path: &Path) -> String {
+    if path.is_dir() {
+        return "inode/directory".into();
+    }
+    if let Ok(output) = Command::new("xdg-mime")
+        .args(["query", "filetype"])
+        .arg(path)
+        .output()
+    {
+        if output.status.success() {
+            let mime = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if mime.contains('/') {
+                return mime;
+            }
+        }
+    }
+    guess_mime(path)
+}
+
 impl DefaultApps {
     pub(crate) fn load() -> Self {
         let entries = collect_desktop_apps();
@@ -374,6 +426,52 @@ impl DefaultApps {
             defaults,
             write_target: Some(writable_target()),
         }
+    }
+
+    pub(crate) fn default_app_label_for_path(&self, path: &Path) -> Option<String> {
+        let mime = mime_for_path(path);
+        if let Some(ids) = self.defaults.get(&mime) {
+            if let Some(id) = ids.first() {
+                return Some(self.app_name(id));
+            }
+        }
+        if let Ok(output) = Command::new("xdg-mime")
+            .args(["query", "default", &mime])
+            .output()
+        {
+            if output.status.success() {
+                let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !id.is_empty() {
+                    return Some(self.app_name(&id));
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn all_choices(&self) -> Vec<(String, String)> {
+        self.entries
+            .iter()
+            .filter(|app| !app.no_display)
+            .map(|app| (app.id.clone(), app.name.clone()))
+            .collect()
+    }
+
+    pub(crate) fn launch(&self, id: &str, paths: &[PathBuf]) -> Result<String, String> {
+        let app = self
+            .entries
+            .iter()
+            .find(|app| app.id == id)
+            .ok_or_else(|| format!("Application not found: {id}"))?;
+        let mut command = Command::new("gio");
+        command.arg("launch").arg(&app.path);
+        for path in paths {
+            command.arg(path);
+        }
+        command
+            .spawn()
+            .map_err(|error| format!("Cannot launch {}: {error}", app.name))?;
+        Ok(app.name.clone())
     }
 
     fn app_name(&self, id: &str) -> String {

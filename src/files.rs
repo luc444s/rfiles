@@ -305,6 +305,39 @@ impl Files {
         }
         app.request_repaint(self.layout.status);
     }
+    fn open_app_chooser(&mut self, app: &mut App, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.default_apps = crate::default_apps::DefaultApps::load();
+        let apps = self.default_apps.all_choices();
+        if apps.is_empty() {
+            self.error = Some("No applications found".into());
+            self.notice = None;
+            app.request_repaint(self.layout.status);
+            return;
+        }
+        let text = if paths.len() == 1 {
+            paths[0]
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        } else {
+            format!("{} items", paths.len())
+        };
+        self.dialog = Some(Dialog {
+            kind: DialogKind::AppChooser {
+                paths,
+                apps,
+                scroll: 0,
+            },
+            title: "Open With".into(),
+            text,
+            error: None,
+            lines: Vec::new(),
+        });
+        self.sync_overlay(app);
+    }
     fn open_run_program(&mut self, app: &mut App, path: PathBuf) {
         let mut command = Command::new(&path);
         if let Some(parent) = path.parent() {
@@ -348,22 +381,34 @@ impl Files {
                 return;
             }
             let run_enabled = indices.len() == 1 && self.view_executable(indices[0]);
-            let submenu = vec![
-                MenuEntry {
+            self.default_apps = crate::default_apps::DefaultApps::load();
+            let mut submenu = Vec::new();
+            if let Some(label) = paths
+                .first()
+                .and_then(|path| self.default_apps.default_app_label_for_path(path))
+            {
+                submenu.push(MenuEntry {
                     id: MenuItemId::OpenDefault,
-                    label: "Default Application",
+                    label,
                     enabled: true,
                     submenu: false,
                     separator: false,
-                },
-                MenuEntry {
-                    id: MenuItemId::RunProgram,
-                    label: "Run as Program",
-                    enabled: run_enabled,
-                    submenu: false,
-                    separator: false,
-                },
-            ];
+                });
+            }
+            submenu.push(MenuEntry {
+                id: MenuItemId::OpenOther,
+                label: "Other...".into(),
+                enabled: true,
+                submenu: false,
+                separator: false,
+            });
+            submenu.push(MenuEntry {
+                id: MenuItemId::RunProgram,
+                label: "Run as Program".into(),
+                enabled: run_enabled,
+                submenu: false,
+                separator: false,
+            });
             self.menu = Some(Menu {
                 x: x as i32,
                 y: y as i32,
@@ -378,13 +423,24 @@ impl Files {
             });
         } else if view::viewport(&self.layout, self.view_mode).contains(x, y) {
             let paste = self.clipboard.as_ref().is_some_and(|c| !c.paths.is_empty());
-            let submenu = vec![MenuEntry {
-                id: MenuItemId::OpenDefault,
-                label: "Default Application",
+            self.default_apps = crate::default_apps::DefaultApps::load();
+            let mut submenu = Vec::new();
+            if let Some(label) = self.default_apps.default_app_label_for_path(&dir) {
+                submenu.push(MenuEntry {
+                    id: MenuItemId::OpenDefault,
+                    label,
+                    enabled: true,
+                    submenu: false,
+                    separator: false,
+                });
+            }
+            submenu.push(MenuEntry {
+                id: MenuItemId::OpenOther,
+                label: "Other...".into(),
                 enabled: true,
                 submenu: false,
                 separator: false,
-            }];
+            });
             self.menu = Some(Menu {
                 x: x as i32,
                 y: y as i32,
@@ -435,6 +491,9 @@ impl Files {
             }
             MenuItemId::OpenDefault => {
                 self.open_paths_default(app, paths);
+            }
+            MenuItemId::OpenOther => {
+                self.open_app_chooser(app, paths);
             }
             MenuItemId::RunProgram => {
                 if let Some(path) = paths.first().cloned() {
@@ -581,7 +640,7 @@ impl Files {
         };
         let text = dialog.text.trim().to_string();
         let result = match &dialog.kind {
-            DialogKind::Properties => {
+            DialogKind::AppChooser { .. } | DialogKind::Properties => {
                 self.sync_overlay(app);
                 return;
             }
@@ -1807,7 +1866,7 @@ impl Files {
         let mut activate: Option<MenuItemId> = None;
         if let Some(sub) = sub {
             if let Some(index) = menu_hit(&menu.submenu, sub, x, y) {
-                let entry = menu.submenu[index];
+                let entry = &menu.submenu[index];
                 if entry.enabled {
                     activate = Some(entry.id);
                 }
@@ -1815,7 +1874,7 @@ impl Files {
         }
         if activate.is_none() {
             if let Some(index) = menu_hit(&menu.items, main, x, y) {
-                let entry = menu.items[index];
+                let entry = &menu.items[index];
                 if entry.submenu {
                     if let Some(menu) = self.menu.as_mut() {
                         menu.submenu_open = true;
@@ -1851,6 +1910,45 @@ impl Files {
         };
         let rect = dialog_rect(&self.layout, dialog);
         let (cancel, ok) = dialog_buttons(&self.layout, dialog);
+        if matches!(dialog.kind, DialogKind::AppChooser { .. }) {
+            if !rect.contains(x, y) || cancel.contains(x, y) {
+                self.dialog = None;
+                self.sync_overlay(app);
+                return;
+            }
+            let list = app_chooser_list_rect(&self.layout, dialog);
+            if list.contains(x, y) {
+                let scroll = match &dialog.kind {
+                    DialogKind::AppChooser { scroll, .. } => *scroll,
+                    _ => 0,
+                };
+                let row = ((y as i32 - list.y + scroll) / APP_CHOOSER_ROW_H).max(0) as usize;
+                let choice = match &dialog.kind {
+                    DialogKind::AppChooser { apps, .. } => apps.get(row).cloned(),
+                    _ => None,
+                };
+                let paths = match &dialog.kind {
+                    DialogKind::AppChooser { paths, .. } => paths.clone(),
+                    _ => Vec::new(),
+                };
+                if let Some((id, _name)) = choice {
+                    self.dialog = None;
+                    self.sync_overlay(app);
+                    match self.default_apps.launch(&id, &paths) {
+                        Ok(name) => {
+                            self.error = None;
+                            self.notice = Some(format!("Opened with {name}"));
+                        }
+                        Err(error) => {
+                            self.error = Some(error);
+                            self.notice = None;
+                        }
+                    }
+                    app.request_repaint(self.layout.status);
+                }
+            }
+            return;
+        }
         let is_properties = matches!(dialog.kind, DialogKind::Properties);
         if ok.contains(x, y) {
             if is_properties {
@@ -1940,7 +2038,7 @@ impl Files {
                 } else {
                     menu.hover
                 }
-                .map(|i| items[i]);
+                .map(|i| &items[i]);
                 match entry {
                     Some(entry) if entry.submenu && !in_sub => {
                         menu.submenu_open = true;
@@ -1975,6 +2073,41 @@ impl Files {
         let Some(dialog) = self.dialog.as_ref() else {
             return;
         };
+        if matches!(dialog.kind, DialogKind::AppChooser { .. }) {
+            if code == 1 {
+                self.dialog = None;
+                self.sync_overlay(app);
+                return;
+            }
+            let step = match code {
+                103 => -APP_CHOOSER_ROW_H,
+                108 => APP_CHOOSER_ROW_H,
+                104 => -APP_CHOOSER_ROW_H * 6,
+                109 => APP_CHOOSER_ROW_H * 6,
+                _ => 0,
+            };
+            if step != 0 {
+                let count = match &dialog.kind {
+                    DialogKind::AppChooser { apps, .. } => apps.len(),
+                    _ => 0,
+                };
+                let max = app_chooser_max_scroll(&self.layout, dialog, count);
+                let scroll = match &dialog.kind {
+                    DialogKind::AppChooser { scroll, .. } => *scroll,
+                    _ => 0,
+                };
+                let next = (scroll + step).clamp(0, max);
+                if let Some(Dialog {
+                    kind: DialogKind::AppChooser { scroll, .. },
+                    ..
+                }) = self.dialog.as_mut()
+                {
+                    *scroll = next;
+                }
+                app.request_overlay_repaint();
+            }
+            return;
+        }
         if matches!(dialog.kind, DialogKind::Properties) {
             if code == 1 || code == 28 || code == 96 {
                 self.dialog = None;
@@ -2421,7 +2554,23 @@ impl Files {
             self.zoom_icons(app, dy);
             return;
         }
-        if self.menu.is_some() || self.dialog.is_some() {
+        if let Some(dialog) = self.dialog.as_ref() {
+            if let DialogKind::AppChooser { apps, scroll, .. } = &dialog.kind {
+                let max = app_chooser_max_scroll(&self.layout, dialog, apps.len());
+                let delta = (dy * APP_CHOOSER_ROW_H as f64).round() as i32;
+                let next = (*scroll + delta).clamp(0, max);
+                if let Some(Dialog {
+                    kind: DialogKind::AppChooser { scroll, .. },
+                    ..
+                }) = self.dialog.as_mut()
+                {
+                    *scroll = next;
+                }
+                app.request_overlay_repaint();
+            }
+            return;
+        }
+        if self.menu.is_some() {
             return;
         }
         if view::viewport(&self.layout, self.view_mode).contains(x, y) {
