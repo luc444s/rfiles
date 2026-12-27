@@ -103,6 +103,24 @@ impl App {
         } else {
             WS_OVERLAPPEDWINDOW | WS_VISIBLE
         };
+        // Decorated windows receive a native frame/title bar; adjust the
+        // outer rectangle so the client area matches the requested logical
+        // width/height, keeping `bounds()`/`WM_SIZE` consistent with X11.
+        let mut frame = RECT {
+            left: 0,
+            top: 0,
+            right: width as i32,
+            bottom: height as i32,
+        };
+        let (window_width, window_height) = if borderless {
+            (width as i32, height as i32)
+        } else {
+            // SAFETY: frame is a valid RECT and style/exstyle are constants.
+            unsafe {
+                AdjustWindowRectEx(&mut frame, style & !WS_VISIBLE, 0, WS_EX_ACCEPTFILES);
+            }
+            (frame.right - frame.left, frame.bottom - frame.top)
+        };
         let app_ptr = (&mut app as *mut App).cast::<std::ffi::c_void>();
         // SAFETY: app lives on this stack frame and WndProc stores its pointer
         // during WM_NCCREATE before any later messages access it.
@@ -114,8 +132,8 @@ impl App {
                 style,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                width as i32,
-                height as i32,
+                window_width,
+                window_height,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 hinstance,

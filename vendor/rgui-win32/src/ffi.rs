@@ -351,3 +351,13 @@ unsafe extern "system" {
     pub fn DragQueryPoint(hDrop: HDROP, lppt: *mut POINT) -> BOOL;
     pub fn DragFinish(hDrop: HDROP);
 }
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    pub fn AdjustWindowRectEx(
+        lpRect: *mut RECT,
+        dwStyle: DWORD,
+        bMenu: BOOL,
+        dwExStyle: DWORD,
+    ) -> BOOL;
+}
