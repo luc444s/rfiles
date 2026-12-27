@@ -17,9 +17,10 @@ mod types;
 mod window;
 
 use crate::ffi::*;
+pub use rgui_core::Shape;
 use rgui_core::{Color, Dirty, Rect};
 use rgui_draw::font::Strike;
-use rgui_draw::Canvas;
+use rgui_draw::{Canvas, RetainedText as Text};
 use std::{
     error::Error,
     os::windows::io::RawHandle,
@@ -30,13 +31,6 @@ use types::*;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 type CustomPainter<'a> = dyn FnMut(&mut Canvas<'_>, Rect, u32) + 'a;
-
-#[derive(Clone, Copy)]
-pub struct Shape {
-    pub rect: Rect,
-    pub color: Color,
-    pub clip: Option<Rect>,
-}
 
 pub struct App {
     hwnd: HWND,

@@ -1,5 +1,8 @@
 use rgui_core::{Color, Rect};
 pub mod font;
+mod retained;
+
+pub use retained::{paint_decoration, RetainedText};
 
 /// Pixel formats supported by borrowed image views.
 ///

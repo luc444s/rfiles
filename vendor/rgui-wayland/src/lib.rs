@@ -1,7 +1,8 @@
 use memmap2::{MmapMut, MmapOptions};
+pub use rgui_core::Shape;
 use rgui_core::{Color, Dirty, Rect};
 use rgui_draw::font::Strike;
-use rgui_draw::Canvas;
+use rgui_draw::{Canvas, RetainedText as Text};
 use std::{
     error::Error,
     fs::File,
@@ -365,12 +366,6 @@ fn slot(
     })
 }
 #[derive(Clone, Copy)]
-pub struct Shape {
-    pub rect: Rect,
-    pub color: Color,
-    pub clip: Option<Rect>,
-}
-#[derive(Clone, Copy)]
 struct Decoration {
     rect: Rect,
     color: Color,
@@ -380,71 +375,9 @@ struct Decoration {
 }
 impl Decoration {
     fn paint(self, canvas: &mut Canvas<'_>, origin: Rect, scale: u32) {
-        let x = self
-            .rect
-            .x
-            .saturating_sub(origin.x)
-            .saturating_mul(scale as i32);
-        let y = self
-            .rect
-            .y
-            .saturating_sub(origin.y)
-            .saturating_mul(scale as i32);
-        let width = self.rect.w.saturating_mul(scale);
-        let height = self.rect.h.saturating_mul(scale);
-        if self.circle {
-            canvas.circle(x, y, width.min(height), self.color);
-        } else {
-            canvas.rounded_rect(
-                Rect::new(x, y, width, height),
-                self.radius.saturating_mul(scale),
-                self.color,
-            );
-        }
-    }
-}
-
-struct Text {
-    x: i32,
-    y: i32,
-    value: String,
-    color: Color,
-    font: Option<Strike<'static>>,
-}
-impl Text {
-    fn bounds(&self, scale: u32) -> Rect {
-        if let Some(font) = self.font {
-            let s = i64::from(scale);
-            if let Some((left, top, right, bottom)) = font.ink_bounds(&self.value) {
-                let x0 = i64::from(self.x) + i64::from(left).div_euclid(s) - 1;
-                let y0 = i64::from(self.y) + i64::from(top).div_euclid(s) - 1;
-                let x1 = i64::from(self.x) + (i64::from(right) + s - 1).div_euclid(s) + 1;
-                let y1 = i64::from(self.y) + (i64::from(bottom) + s - 1).div_euclid(s) + 1;
-                let x0 = x0.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-                let y0 = y0.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-                let w = (x1 - i64::from(x0)).clamp(0, i64::from(u32::MAX)) as u32;
-                let h = (y1 - i64::from(y0)).clamp(0, i64::from(u32::MAX)) as u32;
-                return Rect::new(x0, y0, w, h);
-            }
-            let (w, h) = font.measure(&self.value);
-            return Rect::new(
-                self.x,
-                self.y
-                    .saturating_sub(i32::from(font.ascent()).div_euclid(scale as i32)),
-                w.div_ceil(scale).max(1),
-                h.div_ceil(scale).max(1),
-            );
-        }
-        Rect::new(
-            self.x,
-            self.y,
-            self.value
-                .chars()
-                .count()
-                .saturating_mul(12)
-                .min(i32::MAX as usize) as u32,
-            14,
-        )
+        rgui_draw::paint_decoration(
+            canvas, self.rect, self.radius, self.color, self.circle, origin, scale,
+        );
     }
 }
 

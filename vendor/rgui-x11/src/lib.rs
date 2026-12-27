@@ -20,9 +20,10 @@ mod xcb_more;
 mod xdnd;
 mod xdnd_target;
 
+pub use rgui_core::Shape;
 use rgui_core::{Color, Dirty, Rect};
 use rgui_draw::font::Strike;
-use rgui_draw::Canvas;
+use rgui_draw::{Canvas, RetainedText as Text};
 use std::{
     error::Error,
     os::{fd::RawFd, raw::c_void},
@@ -37,13 +38,6 @@ use xdnd::XdndState;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 type CustomPainter<'a> = dyn FnMut(&mut Canvas<'_>, Rect, u32) + 'a;
-
-#[derive(Clone, Copy)]
-pub struct Shape {
-    pub rect: Rect,
-    pub color: Color,
-    pub clip: Option<Rect>,
-}
 
 pub struct App {
     conn: *mut xcb_connection_t,

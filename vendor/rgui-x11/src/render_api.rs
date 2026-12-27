@@ -15,21 +15,9 @@ impl App {
     /// sidebar, list and status panels). Each region is painted and clipped
     /// independently so scrolling content cannot leak into adjacent bars.
     pub fn set_paint_regions(&mut self, regions: &[Rect]) -> bool {
-        if regions.is_empty() || regions.len() > 12 {
-            return false;
-        }
         let bounds = self.bounds();
-        for (index, region) in regions.iter().enumerate() {
-            if region.w == 0
-                || region.h == 0
-                || region.intersect(bounds) != *region
-                || regions[..index].iter().any(|other| {
-                    let intersection = region.intersect(*other);
-                    intersection.w > 0 && intersection.h > 0
-                })
-            {
-                return false;
-            }
+        if !rgui_core::valid_regions(regions, bounds, 12, false) {
+            return false;
         }
         self.paint_regions.clear();
         self.paint_regions.extend_from_slice(regions);
@@ -189,11 +177,7 @@ impl App {
 
     pub fn add_rect(&mut self, rect: Rect, color: Color) -> usize {
         let id = self.shapes.len();
-        self.shapes.push(Shape {
-            rect,
-            color,
-            clip: None,
-        });
+        self.shapes.push(Shape::new(rect, color));
         self.dirty.content(rect.intersect(self.bounds()));
         id
     }
@@ -324,17 +308,15 @@ impl App {
 
     pub fn set_clip(&mut self, id: usize, clip: Rect) {
         if let Some(shape) = self.shapes.get_mut(id) {
-            let old = shape.rect;
-            shape.clip = Some(clip);
-            self.dirty.content(old.intersect(self.bounds()));
+            let affected = shape.set_clip(clip);
+            self.dirty.content(affected.intersect(self.bounds()));
         }
     }
 
     pub fn set_color(&mut self, id: usize, color: Color) {
         if let Some(shape) = self.shapes.get_mut(id) {
-            if shape.color != color {
-                shape.color = color;
-                let rect = shape.rect.intersect(self.bounds());
+            if let Some(affected) = shape.set_color(color) {
+                let rect = affected.intersect(self.bounds());
                 self.dirty.content(rect);
             }
         }

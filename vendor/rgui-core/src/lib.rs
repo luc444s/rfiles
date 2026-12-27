@@ -1,3 +1,9 @@
+mod regions;
+mod scene;
+
+pub use regions::valid_regions;
+pub use scene::Shape;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
