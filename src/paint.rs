@@ -1056,7 +1056,7 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
             item.y + 19,
             place.label,
             item.w as i32 - 38,
-            if active { ACCENT } else { TEXT },
+            TEXT,
         );
     }
     let settings = l.settings_rect();
@@ -1074,8 +1074,7 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
         settings.y + 6,
         if active { ACCENT } else { MUTED },
     );
-    p.text(&fonts.body, settings.x + 32, settings.y + 19, "Settings",
-        if active { ACCENT } else { TEXT });
+    p.text(&fonts.body, settings.x + 32, settings.y + 19, "Settings", TEXT);
 }
 
 fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
