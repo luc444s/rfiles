@@ -11,6 +11,10 @@ libc = "0.2"
 rgui-core = { package = "rfiles-rgui-core", path = "vendor/rgui-core" }
 rgui-draw = { package = "rfiles-rgui-draw", path = "vendor/rgui-draw" }
 rgui-wayland = { package = "rfiles-rgui-wayland", path = "vendor/rgui-wayland" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }
+zune-jpeg = "0.5.17"
+zune-core = "0.5.5"
+png = "0.18.1"
 
 [build-dependencies]
 rgui-fontc = { package = "rfiles-rgui-fontc", path = "vendor/rgui-fontc" }

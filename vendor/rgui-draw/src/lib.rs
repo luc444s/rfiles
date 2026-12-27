@@ -1,6 +1,146 @@
 use rgui_core::{Color, Rect};
 pub mod font;
 
+/// Pixel formats supported by borrowed image views.
+///
+/// `Rgba8888` stores straight (non-premultiplied) R, G, B, A bytes in that
+/// order. `Rgb565` stores little-endian 5:6:5 words with an implicit opaque
+/// alpha channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PixelFormat {
+    Rgb565,
+    Rgba8888,
+}
+
+impl PixelFormat {
+    pub const fn bytes_per_pixel(self) -> usize {
+        match self {
+            Self::Rgb565 => 2,
+            Self::Rgba8888 => 4,
+        }
+    }
+}
+
+/// Resampling filter used when an image is drawn at a different size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScaleFilter {
+    #[default]
+    Nearest,
+    Bilinear,
+}
+
+/// A tightly packed, borrowed image. Drawing never allocates an intermediate
+/// RGBA framebuffer; pixels are converted and blended directly into the target.
+#[derive(Clone, Copy)]
+pub struct ImageView<'a> {
+    data: &'a [u8],
+    width: u32,
+    height: u32,
+    format: PixelFormat,
+}
+
+impl<'a> ImageView<'a> {
+    pub fn new(data: &'a [u8], width: u32, height: u32, format: PixelFormat) -> Option<Self> {
+        let bytes = usize::try_from(width)
+            .ok()?
+            .checked_mul(height as usize)?
+            .checked_mul(format.bytes_per_pixel())?;
+        (width > 0 && height > 0 && data.len() >= bytes).then_some(Self {
+            data,
+            width,
+            height,
+            format,
+        })
+    }
+
+    pub const fn width(self) -> u32 {
+        self.width
+    }
+
+    pub const fn height(self) -> u32 {
+        self.height
+    }
+
+    pub const fn format(self) -> PixelFormat {
+        self.format
+    }
+
+    /// Returns straight RGBA for one pixel (bounds checked by caller).
+    fn rgba(self, x: u32, y: u32) -> [u8; 4] {
+        let index = (y as usize * self.width as usize + x as usize) * self.format.bytes_per_pixel();
+        match self.format {
+            PixelFormat::Rgba8888 => {
+                let p = &self.data[index..index + 4];
+                [p[0], p[1], p[2], p[3]]
+            }
+            PixelFormat::Rgb565 => {
+                let v = u16::from_le_bytes([self.data[index], self.data[index + 1]]);
+                let r = ((v >> 11) & 0x1f) as u8;
+                let g = ((v >> 5) & 0x3f) as u8;
+                let b = (v & 0x1f) as u8;
+                [
+                    (r << 3) | (r >> 2),
+                    (g << 2) | (g >> 4),
+                    (b << 3) | (b >> 2),
+                    255,
+                ]
+            }
+        }
+    }
+
+    /// Premultiplied RGBA sample. Bilinear filtering interpolates premultiplied
+    /// channels so transparent edges do not pick up dark fringes.
+    fn sample(self, fx: f32, fy: f32, filter: ScaleFilter) -> [u8; 4] {
+        match filter {
+            ScaleFilter::Nearest => {
+                let x = fx.floor().clamp(0.0, self.width as f32 - 1.0) as u32;
+                let y = fy.floor().clamp(0.0, self.height as f32 - 1.0) as u32;
+                premultiply(self.rgba(x, y))
+            }
+            ScaleFilter::Bilinear => {
+                let x0f = fx.floor();
+                let y0f = fy.floor();
+                let tx = (fx - x0f).clamp(0.0, 1.0);
+                let ty = (fy - y0f).clamp(0.0, 1.0);
+                let x0 = x0f.clamp(0.0, self.width as f32 - 1.0) as u32;
+                let y0 = y0f.clamp(0.0, self.height as f32 - 1.0) as u32;
+                let x1 = (x0 + 1).min(self.width - 1);
+                let y1 = (y0 + 1).min(self.height - 1);
+                let p00 = premultiply(self.rgba(x0, y0));
+                let p10 = premultiply(self.rgba(x1, y0));
+                let p01 = premultiply(self.rgba(x0, y1));
+                let p11 = premultiply(self.rgba(x1, y1));
+                let w00 = ((1.0 - tx) * (1.0 - ty) * 255.0).round() as u32;
+                let w10 = (tx * (1.0 - ty) * 255.0).round() as u32;
+                let w01 = ((1.0 - tx) * ty * 255.0).round() as u32;
+                let w11 = (tx * ty * 255.0).round() as u32;
+                let mut out = [0u8; 4];
+                for c in 0..4 {
+                    let value = u32::from(p00[c]) * w00
+                        + u32::from(p10[c]) * w10
+                        + u32::from(p01[c]) * w01
+                        + u32::from(p11[c]) * w11;
+                    out[c] = ((value + 127) / 255).min(255) as u8;
+                }
+                out
+            }
+        }
+    }
+}
+
+fn premultiply(rgba: [u8; 4]) -> [u8; 4] {
+    let a = u32::from(rgba[3]);
+    if a == 255 {
+        return rgba;
+    }
+    [
+        ((u32::from(rgba[0]) * a + 127) / 255) as u8,
+        ((u32::from(rgba[1]) * a + 127) / 255) as u8,
+        ((u32::from(rgba[2]) * a + 127) / 255) as u8,
+        rgba[3],
+    ]
+}
+
 pub struct Canvas<'a> {
     data: &'a mut [u8],
     width: u32,
@@ -45,6 +185,45 @@ impl<'a> Canvas<'a> {
                     }
                     p[3] = 255;
                 }
+            }
+        }
+    }
+    /// Draw a borrowed image into `dst` (stretched to `dst`), clipped to the
+    /// current clip rectangle. Scaling is CPU-only nearest-neighbor or
+    /// bilinear; RGB565 is converted directly into the ARGB8888 framebuffer
+    /// without allocating a full RGBA image buffer.
+    pub fn draw_image(&mut self, image: ImageView<'_>, dst: Rect, filter: ScaleFilter) {
+        if dst.w == 0 || dst.h == 0 || image.width == 0 || image.height == 0 {
+            return;
+        }
+        let bounds = dst.intersect(self.clip);
+        if bounds.w == 0 || bounds.h == 0 {
+            return;
+        }
+        let sx_scale = image.width as f32 / dst.w as f32;
+        let sy_scale = image.height as f32 / dst.h as f32;
+        for y in bounds.y as usize..bounds.y as usize + bounds.h as usize {
+            let ly = (y as i64 - dst.y as i64) as f32 + 0.5;
+            let fy = ly * sy_scale - if filter == ScaleFilter::Bilinear { 0.5 } else { 0.0 };
+            for x in bounds.x as usize..bounds.x as usize + bounds.w as usize {
+                let lx = (x as i64 - dst.x as i64) as f32 + 0.5;
+                let fx = lx * sx_scale - if filter == ScaleFilter::Bilinear { 0.5 } else { 0.0 };
+                let sample = image.sample(fx, fy, filter);
+                let index = (y * self.width as usize + x) * 4;
+                let p = &mut self.data[index..index + 4];
+                let a = u32::from(sample[3]);
+                if a == 0 {
+                    continue;
+                }
+                let inverse = 255 - a;
+                // sample is premultiplied (R, G, B, A); framebuffer is BGRA.
+                let channels = [sample[2], sample[1], sample[0]];
+                for (dst_channel, src_channel) in p[..3].iter_mut().zip(channels) {
+                    *dst_channel =
+                        (u32::from(src_channel) + (u32::from(*dst_channel) * inverse + 127) / 255)
+                            .min(255) as u8;
+                }
+                p[3] = 255;
             }
         }
     }
@@ -371,4 +550,70 @@ mod tests {
             assert_eq!(original, split);
         }
     }
+    #[test]
+    fn rgb565_draws_directly_and_respects_clipping() {
+        // Two pixels: pure red (0xf800) and pure green (0x07e0), little-endian.
+        let data = [0x00, 0xf8, 0xe0, 0x07];
+        let image = ImageView::new(&data, 2, 1, PixelFormat::Rgb565).unwrap();
+        assert_eq!(image.width(), 2);
+        assert!(ImageView::new(&data[..3], 2, 1, PixelFormat::Rgb565).is_none());
+        let mut pixels = [17u8; 8 * 4 * 4];
+        let mut canvas = Canvas::new(&mut pixels, 8, 4).unwrap();
+        canvas.fill(Rect::new(0, 0, 8, 4), Color::rgb(1, 2, 3));
+        canvas.clip(Rect::new(2, 1, 4, 2));
+        canvas.draw_image(
+            image,
+            Rect::new(0, 0, 8, 4),
+            ScaleFilter::Nearest,
+        );
+        let px = |x: usize, y: usize| {
+            let i = (y * 8 + x) * 4;
+            [pixels[i + 2], pixels[i + 1], pixels[i], pixels[i + 3]]
+        };
+        assert_eq!(px(0, 0), [1, 2, 3, 255]);
+        assert_eq!(px(2, 1), [255, 0, 0, 255]);
+        assert_eq!(px(5, 2), [0, 255, 0, 255]);
+        assert_eq!(px(6, 1), [1, 2, 3, 255]);
+    }
+
+    #[test]
+    fn rgba_alpha_bilineal_and_nearest_compose_correctly() {
+        // 2x1 image: transparent red on the left, opaque blue on the right.
+        let data = [255, 0, 0, 0, 0, 0, 255, 255];
+        let image = ImageView::new(&data, 2, 1, PixelFormat::Rgba8888).unwrap();
+        let mut pixels = [0u8; 4 * 1 * 4];
+        let mut canvas = Canvas::new(&mut pixels, 4, 1).unwrap();
+        canvas.fill(Rect::new(0, 0, 4, 1), Color::rgb(10, 20, 30));
+        canvas.draw_image(image, Rect::new(0, 0, 4, 1), ScaleFilter::Nearest);
+        let px = |x: usize| {
+            let i = x * 4;
+            [pixels[i + 2], pixels[i + 1], pixels[i], pixels[i + 3]]
+        };
+        assert_eq!(px(0), [10, 20, 30, 255]);
+        assert_eq!(px(1), [10, 20, 30, 255]);
+        assert_eq!(px(2), [0, 0, 255, 255]);
+        assert_eq!(px(3), [0, 0, 255, 255]);
+
+        let mut blend = [0u8; 2 * 1 * 4];
+        let mut canvas = Canvas::new(&mut blend, 2, 1).unwrap();
+        canvas.fill(Rect::new(0, 0, 2, 1), Color::rgb(30, 60, 90));
+        let alpha = [255u8, 255, 255, 128];
+        let alpha_image = ImageView::new(&alpha, 1, 1, PixelFormat::Rgba8888).unwrap();
+        canvas.draw_image(alpha_image, Rect::new(0, 0, 2, 1), ScaleFilter::Bilinear);
+        // Premultiplied white at ~50% alpha over RGB(30, 60, 90), stored BGRA.
+        assert!(blend[0] > 165 && blend[0] < 180);
+        assert!(blend[1] > 150 && blend[1] < 165);
+        assert!(blend[2] > 135 && blend[2] < 150);
+        assert_eq!(blend[3], 255);
+
+        let mut smooth = [0u8; 2 * 1 * 4];
+        let mut canvas = Canvas::new(&mut smooth, 2, 1).unwrap();
+        canvas.fill(Rect::new(0, 0, 2, 1), Color::rgb(0, 0, 0));
+        let ramp = [0, 0, 0, 255, 255, 255, 255, 255];
+        let ramp_image = ImageView::new(&ramp, 2, 1, PixelFormat::Rgba8888).unwrap();
+        canvas.draw_image(ramp_image, Rect::new(0, 0, 2, 1), ScaleFilter::Bilinear);
+        assert_eq!(&smooth[..4], &[0, 0, 0, 255]);
+        assert_eq!(&smooth[4..8], &[255, 255, 255, 255]);
+    }
+
 }
