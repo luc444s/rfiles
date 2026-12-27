@@ -12,7 +12,7 @@ fn preference_path() -> Option<PathBuf> {
 pub(super) fn load() -> Theme {
     preference_path()
         .and_then(|path| load_from(&path))
-        .unwrap_or(Theme::Light)
+        .unwrap_or(Theme::Porcelain)
 }
 
 pub(super) fn save(theme: Theme) -> io::Result<()> {

@@ -1,0 +1,327 @@
+//! Real centered Settings modal: themes, view, thumbnails and default apps.
+use crate::default_apps::{DefaultApps, CATEGORIES};
+use crate::rthumb::ThumbnailQuality;
+use crate::state::{Files, Layout};
+use crate::theme::Theme;
+use crate::view::{self, ViewMode};
+use rgui_core::Rect;
+use rgui_wayland::App;
+
+pub(crate) const THEME_ROWS: usize = 4;
+pub(crate) const CONTENT_TOP: i32 = 50;
+pub(crate) const CONTENT_BOTTOM: i32 = 656;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SettingsModal {
+    pub(crate) theme_scroll: usize,
+    pub(crate) scroll: i32,
+}
+
+pub(crate) fn modal_rect(layout: &Layout) -> Rect {
+    let max_w = (layout.width - 24).max(1);
+    let max_h = (layout.height - 24).max(1);
+    let w = 520.min(max_w).max(1);
+    let h = 720.min(max_h).max(1);
+    Rect::new(
+        (layout.width - w) / 2,
+        (layout.height - h) / 2,
+        w as u32,
+        h as u32,
+    )
+}
+
+pub(crate) fn content_top(modal: Rect) -> i32 {
+    modal.y + CONTENT_TOP
+}
+
+pub(crate) fn max_scroll(modal: Rect) -> i32 {
+    let done = done_rect(modal);
+    (modal.y + CONTENT_BOTTOM - (done.y - 12)).max(0)
+}
+
+pub(crate) fn close_rect(modal: Rect) -> Rect {
+    Rect::new(modal.x + modal.w as i32 - 38, modal.y + 10, 28, 28)
+}
+
+pub(crate) fn theme_list_rect(modal: Rect) -> Rect {
+    Rect::new(modal.x + 20, modal.y + 66, modal.w.saturating_sub(40), 152)
+}
+
+pub(crate) fn theme_row_rect(modal: Rect, row: usize) -> Rect {
+    let list = theme_list_rect(modal);
+    Rect::new(list.x, list.y + (row as i32) * 38, list.w, 34)
+}
+
+pub(crate) fn view_button_rect(modal: Rect, index: usize) -> Rect {
+    let inner = modal.w.saturating_sub(40) as i32;
+    let gap = 10;
+    let width = ((inner - gap) / 2).max(0);
+    Rect::new(
+        modal.x + 20 + (index as i32) * (width + gap),
+        modal.y + 256,
+        width as u32,
+        32,
+    )
+}
+
+pub(crate) fn thumb_button_rect(modal: Rect, index: usize) -> Rect {
+    let inner = modal.w.saturating_sub(40) as i32;
+    let gap = 8;
+    let width = ((inner - gap * 3) / 4).max(0);
+    Rect::new(
+        modal.x + 20 + (index as i32) * (width + gap),
+        modal.y + 324,
+        width as u32,
+        32,
+    )
+}
+
+pub(crate) fn disk_toggle_rect(modal: Rect) -> Rect {
+    Rect::new(modal.x + 20, modal.y + 366, 160, 28)
+}
+
+pub(crate) fn disk_minus_rect(modal: Rect) -> Rect {
+    let right = modal.x + modal.w as i32 - 20;
+    Rect::new(right - 158, modal.y + 366, 28, 28)
+}
+
+pub(crate) fn disk_value_rect(modal: Rect) -> Rect {
+    let minus = disk_minus_rect(modal);
+    Rect::new(minus.x + 36, modal.y + 366, 86, 28)
+}
+
+pub(crate) fn disk_plus_rect(modal: Rect) -> Rect {
+    let value = disk_value_rect(modal);
+    Rect::new(value.x + 94, modal.y + 366, 28, 28)
+}
+
+pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
+    Rect::new(
+        modal.x + 20,
+        modal.y + 432 + index as i32 * 28,
+        modal.w.saturating_sub(40),
+        26,
+    )
+}
+
+pub(crate) fn done_rect(modal: Rect) -> Rect {
+    Rect::new(
+        modal.x + modal.w as i32 - 20 - 96,
+        modal.y + modal.h as i32 - 18 - 30,
+        96,
+        30,
+    )
+}
+
+impl Files {
+    pub(crate) fn open_settings(&mut self, app: &mut App) {
+        let current_index = (0..Theme::count())
+            .find(|index| Theme::at(*index) == Some(self.theme))
+            .unwrap_or(0);
+        let theme_scroll = current_index.saturating_sub(THEME_ROWS - 1);
+        self.default_apps = DefaultApps::load();
+        self.settings = Some(SettingsModal {
+            theme_scroll,
+            scroll: 0,
+        });
+        self.sync_overlay(app);
+        app.request_repaint(self.layout.sidebar);
+    }
+
+    pub(crate) fn close_settings(&mut self, app: &mut App) {
+        if self.settings.take().is_some() {
+            self.overlay_rect = None;
+            app.set_overlay(None);
+            app.request_repaint(self.layout.sidebar);
+        }
+    }
+
+    fn apply_theme(&mut self, app: &mut App, theme: Theme) {
+        if theme == self.theme {
+            return;
+        }
+        self.theme = theme;
+        app.set_background(theme.palette().list);
+        if let Err(error) = theme.save_preference() {
+            self.error = Some(format!("Could not save theme: {error}"));
+            self.notice = None;
+        }
+        for region in self.layout.regions() {
+            app.request_repaint(region);
+        }
+        app.request_overlay_repaint();
+    }
+
+    pub(crate) fn apply_view_mode(&mut self, app: &mut App, mode: ViewMode) {
+        if mode == self.view_mode {
+            return;
+        }
+        self.view_mode = mode;
+        if let Err(error) = mode.save_preference() {
+            self.error = Some(format!("Could not save view mode: {error}"));
+            self.notice = None;
+        }
+        if let Err(error) = view::save_zoom_preference(self.grid_zoom) {
+            self.error = Some(format!("Could not save icon size: {error}"));
+            self.notice = None;
+        }
+        self.last_click = None;
+        self.scroll = 0;
+        self.clamp_scroll();
+        self.invalidate_thumbnails(false);
+        self.sync_thumbnails(app);
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+        app.request_overlay_repaint();
+    }
+
+    pub(crate) fn handle_settings_click(&mut self, app: &mut App, x: f64, y: f64) {
+        let Some(modal) = self.settings else {
+            return;
+        };
+        let rect = modal_rect(&self.layout);
+        if !rect.contains(x, y) || close_rect(rect).contains(x, y) || done_rect(rect).contains(x, y)
+        {
+            self.close_settings(app);
+            return;
+        }
+        let content_y = y + modal.scroll as f64;
+        let hit = |r: Rect| r.contains(x, content_y);
+        if theme_list_rect(rect).contains(x, content_y) {
+            if let Some(row) =
+                (0..THEME_ROWS).find(|row| hit(theme_row_rect(rect, *row)))
+            {
+                if let Some(theme) = Theme::at(modal.theme_scroll + row) {
+                    self.apply_theme(app, theme);
+                }
+            }
+            return;
+        }
+        for index in 0..2 {
+            if hit(view_button_rect(rect, index)) {
+                let mode = if index == 0 {
+                    ViewMode::List
+                } else {
+                    ViewMode::Grid
+                };
+                self.apply_view_mode(app, mode);
+                return;
+            }
+        }
+        for (index, quality) in ThumbnailQuality::ALL.into_iter().enumerate() {
+            if hit(thumb_button_rect(rect, index)) {
+                self.cycle_thumbnail_quality(app, quality);
+                return;
+            }
+        }
+        if hit(disk_toggle_rect(rect)) {
+            self.toggle_thumbnail_disk_cache(app);
+            return;
+        }
+        if hit(disk_minus_rect(rect)) {
+            self.adjust_thumbnail_disk_bytes(app, false);
+            return;
+        }
+        if hit(disk_plus_rect(rect)) {
+            self.adjust_thumbnail_disk_bytes(app, true);
+            return;
+        }
+        for index in 0..CATEGORIES.len() {
+            if hit(app_row_rect(rect, index)) {
+                match self.default_apps.cycle(index) {
+                    Ok(name) => {
+                        self.error = None;
+                        self.notice = Some(format!("Default app: {name}"));
+                    }
+                    Err(error) => {
+                        self.error = Some(error);
+                        self.notice = None;
+                    }
+                }
+                app.request_repaint(self.layout.status);
+                app.request_overlay_repaint();
+                return;
+            }
+        }
+    }
+
+    pub(crate) fn handle_settings_key(&mut self, app: &mut App, code: u32) {
+        let Some(modal) = self.settings else {
+            return;
+        };
+        if code == 1 || code == 28 || code == 96 {
+            self.close_settings(app);
+            return;
+        }
+        let rect = modal_rect(&self.layout);
+        let max_page = max_scroll(rect);
+        if code == 104 || code == 109 {
+            let delta = if code == 104 { -80 } else { 80 };
+            let next = (modal.scroll + delta).clamp(0, max_page);
+            if next != modal.scroll {
+                if let Some(current) = self.settings.as_mut() {
+                    current.scroll = next;
+                }
+                app.request_overlay_repaint();
+            }
+            return;
+        }
+        let max_scroll = Theme::count().saturating_sub(THEME_ROWS);
+        let next = match code {
+            103 => modal.theme_scroll.saturating_sub(1),
+            108 => modal.theme_scroll.saturating_add(1).min(max_scroll),
+            _ => return,
+        };
+        if next != modal.theme_scroll {
+            if let Some(current) = self.settings.as_mut() {
+                current.theme_scroll = next;
+            }
+            app.request_overlay_repaint();
+        }
+    }
+
+    pub(crate) fn handle_settings_scroll(
+        &mut self,
+        app: &mut App,
+        x: f64,
+        y: f64,
+        dy: f64,
+    ) -> bool {
+        let Some(modal) = self.settings else {
+            return false;
+        };
+        let rect = modal_rect(&self.layout);
+        if !rect.contains(x, y) {
+            return true;
+        }
+        let theme_max = Theme::count().saturating_sub(THEME_ROWS);
+        if theme_max > 0 && theme_list_rect(rect).contains(x, y + modal.scroll as f64) {
+            let next = if dy > 0.0 {
+                modal.theme_scroll.saturating_add(1).min(theme_max)
+            } else if dy < 0.0 {
+                modal.theme_scroll.saturating_sub(1)
+            } else {
+                modal.theme_scroll
+            };
+            if next != modal.theme_scroll {
+                if let Some(current) = self.settings.as_mut() {
+                    current.theme_scroll = next;
+                }
+                app.request_overlay_repaint();
+            }
+            return true;
+        }
+        let max_page = max_scroll(rect);
+        if max_page > 0 {
+            let delta = (dy * 24.0).round() as i32;
+            let next = (modal.scroll + delta).clamp(0, max_page);
+            if next != modal.scroll {
+                if let Some(current) = self.settings.as_mut() {
+                    current.scroll = next;
+                }
+                app.request_overlay_repaint();
+            }
+        }
+        true
+    }
+}

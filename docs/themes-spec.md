@@ -3,13 +3,14 @@
 ## Scope
 
 The Settings control is anchored to the bottom of the sidebar, below the
-filesystem places. Clicking it opens a compact theme selector above the
-control; clicking it again or pressing Escape closes the selector. Selecting
-a theme applies it immediately to the current window. Clicking outside closes
-the selector and continues the original click. The visible list has four rows;
-scroll over the selector to reach any additional themes.
+filesystem places. Clicking it opens a centered modal dialog with the theme
+list and the default view mode (List or Grid). Clicking outside the dialog,
+its close button, Done, or pressing Escape closes it. Selecting a theme or
+view mode applies it immediately; the theme and view mode persist in
+`$XDG_CONFIG_HOME/rfiles/theme` and `$XDG_CONFIG_HOME/rfiles/view`. The theme
+list shows four rows; scroll over it to reach additional themes.
 
-The built-in presets are Light (default), Dark, Catppuccin (Mocha-inspired),
+The built-in presets are Porcelain (default), Dark, Catppuccin (Mocha-inspired),
 and Nord. Each lives in a separate Rust file under `src/theme/`. The palette
 changes the toolbar, sidebar, file list, headers, status bar, selection, icons,
 menus, dialogs, and the in-window drag preview. The external Wayland drag
@@ -47,11 +48,13 @@ hit-testing. Places are hidden if they would intersect the reserved footer
 or expanded selector. A window too short to fit the selector does not show
 theme choices until resized; the Settings control is visible if it fits.
 Selection repaints all four app regions and updates the background color,
-without starting a timer or creating new UI surfaces. The chosen name is
-atomically written to `$XDG_CONFIG_HOME/rfiles/theme`, or to
-`$HOME/.config/rfiles/theme` if `XDG_CONFIG_HOME` is unset or relative.
+without starting a timer or creating new UI surfaces. The chosen theme name
+is atomically written to `$XDG_CONFIG_HOME/rfiles/theme`, or to
+`$HOME/.config/rfiles/theme` if `XDG_CONFIG_HOME` is unset or relative. The
+default view mode is written similarly to `rfiles/view` and restored on the
+next launch.
 On the next launch an unknown or unavailable custom theme falls back to
-Light. If saving fails, the current window still changes theme and the
+Porcelain. If saving fails, the current window still changes theme and the
 status bar reports the error.
 
 Out of scope: importing themes at runtime, a visual color editor,

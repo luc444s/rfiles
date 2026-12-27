@@ -33,7 +33,7 @@ fn compile_themes(out: &std::path::Path) {
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();
     paths.sort();
-    let mut names: HashSet<String> = ["Light", "Dark", "Catppuccin", "Nord"]
+    let mut names: HashSet<String> = ["Porcelain", "Dark", "Catppuccin", "Nord"]
         .into_iter()
         .map(str::to_owned)
         .collect();

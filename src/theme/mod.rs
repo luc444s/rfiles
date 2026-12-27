@@ -1,7 +1,7 @@
 mod catppuccin;
 mod dark;
-mod light;
 mod nord;
+mod porcelain;
 mod preferences;
 
 use crate::state::*;
@@ -9,7 +9,7 @@ use rgui_core::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Theme {
-    Light,
+    Porcelain,
     Dark,
     Catppuccin,
     Nord,
@@ -17,7 +17,7 @@ pub(crate) enum Theme {
 }
 
 impl Theme {
-    pub(crate) const ALL: [Self; 4] = [Self::Light, Self::Dark, Self::Catppuccin, Self::Nord];
+    pub(crate) const ALL: [Self; 4] = [Self::Porcelain, Self::Dark, Self::Catppuccin, Self::Nord];
 
     pub(crate) fn count() -> usize {
         Self::ALL.len() + CUSTOM_THEMES.len()
@@ -46,7 +46,7 @@ impl Theme {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Light => "Light",
+            Self::Porcelain => "Porcelain",
             Self::Dark => "Dark",
             Self::Catppuccin => "Catppuccin",
             Self::Nord => "Nord",
@@ -56,7 +56,7 @@ impl Theme {
 
     pub(crate) fn palette(self) -> Palette {
         match self {
-            Self::Light => light::PALETTE,
+            Self::Porcelain => porcelain::PALETTE,
             Self::Dark => dark::PALETTE,
             Self::Catppuccin => catppuccin::PALETTE,
             Self::Nord => nord::PALETTE,
@@ -146,7 +146,7 @@ mod tests {
             assert_ne!(p.accent, p.side);
         }
         assert!(Theme::at(Theme::count()).is_none());
-        assert_eq!(Theme::Light.palette().list, Color::rgb(255, 255, 255));
+        assert_eq!(Theme::Porcelain.palette().list, Color::rgb(250, 250, 249));
     }
 
     #[test]
