@@ -339,6 +339,7 @@ dependencies = [
  "rfiles-rgui-fontc",
  "rfiles-rgui-wayland",
  "rfiles-rgui-win32",
+ "rfiles-rgui-x11",
  "rsearch",
  "serde_json",
  "zune-core",
@@ -379,6 +380,15 @@ dependencies = [
 name = "rfiles-rgui-win32"
 version = "0.0.1"
 dependencies = [
+ "rfiles-rgui-core",
+ "rfiles-rgui-draw",
+]
+
+[[package]]
+name = "rfiles-rgui-x11"
+version = "0.0.1"
+dependencies = [
+ "libc",
  "rfiles-rgui-core",
  "rfiles-rgui-draw",
 ]

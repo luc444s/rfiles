@@ -12,6 +12,7 @@ libc = "0.2"
 rgui-core = { package = "rfiles-rgui-core", path = "vendor/rgui-core" }
 rgui-draw = { package = "rfiles-rgui-draw", path = "vendor/rgui-draw" }
 rgui-wayland = { package = "rfiles-rgui-wayland", path = "vendor/rgui-wayland", optional = true }
+rgui-x11 = { package = "rfiles-rgui-x11", path = "vendor/rgui-x11", optional = true }
 rgui-win32 = { package = "rfiles-rgui-win32", path = "vendor/rgui-win32", optional = true }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }
 zune-jpeg = "0.5.17"
@@ -25,4 +26,5 @@ serde_json = "1"
 [features]
 default = ["wayland"]
 wayland = ["dep:rgui-wayland"]
+x11 = ["dep:rgui-x11"]
 win32 = ["dep:rgui-win32"]

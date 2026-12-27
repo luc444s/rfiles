@@ -2,5 +2,8 @@
 #[cfg(feature = "win32")]
 pub use rgui_win32::{App, InputEvent};
 
-#[cfg(not(feature = "win32"))]
+#[cfg(all(feature = "x11", not(feature = "win32")))]
+pub use rgui_x11::{App, InputEvent};
+
+#[cfg(all(not(feature = "x11"), not(feature = "win32")))]
 pub use rgui_wayland::{App, InputEvent};

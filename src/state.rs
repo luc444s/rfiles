@@ -467,6 +467,45 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
         },
     ]
 }
+pub(crate) fn menu_entries_place() -> Vec<MenuEntry> {
+    vec![
+        MenuEntry {
+            id: MenuItemId::Open,
+            label: "Open".into(),
+            enabled: true,
+            submenu: false,
+            separator: false,
+        },
+        MenuEntry {
+            id: MenuItemId::OpenNewTab,
+            label: "Open in New Tab".into(),
+            enabled: true,
+            submenu: false,
+            separator: false,
+        },
+        MenuEntry {
+            id: MenuItemId::OpenNewWindow,
+            label: "Open in New Window".into(),
+            enabled: true,
+            submenu: false,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::OpenDefault,
+            label: "Open With".into(),
+            enabled: true,
+            submenu: true,
+            separator: true,
+        },
+        MenuEntry {
+            id: MenuItemId::Properties,
+            label: "Properties".into(),
+            enabled: true,
+            submenu: false,
+            separator: false,
+        },
+    ]
+}
 pub(crate) fn menu_entries_files() -> Vec<MenuEntry> {
     vec![
         MenuEntry {
@@ -649,6 +688,9 @@ pub(crate) enum MenuItemId {
     NewFolder,
     NewWindow,
     NewTab,
+    Open,
+    OpenNewTab,
+    OpenNewWindow,
     OpenDefault,
     OpenOther,
     RunProgram,
@@ -675,6 +717,7 @@ pub(crate) struct MenuEntry {
 pub(crate) enum MenuTarget {
     Background,
     Entries,
+    Place,
 }
 pub(crate) struct Menu {
     pub(crate) x: i32,
@@ -1001,6 +1044,18 @@ mod tests {
         assert_eq!(
             labels,
             ["New Folder", "New Window", "New Tab", "Open With", "Paste", "Select All", "Properties"]
+        );
+        let entries = menu_entries_place();
+        let labels: Vec<&str> = entries.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Open",
+                "Open in New Tab",
+                "Open in New Window",
+                "Open With",
+                "Properties"
+            ]
         );
     }
     #[test]

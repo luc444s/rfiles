@@ -80,11 +80,15 @@ impl Files {
     }
 
     pub(crate) fn add_tab(&mut self, app: &mut App) {
+        let path = self.current.clone().unwrap_or_else(|| self.tabs[self.active_tab].path.clone());
+        self.add_tab_at(app, path);
+    }
+
+    pub(crate) fn add_tab_at(&mut self, app: &mut App, path: PathBuf) {
         if self.tabs.len() >= MAX_TABS {
             self.status_notice(app, "Maximum of 12 tabs");
             return;
         }
-        let path = self.current.clone().unwrap_or_else(|| self.tabs[self.active_tab].path.clone());
         let index = self.tabs.len();
         self.tabs.push(TabView::new(path));
         self.switch_tab(app, index);

@@ -376,8 +376,62 @@ impl Files {
         }
         app.request_repaint(self.layout.status);
     }
+    fn place_at(&self, x: f64, y: f64) -> Option<usize> {
+        (0..self.places.len()).find(|index| {
+            self.layout.place_visible(*index)
+                && self.layout.side_item_rect(*index).contains(x, y)
+        })
+    }
+    fn open_with_submenu(&mut self, path: &Path, run_enabled: Option<bool>) -> Vec<MenuEntry> {
+        self.default_apps = crate::default_apps::DefaultApps::load();
+        let mut submenu = Vec::new();
+        if let Some(label) = self.default_apps.default_app_label_for_path(path) {
+            submenu.push(MenuEntry {
+                id: MenuItemId::OpenDefault,
+                label,
+                enabled: true,
+                submenu: false,
+                separator: false,
+            });
+        }
+        submenu.push(MenuEntry {
+            id: MenuItemId::OpenOther,
+            label: "Other...".into(),
+            enabled: true,
+            submenu: false,
+            separator: false,
+        });
+        if let Some(enabled) = run_enabled {
+            submenu.push(MenuEntry {
+                id: MenuItemId::RunProgram,
+                label: "Run as Program".into(),
+                enabled,
+                submenu: false,
+                separator: false,
+            });
+        }
+        submenu
+    }
     pub(crate) fn open_context_menu(&mut self, app: &mut App, x: f64, y: f64) {
         if self.dialog.is_some() || self.settings.is_some() {
+            return;
+        }
+        if let Some(index) = self.place_at(x, y) {
+            let path = self.places[index].path.clone();
+            let submenu = self.open_with_submenu(&path, None);
+            self.menu = Some(Menu {
+                x: x as i32,
+                y: y as i32,
+                target: MenuTarget::Place,
+                dir: path.clone(),
+                paths: vec![path],
+                items: menu_entries_place(),
+                submenu,
+                submenu_open: false,
+                hover: None,
+                submenu_hover: None,
+            });
+            self.sync_overlay(app);
             return;
         }
         let Some(dir) = self.current.clone() else {
@@ -405,34 +459,7 @@ impl Files {
                 return;
             }
             let run_enabled = indices.len() == 1 && self.view_executable(indices[0]);
-            self.default_apps = crate::default_apps::DefaultApps::load();
-            let mut submenu = Vec::new();
-            if let Some(label) = paths
-                .first()
-                .and_then(|path| self.default_apps.default_app_label_for_path(path))
-            {
-                submenu.push(MenuEntry {
-                    id: MenuItemId::OpenDefault,
-                    label,
-                    enabled: true,
-                    submenu: false,
-                    separator: false,
-                });
-            }
-            submenu.push(MenuEntry {
-                id: MenuItemId::OpenOther,
-                label: "Other...".into(),
-                enabled: true,
-                submenu: false,
-                separator: false,
-            });
-            submenu.push(MenuEntry {
-                id: MenuItemId::RunProgram,
-                label: "Run as Program".into(),
-                enabled: run_enabled,
-                submenu: false,
-                separator: false,
-            });
+            let submenu = self.open_with_submenu(&paths[0], Some(run_enabled));
             self.menu = Some(Menu {
                 x: x as i32,
                 y: y as i32,
@@ -447,24 +474,7 @@ impl Files {
             });
         } else if view::viewport(&self.layout, self.view_mode).contains(x, y) {
             let paste = self.clipboard.as_ref().is_some_and(|c| !c.paths.is_empty());
-            self.default_apps = crate::default_apps::DefaultApps::load();
-            let mut submenu = Vec::new();
-            if let Some(label) = self.default_apps.default_app_label_for_path(&dir) {
-                submenu.push(MenuEntry {
-                    id: MenuItemId::OpenDefault,
-                    label,
-                    enabled: true,
-                    submenu: false,
-                    separator: false,
-                });
-            }
-            submenu.push(MenuEntry {
-                id: MenuItemId::OpenOther,
-                label: "Other...".into(),
-                enabled: true,
-                submenu: false,
-                separator: false,
-            });
+            let submenu = self.open_with_submenu(&dir, None);
             self.menu = Some(Menu {
                 x: x as i32,
                 y: y as i32,
@@ -512,6 +522,21 @@ impl Files {
             }
             MenuItemId::NewTab => {
                 self.add_tab(app);
+            }
+            MenuItemId::Open => {
+                if let Some(path) = paths.first().cloned() {
+                    self.navigate(app, path, Action::Normal);
+                }
+            }
+            MenuItemId::OpenNewTab => {
+                if let Some(path) = paths.first().cloned() {
+                    self.add_tab_at(app, path);
+                }
+            }
+            MenuItemId::OpenNewWindow => {
+                if let Some(path) = paths.first().cloned() {
+                    self.open_new_window_at(app, Some(&path));
+                }
             }
             MenuItemId::OpenDefault => {
                 self.open_paths_default(app, paths);
@@ -1624,9 +1649,13 @@ impl Files {
         }
     }
     fn open_new_window(&mut self, app: &mut App) {
+        let dir = self.current.clone();
+        self.open_new_window_at(app, dir.as_deref());
+    }
+    fn open_new_window_at(&mut self, app: &mut App, dir: Option<&Path>) {
         let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rfiles"));
         let mut command = Command::new(executable);
-        if let Some(dir) = self.current.as_ref() {
+        if let Some(dir) = dir {
             command.arg(dir);
         }
         match command.spawn() {
