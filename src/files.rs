@@ -41,14 +41,11 @@ impl Files {
         if self.begin_scrollbar_drag(app, x, y) {
             return;
         }
-        if self.menu.is_none() && self.dialog.is_none() && self.settings.is_none() {
-            app.set_wake_deadline(Some(started + Duration::from_millis(600)));
-        }
+        self.arm_key_wake(app);
     }
 
     pub(crate) fn handle_touch_move(&mut self, app: &mut App, x: f64, y: f64) {
         if self.scrollbar_drag.is_some() {
-            app.set_wake_deadline(None);
             self.update_scrollbar_drag(app, y);
             return;
         }
@@ -69,7 +66,6 @@ impl Files {
         let activated = gesture.activated;
         match motion {
             TouchMotion::Scroll(delta) => {
-                app.set_wake_deadline(None);
                 self.drag = None;
                 self.last_click = None;
                 self.clear_ghost(app);
@@ -80,7 +76,6 @@ impl Files {
                 }
             }
             TouchMotion::Move => {
-                app.set_wake_deadline(None);
                 if in_settings {
                     return;
                 }
@@ -100,15 +95,14 @@ impl Files {
 
     pub(crate) fn handle_touch_up(&mut self, app: &mut App) {
         if self.scrollbar_drag.take().is_some() {
-            app.set_wake_deadline(None);
             self.touch = None;
+            self.show_scrollbar(app);
             return;
         }
         // An Up can arrive in the same Wayland batch as the timer expiry.
         if self.touch.as_ref().is_some_and(TouchGesture::should_long_press) {
             self.handle_touch_timeout(app);
         }
-        app.set_wake_deadline(None);
         if let Some(gesture) = self.touch.take() {
             if gesture.long_pressed || gesture.scrolling {
                 return;
@@ -123,9 +117,9 @@ impl Files {
     }
 
     pub(crate) fn handle_touch_cancel(&mut self, app: &mut App) {
-        app.set_wake_deadline(None);
         self.touch = None;
         self.scrollbar_drag = None;
+        self.arm_key_wake(app);
         self.drag = None;
         self.clear_ghost(app);
         self.request_drag_repaint(app);
@@ -136,7 +130,7 @@ impl Files {
             if gesture.should_long_press() {
                 gesture.long_pressed = true;
                 let (x, y) = gesture.last;
-                app.set_wake_deadline(None);
+                self.arm_key_wake(app);
                 self.handle_right_click(app, x, y);
             }
         }
@@ -879,7 +873,7 @@ impl Files {
                             .map(|name| name.to_string_lossy().into_owned())
                             .unwrap_or_default();
                         self.select_single(row);
-                        self.ensure_visible(row);
+                        self.ensure_visible(app, row);
                         let len = name.chars().count();
                         self.inline_edit = Some(InlineEdit {
                             path: target,
@@ -913,6 +907,7 @@ impl Files {
             self.last_click = None;
             self.sync_thumbnails(app);
             app.request_repaint(self.layout.list);
+            self.show_scrollbar(app);
         }
     }
     fn scrollbar_geometry(&self) -> Option<view::ScrollbarGeometry> {
@@ -924,6 +919,9 @@ impl Files {
         )
     }
     pub(crate) fn begin_scrollbar_drag(&mut self, app: &mut App, x: f64, y: f64) -> bool {
+        if self.scrollbar_visible_until.is_none() {
+            return false;
+        }
         let Some(geo) = self.scrollbar_geometry() else {
             return false;
         };
@@ -962,6 +960,7 @@ impl Files {
             self.last_click = None;
             self.sync_thumbnails(app);
             app.request_repaint(self.layout.list);
+            self.show_scrollbar(app);
         }
     }
     fn apply_scrollbar_drag(&mut self, app: &mut App, y: f64, geo: view::ScrollbarGeometry) {
@@ -976,9 +975,11 @@ impl Files {
             self.last_click = None;
             self.sync_thumbnails(app);
             app.request_repaint(self.layout.list);
+            self.show_scrollbar(app);
         }
     }
-    pub(crate) fn ensure_visible(&mut self, index: usize) {
+    pub(crate) fn ensure_visible(&mut self, app: &mut App, index: usize) {
+        let before = self.scroll;
         let top = view::item_top(&self.layout, self.view_mode, index, self.grid_zoom);
         let bottom = top + view::item_height(self.view_mode, self.grid_zoom);
         let view_top = self.scroll;
@@ -990,6 +991,9 @@ impl Files {
             self.scroll = bottom - viewport_h;
         }
         self.clamp_scroll();
+        if self.scroll != before {
+            self.show_scrollbar(app);
+        }
     }
     pub(crate) fn selection_changed(&self, app: &mut App) {
         app.request_repaint(self.layout.list);
@@ -1131,7 +1135,7 @@ impl Files {
         } else {
             self.select_single(index);
         }
-        self.ensure_visible(index);
+        self.ensure_visible(app, index);
         self.sync_thumbnails(app);
         self.selection_changed(app);
     }
@@ -1354,7 +1358,7 @@ impl Files {
             .find(|row| self.view_path(*row).as_deref() == Some(from.as_path()))
         {
             self.select_single(row);
-            self.ensure_visible(row);
+            self.ensure_visible(app, row);
         }
         let len = name.chars().count();
         self.inline_edit = Some(InlineEdit {
@@ -1678,6 +1682,7 @@ impl Files {
     }
     pub(crate) fn handle_pointer_up(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
         if self.scrollbar_drag.take().is_some() {
+            self.show_scrollbar(app);
             return;
         }
         if let Some(edit) = self.inline_edit.as_mut() {
@@ -2402,7 +2407,7 @@ impl Files {
                 self.selection_changed(app);
             } else if shift {
                 self.select_range(row);
-                self.ensure_visible(row);
+                self.ensure_visible(app, row);
                 self.selection_changed(app);
             } else if self.selected.contains(&row) {
                 collapse = Some(row);
@@ -2501,6 +2506,9 @@ impl Files {
     }
     fn arm_key_wake(&self, app: &mut App) {
         let mut deadline = self.held_key.map(|held| held.next_due);
+        if let Some(due) = self.scrollbar_visible_until {
+            deadline = Some(deadline.map_or(due, |current| current.min(due)));
+        }
         if let Some(gesture) = &self.touch {
             if !gesture.long_pressed
                 && !gesture.scrolling
@@ -2515,6 +2523,37 @@ impl Files {
         }
         app.set_wake_deadline(deadline);
     }
+    fn show_scrollbar(&mut self, app: &mut App) {
+        let now = Instant::now();
+        let was_visible = self
+            .scrollbar_visible_until
+            .is_some_and(|deadline| deadline > now);
+        self.scrollbar_visible_until = Some(now + Duration::from_millis(1200));
+        if !was_visible {
+            app.request_repaint(self.layout.list);
+        }
+        self.arm_key_wake(app);
+    }
+
+    pub(crate) fn handle_scrollbar_timeout(&mut self, app: &mut App) {
+        let Some(deadline) = self.scrollbar_visible_until else {
+            return;
+        };
+        let now = Instant::now();
+        if self.scrollbar_drag.is_some() {
+            self.scrollbar_visible_until = Some(now + Duration::from_millis(1200));
+            self.arm_key_wake(app);
+            return;
+        }
+        if now >= deadline {
+            self.scrollbar_visible_until = None;
+            self.arm_key_wake(app);
+            app.request_repaint(self.layout.list);
+        } else {
+            self.arm_key_wake(app);
+        }
+    }
+
     pub(crate) fn handle_key_repeat_timeout(&mut self, app: &mut App) {
         let Some(held) = self.held_key else {
             return;
@@ -2776,7 +2815,8 @@ impl Files {
         }
     }
     pub(crate) fn handle_resize(&mut self, app: &mut App, width: u32, height: u32) {
-        app.set_wake_deadline(None);
+        self.scrollbar_visible_until = None;
+        self.arm_key_wake(app);
         self.touch = None;
         self.close_popups(app);
         self.drag = None;

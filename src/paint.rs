@@ -727,6 +727,9 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
 }
 
 fn draw_file_scrollbar(state: &Files, p: &mut Painter<'_, '_>) {
+    if state.scrollbar_visible_until.is_none() {
+        return;
+    }
     let Some(geo) = view::scrollbar(
         &state.layout,
         state.view_mode,

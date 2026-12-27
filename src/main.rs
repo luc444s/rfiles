@@ -242,6 +242,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cursor: None,
         scroll: 0,
         scrollbar_drag: None,
+        scrollbar_visible_until: None,
         editing: false,
         edit_text: String::new(),
         inline_edit: None,
@@ -348,6 +349,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         |state, app| {
             state.handle_key_repeat_timeout(app);
             state.handle_touch_timeout(app);
+            state.handle_scrollbar_timeout(app);
             let mut drain = [0u8; 64];
             loop {
                 match state.wake_reader.read(&mut drain) {

@@ -776,6 +776,7 @@ pub(crate) struct Files {
     pub(crate) cursor: Option<usize>,
     pub(crate) scroll: i32,
     pub(crate) scrollbar_drag: Option<ScrollbarDrag>,
+    pub(crate) scrollbar_visible_until: Option<Instant>,
     pub(crate) editing: bool,
     pub(crate) edit_text: String,
     pub(crate) inline_edit: Option<InlineEdit>,

@@ -47,7 +47,7 @@ impl Files {
             }
             self.last_click = None;
             if let Some(index) = self.cursor {
-                self.ensure_visible(index);
+                self.ensure_visible(app, index);
             } else {
                 self.clamp_scroll();
             }
