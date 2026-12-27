@@ -2,7 +2,7 @@ use super::{rgb, Palette};
 
 pub(super) const PALETTE: Palette = Palette {
     top: rgb(22, 24, 29),
-    side: rgb(29, 32, 39),
+    side: rgb(20, 22, 27),
     list: rgb(16, 18, 22),
     status: rgb(22, 24, 29),
     border: rgb(42, 46, 56),
