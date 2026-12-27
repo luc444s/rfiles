@@ -88,6 +88,30 @@ impl Painter<'_, '_> {
         self.fill(x, y, t, h, color);
         self.fill(x + w - t, y, t, h, color);
     }
+    pub(crate) fn rounded_border(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: u32,
+        t: i32,
+        color: Color,
+        inside: Color,
+    ) {
+        if w <= 0 || h <= 0 || t <= 0 {
+            return;
+        }
+        self.rounded(x, y, w, h, radius, color);
+        self.rounded(
+            x + t,
+            y + t,
+            (w - 2 * t).max(0),
+            (h - 2 * t).max(0),
+            radius.saturating_sub(t as u32),
+            inside,
+        );
+    }
     fn text(&mut self, font: &Strike<'_>, x: i32, baseline: i32, text: &str, color: Color) {
         if text.is_empty() {
             return;
@@ -591,7 +615,16 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                 },
             );
             if state.editing {
-                p.border_rect(path.x, path.y, path.w as i32, path.h as i32, 1, ACCENT);
+                p.rounded_border(
+                    path.x,
+                    path.y,
+                    path.w as i32,
+                    path.h as i32,
+                    8,
+                    1,
+                    ACCENT,
+                    Color::rgb(255, 255, 255),
+                );
             }
             if state.editing {
                 let mut cutoff = 0;
@@ -747,13 +780,15 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
             },
         );
         if state.search.open {
-            p.border_rect(
+            p.rounded_border(
                 field.x,
                 field.y,
                 field.w as i32,
                 field.h as i32,
+                8,
                 1,
                 ACCENT,
+                Color::rgb(255, 255, 255),
             );
         }
         let text_x = field.x + 9;
@@ -966,7 +1001,16 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
             7,
             Color::rgb(255, 255, 255),
         );
-        p.border_rect(field.x, field.y, field.w as i32, field.h as i32, 1, ACCENT);
+        p.rounded_border(
+            field.x,
+            field.y,
+            field.w as i32,
+            field.h as i32,
+            7,
+            1,
+            ACCENT,
+            Color::rgb(255, 255, 255),
+        );
         let mut cutoff = 0;
         let cursor = "|";
         while p.text_width(&fonts.body, &dialog.text[cutoff..]) + p.text_width(&fonts.body, cursor)
@@ -1046,7 +1090,16 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
             p.rounded(item.x, item.y, item.w as i32, item.h as i32, 7, SELECT);
         }
         if drop {
-            p.border_rect(item.x, item.y, item.w as i32, item.h as i32, 1, ACCENT);
+            p.rounded_border(
+                item.x,
+                item.y,
+                item.w as i32,
+                item.h as i32,
+                7,
+                1,
+                ACCENT,
+                SELECT,
+            );
         }
         draw_side_icon(p, item.x + 8, item.y + 6, place.label);
         p.text_fit(
@@ -1162,7 +1215,16 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             if selected { SELECT } else { FIELD },
         );
         if selected {
-            p.border_rect(rect.x, rect.y, rect.w as i32, rect.h as i32, 1, ACCENT);
+            p.rounded_border(
+                rect.x,
+                rect.y,
+                rect.w as i32,
+                rect.h as i32,
+                8,
+                1,
+                ACCENT,
+                SELECT,
+            );
         }
         let svg = match mode {
             ViewMode::List => ICON_LIST,
@@ -1202,7 +1264,16 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             if selected { SELECT } else { FIELD },
         );
         if selected {
-            p.border_rect(rect.x, rect.y, rect.w as i32, rect.h as i32, 1, ACCENT);
+            p.rounded_border(
+                rect.x,
+                rect.y,
+                rect.w as i32,
+                rect.h as i32,
+                8,
+                1,
+                ACCENT,
+                SELECT,
+            );
         }
         let ink = if selected { ACCENT } else { TEXT };
         let label = quality.label();
@@ -1226,13 +1297,15 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         if disk_on { SELECT } else { FIELD },
     );
     if disk_on {
-        p.border_rect(
+        p.rounded_border(
             toggle.x,
             toggle.y,
             toggle.w as i32,
             toggle.h as i32,
+            7,
             1,
             ACCENT,
+            SELECT,
         );
     }
     let disk_label = if disk_on { "Disk cache: On" } else { "Disk cache: Off" };
@@ -1507,7 +1580,7 @@ fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
             p.rounded(x, y, w, h, 8, Color::rgb(244, 247, 252));
         }
         if drop {
-            p.border_rect(x, y, w, h, 1, ACCENT);
+            p.rounded_border(x, y, w, h, 8, 1, ACCENT, SELECT);
         }
         let icon_size = view::icon_size(state.grid_zoom);
         let icon_cx = x + w / 2;
@@ -1620,8 +1693,16 @@ fn draw_inline_textbox(
     if w <= 0 || h <= 0 {
         return;
     }
-    p.rounded(x, y, w, h, 5, Color::rgb(255, 255, 255));
-    p.border_rect(x, y, w, h, 1, ACCENT);
+    p.rounded_border(
+        x,
+        y,
+        w,
+        h,
+        5,
+        1,
+        ACCENT,
+        Color::rgb(255, 255, 255),
+    );
     let max_w = (w - 10).max(0);
     let caret_w = 1;
     let (first, last) =
@@ -2044,14 +2125,15 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
                 TEXT
             },
         );
-        p.rounded(cancel.x, cancel.y, cancel.w as i32, cancel.h as i32, 8, FIELD);
-        p.border_rect(
+        p.rounded_border(
             cancel.x,
             cancel.y,
             cancel.w as i32,
             cancel.h as i32,
+            8,
             1,
             BORDER,
+            FIELD,
         );
         let cancel_w = p.text_width(&fonts.body, "Cancel");
         p.text(
