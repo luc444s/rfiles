@@ -26,6 +26,7 @@ mod tabs;
 mod theme;
 mod view;
 mod thumbnail_ui;
+mod titlebar;
 mod zoom;
 mod sys;
 mod wake { pub use rfiles::wake::*; }
@@ -222,6 +223,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         places: fs::places(),
         theme,
         window_bar,
+        titlebar: titlebar::TitlebarConfig::load_preference(),
         settings: None,
         view_mode: view::ViewMode::load_preference(),
         grid_zoom: view::load_zoom_preference(),

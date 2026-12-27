@@ -218,12 +218,7 @@ impl Layout {
     pub(crate) fn close_rect(&self) -> Rect {
         Rect::new((self.width - 38).max(0), self.top.y + 3, 28, 29)
     }
-    pub(crate) fn maximize_rect(&self) -> Rect {
-        Rect::new((self.width - 68).max(0), self.top.y + 3, 28, 29)
-    }
-    pub(crate) fn minimize_rect(&self) -> Rect {
-        Rect::new((self.width - 98).max(0), self.top.y + 3, 28, 29)
-    }
+
     pub(crate) fn search_area(&self) -> Rect {
         let left = 150;
         let right = (self.width - 12).max(left);
@@ -762,6 +757,7 @@ pub(crate) struct Files {
     pub(crate) places: Vec<Place>,
     pub(crate) theme: Theme,
     pub(crate) window_bar: crate::window_bar::WindowBar,
+    pub(crate) titlebar: crate::titlebar::TitlebarConfig,
     pub(crate) settings: Option<crate::settings::SettingsModal>,
     pub(crate) view_mode: crate::view::ViewMode,
     pub(crate) grid_zoom: usize,

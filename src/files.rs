@@ -2318,22 +2318,25 @@ impl Files {
             app.request_repaint(self.layout.top);
         }
         if !self.window_bar.is_native() {
-            if self.layout.minimize_rect().contains(x, y) {
-                app.minimize();
+            use crate::titlebar::TitlebarAction;
+            for action in self.titlebar.controls.clone() {
+                let rect = self.titlebar.control_rect(&self.layout, action);
+                if !rect.contains(x, y) {
+                    continue;
+                }
+                match action {
+                    TitlebarAction::Minimize => app.minimize(),
+                    TitlebarAction::Maximize => app.toggle_maximize(),
+                    TitlebarAction::Close => {
+                        if self.picker.is_some() {
+                            self.picker_cancel(app);
+                        } else {
+                            app.close();
+                        }
+                    }
+                }
                 return;
             }
-            if self.layout.maximize_rect().contains(x, y) {
-                app.toggle_maximize();
-                return;
-            }
-        }
-        if !self.window_bar.is_native() && self.layout.close_rect().contains(x, y) {
-            if self.picker.is_some() {
-                self.picker_cancel(app);
-            } else {
-                app.close();
-            }
-            return;
         }
         if self.handle_tab_click(app, x, y) {
             return;

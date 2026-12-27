@@ -8,7 +8,7 @@ impl Files {
     pub(crate) fn update_move_zone(&self, app: &mut App) {
         let add = self.layout.tab_add_rect(self.active_tab, self.tabs.len());
         let left = add.x + add.w as i32 + 4;
-        let right = self.layout.minimize_rect().x - 4;
+        let right = self.titlebar.controls_left(&self.layout);
         let zone = (right > left).then(|| {
             Rect::new(
                 left,

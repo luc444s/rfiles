@@ -1161,32 +1161,26 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
 }
 
 fn draw_close(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout) {
-    if !state.window_bar.is_native() {
-        let minimize = l.minimize_rect();
-        if p.intersects(minimize.x, minimize.y, minimize.w as i32, minimize.h as i32) {
-            let cx = minimize.x + minimize.w as i32 / 2;
-            let cy = minimize.y + minimize.h as i32 / 2;
-            p.circle(cx - 14, cy - 14, 28, CLOSE_BG);
-            p.fill(cx - 5, cy + 4, 10, 2, CLOSE_INK);
+    for action in state.titlebar.controls.clone() {
+        let rect = state.titlebar.control_rect(l, action);
+        if rect.w == 0 || !p.intersects(rect.x, rect.y, rect.w as i32, rect.h as i32) {
+            continue;
         }
-        let maximize = l.maximize_rect();
-        if p.intersects(maximize.x, maximize.y, maximize.w as i32, maximize.h as i32) {
-            let cx = maximize.x + maximize.w as i32 / 2;
-            let cy = maximize.y + maximize.h as i32 / 2;
-            p.circle(cx - 14, cy - 14, 28, CLOSE_BG);
-            p.border_rect(cx - 5, cy - 5, 10, 9, 1, CLOSE_INK);
+        let cx = rect.x + rect.w as i32 / 2;
+        let cy = rect.y + rect.h as i32 / 2;
+        p.circle(cx - 14, cy - 14, 28, CLOSE_BG);
+        match action {
+            crate::titlebar::TitlebarAction::Minimize => {
+                p.fill(cx - 5, cy + 4, 10, 2, CLOSE_INK);
+            }
+            crate::titlebar::TitlebarAction::Maximize => {
+                p.border_rect(cx - 5, cy - 5, 10, 9, 1, CLOSE_INK);
+            }
+            crate::titlebar::TitlebarAction::Close => {
+                draw_x(p, cx as f32, cy as f32, 17.0, CLOSE_INK);
+            }
         }
     }
-    let close = l.close_rect();
-    if !p.intersects(close.x, close.y, close.w as i32, close.h as i32) {
-        return;
-    }
-    let diameter = 28.min(close.w as i32).min(close.h as i32);
-    let cx = close.x + close.w as i32 / 2;
-    let cy = close.y + close.h as i32 / 2;
-    p.circle(cx - diameter / 2, cy - diameter / 2, diameter, CLOSE_BG);
-    draw_x(p, cx as f32, cy as f32, 17.0, CLOSE_INK);
-    let _ = state;
 }
 
 fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
@@ -1631,6 +1625,66 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 label,
                 TEXT,
             );
+        }
+        p.fill(r.x + 20, r.y + 996, r.w.saturating_sub(40) as i32, 1, BORDER);
+        p.text(&fonts.small, r.x + 24, r.y + 1016, "CUSTOM TITLEBAR", TEXT);
+        p.text_fit_right(
+            &fonts.small,
+            r.x + r.w as i32 - 24,
+            r.y + 1016,
+            "Add, remove or reorder controls",
+            300,
+            MUTED,
+        );
+        for (index, action) in crate::titlebar::TitlebarAction::ALL.into_iter().enumerate() {
+            let row = settings::titlebar_row_rect(r, index);
+            p.rounded(row.x, row.y, row.w as i32, row.h as i32, 7, FIELD);
+            p.text(
+                &fonts.small,
+                row.x + 12,
+                row.y + 19,
+                action.label(),
+                TEXT,
+            );
+            let toggle = settings::titlebar_toggle_rect(r, index);
+            let enabled = state.titlebar.enabled(action);
+            p.rounded(
+                toggle.x,
+                toggle.y,
+                toggle.w as i32,
+                toggle.h as i32,
+                6,
+                if enabled { SELECT } else { CLOSE_BG },
+            );
+            let toggle_label = if enabled { "Remove" } else { "Add" };
+            let tw = p.text_width(&fonts.small, toggle_label);
+            p.text(
+                &fonts.small,
+                toggle.x + (toggle.w as i32 - tw) / 2,
+                toggle.y + 16,
+                toggle_label,
+                TEXT,
+            );
+            let left = settings::titlebar_left_rect(r, index);
+            let right = settings::titlebar_right_rect(r, index);
+            for (arrow, rect) in [("<", left), (">", right)] {
+                p.rounded(
+                    rect.x,
+                    rect.y,
+                    rect.w as i32,
+                    rect.h as i32,
+                    6,
+                    if enabled { FIELD } else { CLOSE_BG },
+                );
+                let aw = p.text_width(&fonts.body, arrow);
+                p.text(
+                    &fonts.body,
+                    rect.x + (rect.w as i32 - aw) / 2,
+                    rect.y + 17,
+                    arrow,
+                    if enabled { TEXT } else { FAINT },
+                );
+            }
         }
     }
 

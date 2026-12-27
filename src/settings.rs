@@ -10,7 +10,7 @@ use crate::gui::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 62;
-pub(crate) const CONTENT_BOTTOM: i32 = 1000;
+pub(crate) const CONTENT_BOTTOM: i32 = 1170;
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
@@ -151,6 +151,30 @@ pub(crate) fn window_bar_button_rect(modal: Rect, index: usize) -> Rect {
         width as u32,
         32,
     )
+}
+
+pub(crate) fn titlebar_row_rect(modal: Rect, index: usize) -> Rect {
+    Rect::new(
+        modal.x + 20,
+        modal.y + 1028 + index as i32 * 36,
+        modal.w.saturating_sub(40),
+        30,
+    )
+}
+
+pub(crate) fn titlebar_toggle_rect(modal: Rect, index: usize) -> Rect {
+    let row = titlebar_row_rect(modal, index);
+    Rect::new(row.x + row.w as i32 - 12 - 76, row.y + 4, 76, 22)
+}
+
+pub(crate) fn titlebar_left_rect(modal: Rect, index: usize) -> Rect {
+    let toggle = titlebar_toggle_rect(modal, index);
+    Rect::new(toggle.x - 70, toggle.y, 30, 22)
+}
+
+pub(crate) fn titlebar_right_rect(modal: Rect, index: usize) -> Rect {
+    let toggle = titlebar_toggle_rect(modal, index);
+    Rect::new(toggle.x - 36, toggle.y, 30, 22)
 }
 
 pub(crate) fn font_control_rect(modal: Rect) -> Rect {
@@ -349,6 +373,16 @@ impl Files {
         app.request_repaint(self.layout.status);
     }
 
+    fn commit_titlebar(&mut self, app: &mut App) {
+        if let Err(error) = self.titlebar.save_preference() {
+            self.error = Some(format!("Could not save titlebar controls: {error}"));
+            self.notice = None;
+        }
+        self.update_move_zone(app);
+        app.request_repaint(self.layout.top);
+        app.request_overlay_repaint();
+    }
+
     fn adjust_scroll_speed(&mut self, app: &mut App, delta: i32) {
         let next = (self.scroll_speed as i32 + delta).clamp(
             crate::scroll::MIN_SPEED as i32,
@@ -535,6 +569,25 @@ impl Files {
         for (index, bar) in crate::window_bar::WindowBar::ALL.into_iter().enumerate() {
             if hit(window_bar_button_rect(rect, index)) {
                 self.apply_window_bar(app, bar);
+                return;
+            }
+        }
+        for (index, action) in crate::titlebar::TitlebarAction::ALL.into_iter().enumerate() {
+            if hit(titlebar_toggle_rect(rect, index)) {
+                self.titlebar.toggle(action);
+                self.commit_titlebar(app);
+                return;
+            }
+            if hit(titlebar_left_rect(rect, index)) {
+                if self.titlebar.move_left(action) {
+                    self.commit_titlebar(app);
+                }
+                return;
+            }
+            if hit(titlebar_right_rect(rect, index)) {
+                if self.titlebar.move_right(action) {
+                    self.commit_titlebar(app);
+                }
                 return;
             }
         }
