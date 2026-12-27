@@ -162,6 +162,9 @@ mod tests {
             executable: false,
             size,
             modified: size,
+            dev: 1,
+            ino: 1,
+            modified_nsec: 0,
         }
     }
 
@@ -197,6 +200,9 @@ mod tests {
             executable: false,
             size: Some(3),
             modified: None,
+            dev: 1,
+            ino: 1,
+            modified_nsec: 0,
         };
         assert_eq!(item.display(), shown);
         assert_eq!(item.name.as_bytes(), b"bad-\xff-name");

@@ -483,11 +483,21 @@ impl App {
             self.motion_scratch.clear();
             std::mem::swap(&mut self.state.motions, &mut self.motion_scratch);
             std::mem::swap(&mut self.state.scrolls, &mut self.scroll_scratch);
+            let scroll_ctrl = self.state.modifiers & 4 != 0;
             for i in 0..self.scroll_scratch.len() {
                 let dy = self.scroll_scratch[i];
                 let x = self.state.pointer.0;
                 let y = self.state.pointer.1;
-                on_event(state, InputEvent::Scroll { x, y, dy }, &mut self);
+                on_event(
+                    state,
+                    InputEvent::Scroll {
+                        x,
+                        y,
+                        dy,
+                        ctrl: scroll_ctrl,
+                    },
+                    &mut self,
+                );
             }
             self.scroll_scratch.clear();
             std::mem::swap(&mut self.state.right_presses, &mut self.right_scratch);

@@ -4,6 +4,7 @@
 use crate::fs::Entry;
 use rfiles::rsearch;
 use crate::state::*;
+use crate::view::{self, ViewMode};
 use rgui_wayland::App;
 use std::{
     path::PathBuf,
@@ -56,7 +57,7 @@ impl Files {
         self.search_highlight.clear();
         self.clear_search_selection();
         self.repaint_search(app);
-        app.request_repaint(self.layout.rows);
+        app.request_repaint(view::viewport(&self.layout, self.view_mode));
     }
 
     pub(crate) fn close_search(&mut self, app: &mut App) {
@@ -81,8 +82,9 @@ impl Files {
             self.clear_search_selection();
         }
         self.clamp_scroll();
+        self.sync_thumbnails(app);
         self.repaint_search(app);
-        app.request_repaint(self.layout.rows);
+        app.request_repaint(view::viewport(&self.layout, self.view_mode));
         // The worker allocates its corpus in a short-lived thread and the
         // main thread drops it on close. Return free glibc arena pages once,
         // only on explicit close, to avoid retaining search high-water pages.
@@ -105,8 +107,9 @@ impl Files {
         } else {
             self.schedule_recursive_search(app);
         }
+        self.sync_thumbnails(app);
         self.repaint_search(app);
-        app.request_repaint(self.layout.rows);
+        app.request_repaint(view::viewport(&self.layout, self.view_mode));
     }
 
     fn schedule_recursive_search(&mut self, app: &mut App) {
@@ -114,7 +117,7 @@ impl Files {
         if self.search.query.is_empty() {
             self.search.recursive = RecursiveSearch::default();
             self.repaint_search(app);
-            app.request_repaint(self.layout.rows);
+            app.request_repaint(view::viewport(&self.layout, self.view_mode));
             return;
         }
         let Some(root) = self.current.clone() else {
@@ -178,7 +181,7 @@ impl Files {
             self.search.error = Some(format!("Could not start search: {error}"));
         }
         self.repaint_search(app);
-        app.request_repaint(self.layout.rows);
+        app.request_repaint(view::viewport(&self.layout, self.view_mode));
     }
 
     pub(crate) fn handle_search_result(&mut self, app: &mut App, result: rsearch::JobResult) {
@@ -217,7 +220,7 @@ impl Files {
             self.search.searching = false;
             self.clear_search_selection();
             self.repaint_search(app);
-            app.request_repaint(self.layout.rows);
+            app.request_repaint(view::viewport(&self.layout, self.view_mode));
         }
     }
 
@@ -239,7 +242,7 @@ impl Files {
             self.schedule_recursive_search(app);
         }
         self.repaint_search(app);
-        app.request_repaint(self.layout.rows);
+        app.request_repaint(view::viewport(&self.layout, self.view_mode));
     }
 
     pub(crate) fn handle_search_click(&mut self, app: &mut App, x: f64, y: f64) -> bool {
@@ -320,14 +323,13 @@ impl Files {
                 return;
             }
             68 if shift && !ctrl && !alt => {
-                let x = self.layout.rows.x as f64 + 24.0;
+                let viewport = view::viewport(&self.layout, self.view_mode);
+                let x = viewport.x as f64 + 24.0;
                 let y = if let Some(index) = self.cursor {
-                    self.layout.rows.y as f64
-                        + index as f64 * ROW_H as f64
-                        - self.scroll as f64
-                        + 10.0
+                    let rect = view::item_rect(&self.layout, self.view_mode, index, self.scroll, self.grid_zoom);
+                    rect.y as f64 + rect.h as f64 * 0.5
                 } else {
-                    self.layout.rows.y as f64 + 120.0
+                    viewport.y as f64 + 120.0
                 };
                 self.open_context_menu(app, x, y);
                 return;
@@ -337,15 +339,35 @@ impl Files {
         if ctrl || alt {
             return;
         }
-        let page = (self.layout.rows.h as usize / ROW_H as usize).max(1) as i32;
+        let page = view::page_step(&self.layout, self.view_mode, self.grid_zoom);
         let current = self.cursor.unwrap_or(0) as i32;
         let last = self.view_len().saturating_sub(1) as i32;
         match code {
+            103 | 108 | 105 | 106 if self.view_mode == ViewMode::Grid => {
+                if let Some(next) = view::grid_move(
+                    &self.layout,
+                    self.cursor.unwrap_or(0),
+                    code,
+                    self.view_len(),
+                    self.grid_zoom,
+                ) {
+                    self.move_cursor(next as i32, shift, app);
+                }
+                return;
+            }
             103 => {
                 self.move_cursor(current.saturating_sub(1), shift, app);
                 return;
             }
             108 => {
+                self.move_cursor(current.saturating_add(1), shift, app);
+                return;
+            }
+            105 => {
+                self.move_cursor(current.saturating_sub(1), shift, app);
+                return;
+            }
+            106 => {
                 self.move_cursor(current.saturating_add(1), shift, app);
                 return;
             }

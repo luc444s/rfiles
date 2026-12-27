@@ -2,7 +2,7 @@ use std::{
     cmp::Ordering,
     ffi::OsString,
     fs, io,
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    os::unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}},
     path::{Path, PathBuf},
     sync::mpsc::Sender,
     time::{Instant, UNIX_EPOCH},
@@ -19,6 +19,10 @@ pub struct Entry {
     pub executable: bool,
     pub size: Option<u64>,
     pub modified: Option<u64>,
+    /// File identity metadata captured during directory scan for thumbnail cache keys.
+    pub dev: u64,
+    pub ino: u64,
+    pub modified_nsec: i64,
 }
 impl Entry {
     pub fn path(&self, dir: &Path) -> PathBuf { dir.join(&self.name) }
@@ -111,6 +115,9 @@ pub(super) fn scan(path: &Path, show_hidden: bool, sort: SortKey, descending: bo
         entries.push(Entry {
             lossy_display, name, is_dir, is_symlink, broken, executable,
             size: (!is_dir).then_some(meta.len()), modified,
+            dev: meta.dev(),
+            ino: meta.ino(),
+            modified_nsec: meta.mtime_nsec(),
         });
     }
     sort_entries(&mut entries, sort, descending);
@@ -153,6 +160,12 @@ pub fn places() -> Vec<Place> {
         let path = slot.unwrap_or_else(|| home.join(name));
         fs::canonicalize(&path).unwrap_or(path)
     };
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/share"));
+    let trash = data.join("Trash/files");
+    let _ = fs::create_dir_all(&trash);
+    let _ = fs::create_dir_all(data.join("Trash/info"));
     vec![
         Place { label: "Home", path: home.clone() },
         Place { label: "Desktop", path: fallback(configured[0].1.clone(), "Desktop") },
@@ -161,6 +174,7 @@ pub fn places() -> Vec<Place> {
         Place { label: "Pictures", path: fallback(configured[3].1.clone(), "Pictures") },
         Place { label: "Music", path: fallback(configured[4].1.clone(), "Music") },
         Place { label: "Videos", path: fallback(configured[5].1.clone(), "Videos") },
+        Place { label: "Recycle Bin", path: trash },
         Place { label: "Filesystem", path: PathBuf::from("/") },
     ]
 }

@@ -139,6 +139,7 @@ pub enum InputEvent {
         x: f64,
         y: f64,
         dy: f64,
+        ctrl: bool,
     },
     Key {
         code: u32,
@@ -176,7 +177,7 @@ struct State {
     released: Vec<usize>,
     server_decorated: bool,
     decoration_changed: bool,
-    outputs: Vec<(wl_output::WlOutput, i32)>,
+    outputs: Vec<OutputState>,
     pointer_left: bool,
     data_device: Option<wl_data_device::WlDataDevice>,
     drag_source: Option<DragSourceState>,
@@ -192,6 +193,12 @@ struct State {
     drag_leave_event: bool,
     drop_wake: Option<UnixStream>,
     drop_queue: Option<Arc<Mutex<Vec<QueuedDrop>>>>,
+}
+struct OutputState {
+    output: wl_output::WlOutput,
+    scale: i32,
+    current_mode: Option<(i32, i32)>,
+    preferred_mode: Option<(i32, i32)>,
 }
 struct DragSourceState {
     source: wl_data_source::WlDataSource,
@@ -245,9 +252,12 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                     g.subcompositor = Some(registry.bind(name, version.min(1), q, ()))
                 }
                 "wl_output" => {
-                    state
-                        .outputs
-                        .push((registry.bind(name, version.min(3), q, ()), 1));
+                    state.outputs.push(OutputState {
+                        output: registry.bind(name, version.min(3), q, ()),
+                        scale: 1,
+                        current_mode: None,
+                        preferred_mode: None,
+                    });
                 }
                 "zxdg_decoration_manager_v1" => {
                     g.decoration_manager = Some(registry.bind(name, version.min(1), q, ()))
@@ -269,10 +279,28 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_output::Event::Scale { factor } = event {
-            if let Some((_, scale)) = state.outputs.iter_mut().find(|(o, _)| o == output) {
-                *scale = factor.max(1);
+        let Some(info) = state.outputs.iter_mut().find(|info| &info.output == output) else {
+            return;
+        };
+        match event {
+            wl_output::Event::Scale { factor } => info.scale = factor.max(1),
+            wl_output::Event::Mode {
+                flags,
+                width,
+                height,
+                ..
+            } => {
+                if let WEnum::Value(flags) = flags {
+                    let dimensions = (width.max(1), height.max(1));
+                    if flags.contains(wl_output::Mode::Current) {
+                        info.current_mode = Some(dimensions);
+                    }
+                    if flags.contains(wl_output::Mode::Preferred) {
+                        info.preferred_mode = Some(dimensions);
+                    }
+                }
             }
+            _ => {}
         }
     }
 }
