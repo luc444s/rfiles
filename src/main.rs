@@ -191,6 +191,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut state = Files {
         layout,
         fonts: Fonts { small, body, title },
+        scale,
         places: fs::places(),
         theme,
         settings: None,
@@ -212,6 +213,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scroll: 0,
         editing: false,
         edit_text: String::new(),
+        inline_edit: None,
+        pending_inline_edit: None,
         error: None,
         notice: None,
         loading: false,

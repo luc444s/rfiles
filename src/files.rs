@@ -34,7 +34,12 @@ impl Files {
         if gesture.long_pressed {
             return;
         }
-        let rows = view::viewport(&self.layout, self.view_mode);
+        let in_settings = self.settings.is_some();
+        let rows = if in_settings {
+            crate::settings::modal_rect(&self.layout)
+        } else {
+            view::viewport(&self.layout, self.view_mode)
+        };
         let motion = gesture.advance(x, y, rows);
         let on_rows = rows.contains(gesture.start.0, gesture.start.1);
         let serial = gesture.serial;
@@ -46,10 +51,17 @@ impl Files {
                 self.drag = None;
                 self.last_click = None;
                 self.clear_ghost(app);
-                self.scroll_by(delta, app);
+                if in_settings {
+                    self.scroll_settings_by(app, delta);
+                } else {
+                    self.scroll_by(delta, app);
+                }
             }
             TouchMotion::Move => {
                 app.set_wake_deadline(None);
+                if in_settings {
+                    return;
+                }
                 if !activated {
                     self.touch.as_mut().unwrap().activated = true;
                     if on_rows {
@@ -412,13 +424,8 @@ impl Files {
         let dir = menu.dir.clone();
         match id {
             MenuItemId::NewFolder => {
-                self.dialog = Some(Self::dialog_input(
-                    app,
-                    "New Folder",
-                    String::new(),
-                    "Create",
-                    InputPurpose::NewFolder { dir },
-                ));
+                let _ = dir;
+                self.new_folder_dialog(app);
             }
             MenuItemId::NewWindow => {
                 self.open_new_window(app);
@@ -474,17 +481,7 @@ impl Files {
             }
             MenuItemId::Rename => {
                 if let Some(from) = paths.first().cloned() {
-                    let name = from
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    self.dialog = Some(Self::dialog_input(
-                        app,
-                        "Rename",
-                        name,
-                        "Rename",
-                        InputPurpose::Rename { from },
-                    ));
+                    self.start_inline_rename(app, from);
                 }
             }
             MenuItemId::Compress => {
@@ -601,36 +598,6 @@ impl Files {
                 }
             }
             DialogKind::Input { purpose, .. } => match purpose {
-                InputPurpose::NewFolder { dir } => {
-                    if text.is_empty() || text == "." || text == ".." || text.contains('/') {
-                        Err("Invalid folder name".to_string())
-                    } else {
-                        let task = fs::Task::NewFolder {
-                            dir: dir.clone(),
-                            name: text.clone(),
-                        };
-                        self.spawn_task(app, task);
-                        Ok(())
-                    }
-                }
-                InputPurpose::Rename { from } => {
-                    if text.is_empty() || text == "." || text == ".." || text.contains('/') {
-                        Err("Invalid file name".to_string())
-                    } else if let (Some(parent), Some(old)) = (from.parent(), from.file_name()) {
-                        if text == old.to_string_lossy() {
-                            Ok(())
-                        } else {
-                            let task = fs::Task::Rename {
-                                from: from.clone(),
-                                to: parent.join(&text),
-                            };
-                            self.spawn_task(app, task);
-                            Ok(())
-                        }
-                    } else {
-                        Err("Invalid source path".to_string())
-                    }
-                }
                 InputPurpose::MoveTo { paths } | InputPurpose::CopyTo { paths } => {
                     let home = std::env::var_os("HOME")
                         .map(PathBuf::from)
@@ -729,6 +696,7 @@ impl Files {
     }
     fn navigate(&mut self, app: &mut App, path: PathBuf, action: Action) {
         self.editing = false;
+        self.inline_edit = None;
         self.request_load(app, path, action);
     }
     fn go_back(&mut self, app: &mut App) {
@@ -796,6 +764,7 @@ impl Files {
                 self.cursor = None;
                 self.scroll = 0;
                 self.editing = false;
+                self.inline_edit = None;
                 self.last_click = None;
                 if self.trace {
                     eprintln!(
@@ -813,6 +782,23 @@ impl Files {
                 }
                 self.invalidate_thumbnails(true);
                 self.sync_thumbnails(app);
+                if let Some(target) = self.pending_inline_edit.take() {
+                    if let Some(row) = (0..self.view_len()).find(|row| {
+                        self.view_path(*row).as_deref() == Some(target.as_path())
+                    }) {
+                        let name = target
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        self.select_single(row);
+                        self.ensure_visible(row);
+                        self.inline_edit = Some(InlineEdit {
+                            path: target,
+                            text: name,
+                            replace_on_type: true,
+                        });
+                    }
+                }
                 app.request_layout();
             }
             Err((path, error)) => {
@@ -1186,19 +1172,165 @@ impl Files {
             self.status_notice(app, "Select one item to rename");
             return;
         }
-        let from = paths[0].clone();
+        self.start_inline_rename(app, paths[0].clone());
+    }
+    fn start_inline_rename(&mut self, app: &mut App, from: PathBuf) {
         let name = from
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        self.dialog = Some(Self::dialog_input(
-            app,
-            "Rename",
-            name,
-            "Rename",
-            InputPurpose::Rename { from },
-        ));
-        self.sync_overlay(app);
+        if let Some(row) = (0..self.view_len())
+            .find(|row| self.view_path(*row).as_deref() == Some(from.as_path()))
+        {
+            self.select_single(row);
+            self.ensure_visible(row);
+        }
+        self.inline_edit = Some(InlineEdit {
+            path: from,
+            text: name,
+            replace_on_type: true,
+        });
+        self.error = None;
+        self.notice = None;
+        self.last_click = None;
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+    }
+    fn submit_inline_edit(&mut self, app: &mut App) -> bool {
+        let Some(edit) = self.inline_edit.as_ref() else {
+            return true;
+        };
+        let from = edit.path.clone();
+        let text = edit.text.trim().to_string();
+        if text.is_empty()
+            || text == "."
+            || text == ".."
+            || text.contains('/')
+            || text.contains('\0')
+        {
+            self.error = Some("Invalid name".into());
+            self.notice = None;
+            app.request_repaint(self.layout.status);
+            return false;
+        }
+        let old = from
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if text == old {
+            self.inline_edit = None;
+            self.error = None;
+            app.request_repaint(self.layout.list);
+            app.request_repaint(self.layout.status);
+            return true;
+        }
+        let Some(parent) = from.parent().map(Path::to_path_buf) else {
+            self.error = Some("Invalid source path".into());
+            app.request_repaint(self.layout.status);
+            return false;
+        };
+        self.inline_edit = None;
+        self.error = None;
+        let task = fs::Task::Rename {
+            from,
+            to: parent.join(&text),
+        };
+        self.spawn_task(app, task);
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+        true
+    }
+    fn handle_inline_edit_key(
+        &mut self,
+        app: &mut App,
+        code: u32,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+    ) {
+        match code {
+            1 => {
+                self.inline_edit = None;
+                self.error = None;
+            }
+            28 | 96 => {
+                self.submit_inline_edit(app);
+            }
+            14 => {
+                if let Some(edit) = self.inline_edit.as_mut() {
+                    if edit.replace_on_type {
+                        edit.text.clear();
+                        edit.replace_on_type = false;
+                    } else {
+                        edit.text.pop();
+                    }
+                }
+            }
+            22 if ctrl => {
+                if let Some(edit) = self.inline_edit.as_mut() {
+                    edit.text.clear();
+                    edit.replace_on_type = false;
+                }
+            }
+            30 if ctrl => {
+                if let Some(edit) = self.inline_edit.as_mut() {
+                    edit.replace_on_type = true;
+                }
+            }
+            _ if !ctrl && !alt => {
+                if let Some(ch) = evdev_char(code, shift) {
+                    if let Some(edit) = self.inline_edit.as_mut() {
+                        if edit.replace_on_type {
+                            edit.text.clear();
+                            edit.replace_on_type = false;
+                        }
+                        edit.text.push(ch);
+                    }
+                }
+            }
+            _ => {}
+        }
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+    }
+    pub(crate) fn inline_edit_at(&self, index: usize) -> Option<(String, bool)> {
+        let edit = self.inline_edit.as_ref()?;
+        (self.view_path(index).as_deref() == Some(edit.path.as_path()))
+            .then(|| (edit.text.clone(), edit.replace_on_type))
+    }
+    pub(crate) fn inline_edit_rect(&self) -> Option<rgui_core::Rect> {
+        let edit = self.inline_edit.as_ref()?;
+        let row = (0..self.view_len())
+            .find(|row| self.view_path(*row).as_deref() == Some(edit.path.as_path()))?;
+        let scale = self.scale.max(1);
+        let content_width = if self.view_mode == ViewMode::Grid {
+            (self.fonts.small.measure(&edit.text).0
+                + self.fonts.small.measure("|").0)
+                .div_ceil(scale) as i32
+        } else {
+            0
+        };
+        Some(view::inline_edit_rect(
+            &self.layout,
+            self.view_mode,
+            row,
+            self.scroll,
+            self.grid_zoom,
+            content_width,
+        ))
+    }
+    pub(crate) fn new_folder_name(dir: &std::path::Path) -> String {
+        for index in 1.. {
+            let name = if index == 1 {
+                "New Folder".to_string()
+            } else {
+                format!("New Folder {index}")
+            };
+            if std::fs::symlink_metadata(dir.join(&name)).is_err() {
+                return name;
+            }
+        }
+        unreachable!()
     }
     pub(crate) fn trash_selection(&mut self, app: &mut App) {
         let paths = self.selected_paths();
@@ -1212,14 +1344,18 @@ impl Files {
         let Some(dir) = self.current.clone() else {
             return;
         };
-        self.dialog = Some(Self::dialog_input(
-            app,
-            "New Folder",
-            String::new(),
-            "Create",
-            InputPurpose::NewFolder { dir },
-        ));
-        self.sync_overlay(app);
+        if self.search.open {
+            self.close_search(app);
+        }
+        let name = Self::new_folder_name(&dir);
+        let target = dir.join(&name);
+        let task = fs::Task::NewFolder {
+            dir: dir.clone(),
+            name,
+        };
+        if self.queue_task(app, task).is_some() {
+            self.pending_inline_edit = Some(target);
+        }
     }
     fn open_new_window(&mut self, app: &mut App) {
         let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rfiles"));
@@ -1461,6 +1597,13 @@ impl Files {
     }
     pub(crate) fn handle_right_click(&mut self, app: &mut App, x: f64, y: f64) {
         if self.picker.is_some() || self.dialog.is_some() || self.settings.is_some() {
+            return;
+        }
+        if self.inline_edit.is_some() {
+            self.inline_edit = None;
+            self.error = None;
+            app.request_repaint(self.layout.list);
+            app.request_repaint(self.layout.status);
             return;
         }
         self.menu = None;
@@ -1788,6 +1931,17 @@ impl Files {
         if self.handle_picker_click(app, x, y) {
             return;
         }
+        if self.inline_edit.is_some() {
+            let inside = self
+                .inline_edit_rect()
+                .is_some_and(|rect| rect.contains(x, y));
+            if inside {
+                return;
+            }
+            if !self.submit_inline_edit(app) {
+                return;
+            }
+        }
         let single_picker = self.picker.as_ref().is_some_and(|picker| !picker.multiple);
         let (ctrl, shift) = if single_picker { (false, false) } else { (ctrl, shift) };
         if self.editing && !self.layout.path_rect().contains(x, y) {
@@ -1943,6 +2097,10 @@ impl Files {
         }
         if self.menu.is_some() {
             self.handle_menu_key(app, code);
+            return;
+        }
+        if self.inline_edit.is_some() {
+            self.handle_inline_edit_key(app, code, ctrl, shift, alt);
             return;
         }
         if self.picker.is_some() && !ctrl && !alt && code == 1 {

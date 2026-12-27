@@ -173,6 +173,39 @@ pub(crate) fn item_rect(
     }
 }
 
+pub(crate) fn inline_edit_rect(
+    layout: &Layout,
+    mode: ViewMode,
+    index: usize,
+    scroll: i32,
+    zoom: usize,
+    content_width: i32,
+) -> Rect {
+    match mode {
+        ViewMode::List => {
+            let y = layout.rows.y + index as i32 * ROW_H - scroll;
+            Rect::new(
+                layout.name_x() - 3,
+                y + 2,
+                (layout.name_w() + 6).max(0) as u32,
+                (ROW_H - 4).max(0) as u32,
+            )
+        }
+        ViewMode::Grid => {
+            let cell = item_rect(layout, mode, index, scroll, zoom);
+            let max_w = (cell.w as i32 - 12).max(1);
+            let desired = (content_width + 16).max(44);
+            let box_w = desired.min(max_w);
+            Rect::new(
+                cell.x + (cell.w as i32 - box_w) / 2,
+                cell.y + cell.h as i32 - 30,
+                box_w.max(0) as u32,
+                22,
+            )
+        }
+    }
+}
+
 pub(crate) fn item_at(
     layout: &Layout,
     mode: ViewMode,

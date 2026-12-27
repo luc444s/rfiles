@@ -399,7 +399,7 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
     vec![
         MenuEntry {
             id: MenuItemId::NewFolder,
-            label: "New Folder...",
+            label: "New Folder",
             enabled: true,
             submenu: false,
             separator: true,
@@ -487,7 +487,7 @@ pub(crate) fn menu_entries_files() -> Vec<MenuEntry> {
         },
         MenuEntry {
             id: MenuItemId::Rename,
-            label: "Rename...",
+            label: "Rename",
             enabled: true,
             submenu: false,
             separator: true,
@@ -670,11 +670,15 @@ pub(crate) struct Menu {
 }
 
 pub(crate) enum InputPurpose {
-    NewFolder { dir: PathBuf },
-    Rename { from: PathBuf },
     MoveTo { paths: Vec<PathBuf> },
     CopyTo { paths: Vec<PathBuf> },
     Compress { dir: PathBuf, names: Vec<OsString> },
+}
+#[derive(Clone)]
+pub(crate) struct InlineEdit {
+    pub(crate) path: PathBuf,
+    pub(crate) text: String,
+    pub(crate) replace_on_type: bool,
 }
 pub(crate) enum DialogKind {
     Input {
@@ -702,6 +706,7 @@ pub(crate) struct Fonts {
 pub(crate) struct Files {
     pub(crate) layout: Layout,
     pub(crate) fonts: Fonts,
+    pub(crate) scale: u32,
     pub(crate) places: Vec<Place>,
     pub(crate) theme: Theme,
     pub(crate) settings: Option<crate::settings::SettingsModal>,
@@ -723,6 +728,8 @@ pub(crate) struct Files {
     pub(crate) scroll: i32,
     pub(crate) editing: bool,
     pub(crate) edit_text: String,
+    pub(crate) inline_edit: Option<InlineEdit>,
+    pub(crate) pending_inline_edit: Option<PathBuf>,
     pub(crate) error: Option<String>,
     pub(crate) notice: Option<String>,
     pub(crate) loading: bool,
@@ -944,7 +951,7 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            ["New Folder...", "New Window", "New Tab", "Open With", "Paste", "Select All", "Properties"]
+            ["New Folder", "New Window", "New Tab", "Open With", "Paste", "Select All", "Properties"]
         );
     }
     #[test]

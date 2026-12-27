@@ -314,14 +314,23 @@ impl Files {
         let max_page = max_scroll(rect);
         if max_page > 0 {
             let delta = (dy * 24.0).round() as i32;
-            let next = (modal.scroll + delta).clamp(0, max_page);
-            if next != modal.scroll {
-                if let Some(current) = self.settings.as_mut() {
-                    current.scroll = next;
-                }
-                app.request_overlay_repaint();
-            }
+            self.scroll_settings_by(app, delta);
         }
         true
+    }
+
+    pub(crate) fn scroll_settings_by(&mut self, app: &mut App, delta: i32) {
+        let Some(modal) = self.settings else {
+            return;
+        };
+        let rect = modal_rect(&self.layout);
+        let max_page = max_scroll(rect);
+        let next = (modal.scroll + delta).clamp(0, max_page);
+        if next != modal.scroll {
+            if let Some(current) = self.settings.as_mut() {
+                current.scroll = next;
+            }
+            app.request_overlay_repaint();
+        }
     }
 }

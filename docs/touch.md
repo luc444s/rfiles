@@ -3,8 +3,9 @@
 `rfiles` accepts the primary contact from Wayland `wl_touch`. Tapping activates
 the same controls as a primary mouse click, including the sidebar, theme
 settings, menus, toolbar and file rows. Sliding vertically from the file-list
-rows scrolls the list; a predominantly horizontal movement from a selected
-row can start the existing drag-and-drop flow. Moving a touch outside the
+rows scrolls the list, and sliding inside the Settings modal scrolls its
+options; a predominantly horizontal movement from a selected row can start
+the existing drag-and-drop flow. Moving a touch outside the
 window may start an external Wayland drag. The active touch is cancelled if
 the compositor cancels the sequence, the seat loses touch capability, or the
 window is resized.
