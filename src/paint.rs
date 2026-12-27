@@ -1261,7 +1261,46 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
     }
     p.fill(r.x + 20, r.y + 246, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 266, "DEFAULT VIEW", TEXT);
+    draw_svg_icon(
+        p,
+        ICON_TYPE,
+        r.x as f32 + 32.0,
+        r.y as f32 + 261.0,
+        14.0,
+        2.0,
+        TEXT,
+    );
+    p.text(&fonts.small, r.x + 44, r.y + 266, "FONT", TEXT);
+    let control = settings::font_control_rect(r);
+    p.rounded_border(
+        control.x,
+        control.y,
+        control.w as i32,
+        control.h as i32,
+        8,
+        1,
+        if modal.font_dropdown_open { ACCENT } else { BORDER },
+        if modal.font_dropdown_open { SELECT } else { FIELD },
+    );
+    p.text_fit(
+        &fonts.body,
+        control.x + 14,
+        control.y + 21,
+        state.font_choice.label(),
+        (control.w as i32 - 46).max(1),
+        TEXT,
+    );
+    draw_svg_icon(
+        p,
+        ICON_CHEVRON_DOWN,
+        (control.x + control.w as i32 - 18) as f32,
+        control.y as f32 + 16.0,
+        16.0,
+        2.0,
+        TEXT,
+    );
+    p.fill(r.x + 20, r.y + 326, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 346, "DEFAULT VIEW", TEXT);
     for (index, mode) in [ViewMode::List, ViewMode::Grid].into_iter().enumerate() {
         let rect = settings::view_button_rect(r, index);
         let selected = state.view_mode == mode;
@@ -1305,9 +1344,9 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
         p.text(&fonts.body, start_x + 24, rect.y + 21, label, ink);
     }
-    p.fill(r.x + 20, r.y + 316, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.fill(r.x + 20, r.y + 396, r.w.saturating_sub(40) as i32, 1, BORDER);
     let config = state.thumbnails.config();
-    p.text(&fonts.small, r.x + 24, r.y + 335, "THUMBNAILS", TEXT);
+    p.text(&fonts.small, r.x + 24, r.y + 415, "THUMBNAILS", TEXT);
     for (index, quality) in crate::rthumb::config::ThumbnailQuality::ALL
         .into_iter()
         .enumerate()
@@ -1394,12 +1433,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         stack.as_str(),
         if disk_on { TEXT } else { MUTED },
     );
-    p.fill(r.x + 20, r.y + 424, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 443, "DEFAULT APPS", TEXT);
+    p.fill(r.x + 20, r.y + 504, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 523, "DEFAULT APPS", TEXT);
     p.text_fit_right(
         &fonts.small,
         r.x + r.w as i32 - 24,
-        r.y + 443,
+        r.y + 523,
         "Click a row to change",
         180,
         MUTED,
@@ -1429,12 +1468,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             },
         );
     }
-    p.fill(r.x + 20, r.y + 692, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 712, "KEY REPEAT", TEXT);
+    p.fill(r.x + 20, r.y + 772, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 792, "KEY REPEAT", TEXT);
     p.text_fit_right(
         &fonts.small,
         r.x + r.w as i32 - 24,
-        r.y + 712,
+        r.y + 792,
         "Actions per second while holding a key",
         300,
         MUTED,
@@ -1458,45 +1497,6 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         TEXT,
     );
 
-    p.fill(r.x + 20, r.y + 770, r.w.saturating_sub(40) as i32, 1, BORDER);
-    draw_svg_icon(
-        p,
-        ICON_TYPE,
-        r.x as f32 + 32.0,
-        r.y as f32 + 785.0,
-        14.0,
-        2.0,
-        TEXT,
-    );
-    p.text(&fonts.small, r.x + 44, r.y + 790, "FONT", TEXT);
-    let control = settings::font_control_rect(r);
-    p.rounded_border(
-        control.x,
-        control.y,
-        control.w as i32,
-        control.h as i32,
-        8,
-        1,
-        if modal.font_dropdown_open { ACCENT } else { BORDER },
-        if modal.font_dropdown_open { SELECT } else { FIELD },
-    );
-    p.text_fit(
-        &fonts.body,
-        control.x + 14,
-        control.y + 21,
-        state.font_choice.label(),
-        (control.w as i32 - 46).max(1),
-        TEXT,
-    );
-    draw_svg_icon(
-        p,
-        ICON_CHEVRON_DOWN,
-        (control.x + control.w as i32 - 18) as f32,
-        control.y as f32 + 16.0,
-        16.0,
-        2.0,
-        TEXT,
-    );
     p.region.y = saved_region_y;
     p.canvas.clip(Rect::new(
         0,

@@ -65,7 +65,7 @@ pub(crate) fn view_button_rect(modal: Rect, index: usize) -> Rect {
     let width = ((inner - gap) / 2).max(0);
     Rect::new(
         modal.x + 20 + (index as i32) * (width + gap),
-        modal.y + 276,
+        modal.y + 356,
         width as u32,
         32,
     )
@@ -77,35 +77,35 @@ pub(crate) fn thumb_button_rect(modal: Rect, index: usize) -> Rect {
     let width = ((inner - gap * 3) / 4).max(0);
     Rect::new(
         modal.x + 20 + (index as i32) * (width + gap),
-        modal.y + 344,
+        modal.y + 424,
         width as u32,
         32,
     )
 }
 
 pub(crate) fn disk_toggle_rect(modal: Rect) -> Rect {
-    Rect::new(modal.x + 20, modal.y + 386, 160, 28)
+    Rect::new(modal.x + 20, modal.y + 466, 160, 28)
 }
 
 pub(crate) fn disk_minus_rect(modal: Rect) -> Rect {
     let right = modal.x + modal.w as i32 - 20;
-    Rect::new(right - 158, modal.y + 386, 28, 28)
+    Rect::new(right - 158, modal.y + 466, 28, 28)
 }
 
 pub(crate) fn disk_value_rect(modal: Rect) -> Rect {
     let minus = disk_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 386, 86, 28)
+    Rect::new(minus.x + 36, modal.y + 466, 86, 28)
 }
 
 pub(crate) fn disk_plus_rect(modal: Rect) -> Rect {
     let value = disk_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 386, 28, 28)
+    Rect::new(value.x + 94, modal.y + 466, 28, 28)
 }
 
 pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
     Rect::new(
         modal.x + 20,
-        modal.y + 452 + index as i32 * 28,
+        modal.y + 532 + index as i32 * 28,
         modal.w.saturating_sub(40),
         26,
     )
@@ -113,23 +113,23 @@ pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
 
 pub(crate) fn repeat_minus_rect(modal: Rect) -> Rect {
     let right = modal.x + modal.w as i32 - 20;
-    Rect::new(right - 158, modal.y + 724, 28, 28)
+    Rect::new(right - 158, modal.y + 804, 28, 28)
 }
 
 pub(crate) fn repeat_value_rect(modal: Rect) -> Rect {
     let minus = repeat_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 724, 86, 28)
+    Rect::new(minus.x + 36, modal.y + 804, 86, 28)
 }
 
 pub(crate) fn repeat_plus_rect(modal: Rect) -> Rect {
     let value = repeat_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 724, 28, 28)
+    Rect::new(value.x + 94, modal.y + 804, 28, 28)
 }
 
 pub(crate) fn font_control_rect(modal: Rect) -> Rect {
     Rect::new(
         modal.x + 20,
-        modal.y + 802,
+        modal.y + 278,
         modal.w.saturating_sub(40),
         32,
     )
