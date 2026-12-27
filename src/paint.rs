@@ -1214,18 +1214,18 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     let content_bottom = done.y - 12;
     p.canvas.clip(Rect::new(
         0,
-        (content_top - r.y) * scale as i32,
+        ((content_top - p.region.y) * scale as i32).max(0),
         r.w.saturating_mul(scale),
         ((content_bottom - content_top).max(0) as u32).saturating_mul(scale),
     ));
     let saved_region_y = p.region.y;
     p.region.y = r.y + modal.scroll;
-    p.text(&fonts.small, r.x + 24, r.y + 57, "THEME", TEXT);
+    p.text(&fonts.small, r.x + 24, r.y + 77, "THEME", TEXT);
     if Theme::count() > settings::THEME_ROWS {
         p.text_fit_right(
             &fonts.small,
             r.x + r.w as i32 - 24,
-            r.y + 57,
+            r.y + 77,
             "Scroll to see more",
             180,
             MUTED,
@@ -1260,8 +1260,8 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             TEXT,
         );
     }
-    p.fill(r.x + 20, r.y + 226, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 246, "DEFAULT VIEW", TEXT);
+    p.fill(r.x + 20, r.y + 246, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 266, "DEFAULT VIEW", TEXT);
     for (index, mode) in [ViewMode::List, ViewMode::Grid].into_iter().enumerate() {
         let rect = settings::view_button_rect(r, index);
         let selected = state.view_mode == mode;
@@ -1305,9 +1305,9 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
         p.text(&fonts.body, start_x + 24, rect.y + 21, label, ink);
     }
-    p.fill(r.x + 20, r.y + 296, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.fill(r.x + 20, r.y + 316, r.w.saturating_sub(40) as i32, 1, BORDER);
     let config = state.thumbnails.config();
-    p.text(&fonts.small, r.x + 24, r.y + 315, "THUMBNAILS", TEXT);
+    p.text(&fonts.small, r.x + 24, r.y + 335, "THUMBNAILS", TEXT);
     for (index, quality) in crate::rthumb::config::ThumbnailQuality::ALL
         .into_iter()
         .enumerate()
@@ -1394,12 +1394,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         stack.as_str(),
         if disk_on { TEXT } else { MUTED },
     );
-    p.fill(r.x + 20, r.y + 404, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 423, "DEFAULT APPS", TEXT);
+    p.fill(r.x + 20, r.y + 424, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 443, "DEFAULT APPS", TEXT);
     p.text_fit_right(
         &fonts.small,
         r.x + r.w as i32 - 24,
-        r.y + 423,
+        r.y + 443,
         "Click a row to change",
         180,
         MUTED,
@@ -1429,12 +1429,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             },
         );
     }
-    p.fill(r.x + 20, r.y + 672, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 692, "KEY REPEAT", TEXT);
+    p.fill(r.x + 20, r.y + 692, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 712, "KEY REPEAT", TEXT);
     p.text_fit_right(
         &fonts.small,
         r.x + r.w as i32 - 24,
-        r.y + 692,
+        r.y + 712,
         "Actions per second while holding a key",
         300,
         MUTED,
@@ -1458,17 +1458,17 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         TEXT,
     );
 
-    p.fill(r.x + 20, r.y + 750, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.fill(r.x + 20, r.y + 770, r.w.saturating_sub(40) as i32, 1, BORDER);
     draw_svg_icon(
         p,
         ICON_TYPE,
         r.x as f32 + 32.0,
-        r.y as f32 + 765.0,
+        r.y as f32 + 785.0,
         14.0,
         2.0,
         TEXT,
     );
-    p.text(&fonts.small, r.x + 44, r.y + 770, "FONT", TEXT);
+    p.text(&fonts.small, r.x + 44, r.y + 790, "FONT", TEXT);
     let control = settings::font_control_rect(r);
     p.rounded_border(
         control.x,
@@ -1480,21 +1480,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         if modal.font_dropdown_open { ACCENT } else { BORDER },
         if modal.font_dropdown_open { SELECT } else { FIELD },
     );
-    draw_svg_icon(
-        p,
-        ICON_TYPE,
-        control.x as f32 + 18.0,
-        control.y as f32 + 16.0,
-        16.0,
-        2.0,
-        TEXT,
-    );
     p.text_fit(
         &fonts.body,
-        control.x + 34,
+        control.x + 14,
         control.y + 21,
         state.font_choice.label(),
-        (control.w as i32 - 62).max(1),
+        (control.w as i32 - 46).max(1),
         TEXT,
     );
     draw_svg_icon(
@@ -1506,80 +1497,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         2.0,
         TEXT,
     );
-    if modal.font_dropdown_open {
-        let search = settings::font_search_rect(r);
-        p.rounded_border(
-            search.x,
-            search.y,
-            search.w as i32,
-            search.h as i32,
-            7,
-            1,
-            ACCENT,
-            FIELD,
-        );
-        let search_text = if modal.font_search.is_empty() {
-            "Search fonts...".to_string()
-        } else {
-            format!("{}|", modal.font_search)
-        };
-        p.text_fit(
-            &fonts.small,
-            search.x + 10,
-            search.y + 19,
-            &search_text,
-            search.w as i32 - 20,
-            if modal.font_search.is_empty() {
-                MUTED
-            } else {
-                TEXT
-            },
-        );
-        let matches = settings::filtered_fonts(&modal.font_search);
-        if matches.is_empty() {
-            p.text(
-                &fonts.small,
-                r.x + 28,
-                r.y + 866,
-                "No fonts",
-                MUTED,
-            );
-        }
-        for (index, choice) in matches.into_iter().enumerate() {
-            let row = settings::font_option_rect(r, index);
-            let selected = state.font_choice == choice;
-            p.rounded_border(
-                row.x,
-                row.y,
-                row.w as i32,
-                row.h as i32,
-                7,
-                1,
-                if selected { ACCENT } else { FIELD },
-                if selected { SELECT } else { FIELD },
-            );
-            draw_svg_icon(
-                p,
-                ICON_TYPE,
-                row.x as f32 + 15.0,
-                row.y as f32 + 14.0,
-                14.0,
-                2.0,
-                TEXT,
-            );
-            p.text_fit(
-                &fonts.body,
-                row.x + 30,
-                row.y + 19,
-                choice.label(),
-                row.w as i32 - 40,
-                TEXT,
-            );
-        }
-    }
     p.region.y = saved_region_y;
-    p.canvas
-        .clip(Rect::new(0, 0, r.w.saturating_mul(scale), r.h.saturating_mul(scale)));
+    p.canvas.clip(Rect::new(
+        0,
+        0,
+        p.region.w.saturating_mul(scale),
+        p.region.h.saturating_mul(scale),
+    ));
     let max_page = settings::max_scroll(r, modal.font_dropdown_open);
     if max_page > 0 {
         let track_top = content_top + 6;
@@ -1606,6 +1530,76 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         done.y + 20,
         "Done",
     );
+    if modal.font_dropdown_open {
+        let popup = settings::font_popup_rect(
+            &state.layout,
+            r,
+            modal.scroll,
+            crate::font::FontChoice::ALL.len(),
+        );
+        p.rounded_border(
+            popup.x,
+            popup.y,
+            popup.w as i32,
+            popup.h as i32,
+            8,
+            1,
+            BORDER,
+            surface,
+        );
+        let search = settings::font_popup_search_rect(popup);
+        p.rounded_border(
+            search.x,
+            search.y,
+            search.w as i32,
+            search.h as i32,
+            6,
+            1,
+            ACCENT,
+            FIELD,
+        );
+        let search_text = if modal.font_search.is_empty() {
+            "Search fonts...".to_string()
+        } else {
+            format!("{}|", modal.font_search)
+        };
+        p.text_fit(
+            &fonts.small,
+            search.x + 10,
+            search.y + 19,
+            &search_text,
+            search.w as i32 - 20,
+            if modal.font_search.is_empty() {
+                MUTED
+            } else {
+                TEXT
+            },
+        );
+        let matches = settings::filtered_fonts(&modal.font_search);
+        if matches.is_empty() {
+            p.text(
+                &fonts.small,
+                popup.x + 14,
+                search.y + 43,
+                "No fonts",
+                MUTED,
+            );
+        }
+        for (index, choice) in matches.into_iter().enumerate() {
+            let row = settings::font_popup_option_rect(popup, index);
+            if state.font_choice == choice {
+                p.rounded(row.x, row.y, row.w as i32, row.h as i32, 5, SELECT);
+            }
+            p.text_fit(
+                &fonts.body,
+                row.x + 12,
+                row.y + 19,
+                choice.label(),
+                row.w as i32 - 24,
+                TEXT,
+            );
+        }
+    }
 }
 
 fn draw_grid_icon(

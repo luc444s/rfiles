@@ -116,7 +116,7 @@ impl Files {
 
     pub(crate) fn sync_overlay(&mut self, app: &mut App) {
         let rect = if self.settings.is_some() {
-            Some(crate::settings::modal_rect(&self.layout))
+            crate::settings::overlay_rect(&self.layout, self.settings.as_ref())
         } else if let Some(menu) = &self.menu {
             let (main, sub) = menu_rects(menu, &self.layout);
             Some(sub.map_or(main, |sub| main.union(sub)))

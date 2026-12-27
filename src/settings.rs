@@ -9,9 +9,8 @@ use rgui_core::Rect;
 use rgui_wayland::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
-pub(crate) const CONTENT_TOP: i32 = 50;
-pub(crate) const CONTENT_BOTTOM: i32 = 830;
-pub(crate) const CONTENT_BOTTOM_OPEN: i32 = 984;
+pub(crate) const CONTENT_TOP: i32 = 62;
+pub(crate) const CONTENT_BOTTOM: i32 = 856;
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
@@ -38,17 +37,13 @@ pub(crate) fn content_top(modal: Rect) -> i32 {
     modal.y + CONTENT_TOP
 }
 
-pub(crate) fn content_bottom(open: bool) -> i32 {
-    if open {
-        CONTENT_BOTTOM_OPEN
-    } else {
-        CONTENT_BOTTOM
-    }
+pub(crate) fn content_bottom(_dropdown_open: bool) -> i32 {
+    CONTENT_BOTTOM
 }
 
-pub(crate) fn max_scroll(modal: Rect, dropdown_open: bool) -> i32 {
+pub(crate) fn max_scroll(modal: Rect, _dropdown_open: bool) -> i32 {
     let done = done_rect(modal);
-    (modal.y + content_bottom(dropdown_open) - (done.y - 12)).max(0)
+    (modal.y + CONTENT_BOTTOM - (done.y - 12)).max(0)
 }
 
 pub(crate) fn close_rect(modal: Rect) -> Rect {
@@ -56,7 +51,7 @@ pub(crate) fn close_rect(modal: Rect) -> Rect {
 }
 
 pub(crate) fn theme_list_rect(modal: Rect) -> Rect {
-    Rect::new(modal.x + 20, modal.y + 66, modal.w.saturating_sub(40), 152)
+    Rect::new(modal.x + 20, modal.y + 86, modal.w.saturating_sub(40), 152)
 }
 
 pub(crate) fn theme_row_rect(modal: Rect, row: usize) -> Rect {
@@ -70,7 +65,7 @@ pub(crate) fn view_button_rect(modal: Rect, index: usize) -> Rect {
     let width = ((inner - gap) / 2).max(0);
     Rect::new(
         modal.x + 20 + (index as i32) * (width + gap),
-        modal.y + 256,
+        modal.y + 276,
         width as u32,
         32,
     )
@@ -82,35 +77,35 @@ pub(crate) fn thumb_button_rect(modal: Rect, index: usize) -> Rect {
     let width = ((inner - gap * 3) / 4).max(0);
     Rect::new(
         modal.x + 20 + (index as i32) * (width + gap),
-        modal.y + 324,
+        modal.y + 344,
         width as u32,
         32,
     )
 }
 
 pub(crate) fn disk_toggle_rect(modal: Rect) -> Rect {
-    Rect::new(modal.x + 20, modal.y + 366, 160, 28)
+    Rect::new(modal.x + 20, modal.y + 386, 160, 28)
 }
 
 pub(crate) fn disk_minus_rect(modal: Rect) -> Rect {
     let right = modal.x + modal.w as i32 - 20;
-    Rect::new(right - 158, modal.y + 366, 28, 28)
+    Rect::new(right - 158, modal.y + 386, 28, 28)
 }
 
 pub(crate) fn disk_value_rect(modal: Rect) -> Rect {
     let minus = disk_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 366, 86, 28)
+    Rect::new(minus.x + 36, modal.y + 386, 86, 28)
 }
 
 pub(crate) fn disk_plus_rect(modal: Rect) -> Rect {
     let value = disk_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 366, 28, 28)
+    Rect::new(value.x + 94, modal.y + 386, 28, 28)
 }
 
 pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
     Rect::new(
         modal.x + 20,
-        modal.y + 432 + index as i32 * 28,
+        modal.y + 452 + index as i32 * 28,
         modal.w.saturating_sub(40),
         26,
     )
@@ -118,44 +113,81 @@ pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
 
 pub(crate) fn repeat_minus_rect(modal: Rect) -> Rect {
     let right = modal.x + modal.w as i32 - 20;
-    Rect::new(right - 158, modal.y + 704, 28, 28)
+    Rect::new(right - 158, modal.y + 724, 28, 28)
 }
 
 pub(crate) fn repeat_value_rect(modal: Rect) -> Rect {
     let minus = repeat_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 704, 86, 28)
+    Rect::new(minus.x + 36, modal.y + 724, 86, 28)
 }
 
 pub(crate) fn repeat_plus_rect(modal: Rect) -> Rect {
     let value = repeat_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 704, 28, 28)
+    Rect::new(value.x + 94, modal.y + 724, 28, 28)
 }
 
 pub(crate) fn font_control_rect(modal: Rect) -> Rect {
     Rect::new(
         modal.x + 20,
-        modal.y + 782,
+        modal.y + 802,
         modal.w.saturating_sub(40),
         32,
     )
 }
 
-pub(crate) fn font_search_rect(modal: Rect) -> Rect {
+pub(crate) fn font_popup_rect(
+    layout: &Layout,
+    modal: Rect,
+    scroll: i32,
+    option_count: usize,
+) -> Rect {
+    let control = font_control_rect(modal);
+    let anchor_y = control.y - scroll;
+    let row_h = 28;
+    let pad = 6;
+    let search_h = 28;
+    let list_h = option_count.max(1) as i32 * row_h;
+    let height = pad + search_h + 4 + list_h + pad;
+    let width = control.w as i32;
+    let below = anchor_y + control.h as i32 + 4;
+    let above = anchor_y - 4 - height;
+    let y = if below + height <= layout.height - 8 {
+        below
+    } else if above >= 8 {
+        above
+    } else {
+        below.min(layout.height - height - 8).max(8)
+    };
+    Rect::new(control.x, y, width.max(0) as u32, height.max(0) as u32)
+}
+
+pub(crate) fn font_popup_search_rect(popup: Rect) -> Rect {
     Rect::new(
-        modal.x + 20,
-        modal.y + 818,
-        modal.w.saturating_sub(40),
+        popup.x + 6,
+        popup.y + 6,
+        popup.w.saturating_sub(12),
         28,
     )
 }
 
-pub(crate) fn font_option_rect(modal: Rect, index: usize) -> Rect {
+pub(crate) fn font_popup_option_rect(popup: Rect, index: usize) -> Rect {
     Rect::new(
-        modal.x + 20,
-        modal.y + 850 + index as i32 * 30,
-        modal.w.saturating_sub(40),
-        28,
+        popup.x + 6,
+        popup.y + 6 + 28 + 4 + index as i32 * 28,
+        popup.w.saturating_sub(12),
+        26,
     )
+}
+
+pub(crate) fn overlay_rect(layout: &Layout, settings: Option<&SettingsModal>) -> Option<Rect> {
+    let settings = settings?;
+    let modal = modal_rect(layout);
+    if settings.font_dropdown_open {
+        let popup = font_popup_rect(layout, modal, settings.scroll, FontChoice::ALL.len());
+        Some(modal.union(popup))
+    } else {
+        Some(modal)
+    }
 }
 
 pub(crate) fn filtered_fonts(search: &str) -> Vec<FontChoice> {
@@ -293,16 +325,23 @@ impl Files {
         let content_y = y + modal.scroll as f64;
         let hit = |r: Rect| r.contains(x, content_y);
         if modal.font_dropdown_open {
-            if hit(font_search_rect(rect)) {
+            let popup = font_popup_rect(
+                &self.layout,
+                rect,
+                modal.scroll,
+                crate::font::FontChoice::ALL.len(),
+            );
+            if font_popup_search_rect(popup).contains(x, y) {
                 return;
             }
             for (index, choice) in filtered_fonts(&modal.font_search).into_iter().enumerate() {
-                if hit(font_option_rect(rect, index)) {
+                if font_popup_option_rect(popup, index).contains(x, y) {
                     self.apply_font_choice(app, choice);
                     if let Some(current) = self.settings.as_mut() {
                         current.font_dropdown_open = false;
                         current.font_search.clear();
                     }
+                    self.sync_overlay(app);
                     app.request_overlay_repaint();
                     return;
                 }
@@ -312,6 +351,7 @@ impl Files {
                     current.font_dropdown_open = false;
                     current.font_search.clear();
                 }
+                self.sync_overlay(app);
                 app.request_overlay_repaint();
                 return;
             }
@@ -319,6 +359,7 @@ impl Files {
                 current.font_dropdown_open = false;
                 current.font_search.clear();
             }
+            self.sync_overlay(app);
             app.request_overlay_repaint();
             return;
         }
@@ -387,12 +428,11 @@ impl Files {
             return;
         }
         if hit(font_control_rect(rect)) {
-            let open_max = max_scroll(rect, true);
             if let Some(current) = self.settings.as_mut() {
                 current.font_dropdown_open = true;
                 current.font_search.clear();
-                current.scroll = current.scroll.max(open_max);
             }
+            self.sync_overlay(app);
             app.request_overlay_repaint();
             return;
         }
@@ -416,6 +456,7 @@ impl Files {
                         current.font_dropdown_open = false;
                         current.font_search.clear();
                     }
+                    self.sync_overlay(app);
                     app.request_overlay_repaint();
                 }
                 28 | 96 => {
@@ -428,6 +469,7 @@ impl Files {
                         current.font_dropdown_open = false;
                         current.font_search.clear();
                     }
+                    self.sync_overlay(app);
                     app.request_overlay_repaint();
                 }
                 14 => {
