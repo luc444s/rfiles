@@ -21,13 +21,28 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
 - Wayland drag-and-drop (`wl_data_device`) with `text/uri-list` both as source
   and destination; copy/move negotiation between windows and applications.
 - Shared cross-window clipboard (`Ctrl+C/X/V`), new window (`Ctrl+N`),
+  in-window folder tabs (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`),
   undo/redo history (`Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z`) and keyboard
   shortcuts documented in `docs/shortcuts.md`.
-- Sidebar Settings with instant Light, Dark, Catppuccin and Nord themes.
+- Settings modal with instant Porcelain, Dark, Catppuccin and Nord themes,
+  persisted default List/Grid view mode and optional native image thumbnails.
   Add your own using [build-time JSON themes](docs/themes-spec.md); no
   runtime theme parser. Your selection is restored on the next launch.
+- Optional CPU-only image thumbnails in Grid view (JPEG, PNG, WebP, BMP and
+  first-frame GIF) with four quality modes: Disabled by default, Economy
+  (32×32 RGB565, 1 MiB RAM), Balanced (128×128 RGB565, 4 MiB RAM) and High
+  Quality (256×256 RGBA8888, 16 MiB RAM). One on-demand worker, a bounded
+  prioritized queue, generation-based cancellation, visible+prefetch lazy
+  loading, EXIF orientation, byte-accounted LRU cache and an optional
+  symlink-safe disk cache. See [thumbnails](docs/thumbnails.md) for
+  architecture, decoder limits, benchmarks and dependency costs; no thumbnails
+  are generated in List view or recursive search.
 - [Touch input](docs/touch.md): tap controls, long-press for the context menu,
   scroll the file list, and drag selected files with a finger.
+- Browser file picker integration: acts as the
+  `org.freedesktop.impl.portal.FileChooser` backend, so Firefox/Chromium
+  upload dialogs open a compact rfiles selection window. See
+  [docs/portal.md](docs/portal.md).
 
 ## Benchmarks
 
@@ -87,6 +102,18 @@ rfiles [DIRECTORY] [--trace]
 ```
 
 `--trace` prints directory loads and drag-and-drop diagnostics to stderr.
+
+File picker and portal backend modes:
+
+```sh
+rfiles --picker --output FILE [--multiple] [--directory] [--title TEXT]
+rfiles --portal
+scripts/install-portal.sh /ruta/a/rfiles
+```
+
+`--picker` is the compact selection window; `--portal` serves
+`org.freedesktop.impl.portal.FileChooser` over the session bus. See
+[docs/portal.md](docs/portal.md).
 
 See `docs/` for the search engine and benchmarks, drag-and-drop, undo/redo,
 shortcuts, clipboard and context menu specifications.

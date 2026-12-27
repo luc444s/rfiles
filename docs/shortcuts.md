@@ -12,6 +12,9 @@ Estado: implementados en rfiles v1.3. Lista mínima, sin edición inline.
 | `Ctrl+A` | Seleccionar todo |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar / cortar / pegar con el portapapeles interno |
 | `Ctrl+N` | Abrir una nueva ventana de rfiles en la carpeta actual |
+| `Ctrl+T` | Abrir una pestaña en la carpeta actual |
+| `Ctrl+W` | Cerrar la pestaña activa (si es la última, cerrar la ventana) |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Pestaña siguiente / anterior |
 | `Ctrl+Shift+N` | Nueva carpeta |
 | `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` | Deshacer / rehacer |
 | `F2` | Renombrar el único elemento seleccionado |
@@ -21,4 +24,4 @@ Estado: implementados en rfiles v1.3. Lista mínima, sin edición inline.
 | Flechas / `PageUp` / `PageDown` / `Home` / `End` | Mover cursor; con `Shift`, extender selección |
 | `Espacio` | Alternar selección del cursor |
 | `Ctrl+F` | Abrir/enfocar la búsqueda (barra junto a la ruta) |
-| `Esc` | Limpiar selección, cerrar búsqueda o cerrar menú/diálogo |
+| `Esc` | Limpiar selección, cerrar búsqueda, cerrar menú/diálogo o cancelar el selector de archivos |

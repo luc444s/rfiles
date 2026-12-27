@@ -1,13 +1,25 @@
 //! rfiles — list-oriented native file manager.
+use rfiles::rthumb;
 mod clipboard;
+mod default_apps;
+mod file_icons;
 mod files;
 mod format;
 mod fs;
 mod rfs;
+mod marquee;
 mod paint;
+mod picker;
+mod portal;
 mod search;
+mod settings;
 mod state;
+mod svg;
+mod tabs;
 mod theme;
+mod view;
+mod thumbnail_ui;
+mod zoom;
 
 use fs::SortKey;
 use rgui_draw::font::Font;
@@ -24,18 +36,115 @@ use std::{
 
 static FONT_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rfiles.rfont"));
 
+fn print_usage() {
+    println!(
+        "Usage: rfiles [DIRECTORY] [--trace]\n\
+         \n\
+         File picker mode (used by xdg-desktop-portal):\n\
+         rfiles --picker --output FILE [--multiple] [--directory]\n\
+         \x20       [--title TEXT] [--accept-label TEXT] [DIRECTORY]\n\
+         \n\
+         Portal backend service:\n\
+         rfiles --portal"
+    );
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let trace = args.iter().any(|arg| arg == "--trace");
-    let initial_arg = args
-        .iter()
-        .find(|arg| !arg.starts_with("--"))
-        .map(PathBuf::from);
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let mut trace = false;
+    let mut portal_mode = false;
+    let mut picker_mode = false;
+    let mut picker_output: Option<PathBuf> = None;
+    let mut picker_multiple = false;
+    let mut picker_directory = false;
+    let mut picker_title: Option<String> = None;
+    let mut picker_accept_label: Option<String> = None;
+    let mut initial_arg: Option<PathBuf> = None;
+    let mut iter = raw_args.into_iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--trace" => trace = true,
+            "--portal" => portal_mode = true,
+            "--picker" => picker_mode = true,
+            "--multiple" => picker_multiple = true,
+            "--directory" => picker_directory = true,
+            "--output" => {
+                let value = iter.next().ok_or("--output requires a file path")?;
+                picker_output = Some(PathBuf::from(value));
+            }
+            "--title" => {
+                picker_title = Some(iter.next().ok_or("--title requires text")?);
+            }
+            "--accept-label" => {
+                picker_accept_label = Some(iter.next().ok_or("--accept-label requires text")?);
+            }
+            "--help" | "-h" => {
+                print_usage();
+                return Ok(());
+            }
+            "--" => {
+                if let Some(value) = iter.next() {
+                    if initial_arg.replace(PathBuf::from(value)).is_some() {
+                        return Err("unexpected extra directory argument".into());
+                    }
+                }
+            }
+            other if other.starts_with("--") => {
+                return Err(format!("unknown option: {other}").into());
+            }
+            other => {
+                if initial_arg.replace(PathBuf::from(other)).is_some() {
+                    return Err("unexpected extra directory argument".into());
+                }
+            }
+        }
+    }
+    if portal_mode {
+        if picker_mode || picker_output.is_some() {
+            return Err("--portal cannot be combined with picker options".into());
+        }
+        portal::run_portal()?;
+        return Ok(());
+    }
+    if !picker_mode && picker_output.is_some() {
+        return Err("--output requires --picker".into());
+    }
+    let picker = if picker_mode {
+        let output = picker_output.ok_or("--picker requires --output FILE")?;
+        Some(picker::Picker::new(
+            output,
+            picker_multiple,
+            picker_directory,
+            picker_title.take(),
+            picker_accept_label.take(),
+        ))
+    } else {
+        None
+    };
+    let window_title = picker
+        .as_ref()
+        .map(|picker| picker.title.clone())
+        .unwrap_or_else(|| "rfiles".to_string());
+    let picker_active = picker.is_some();
     let font = Font::from_bytes(FONT_BYTES)?;
     let theme = theme::Theme::load_preference();
     let mut app = App::new_borderless(760, 500)?;
-    app.set_window_title("rfiles");
-    app.set_app_id("rfiles");
+    if picker_active {
+        // Size the picker as a proportion of the active logical output instead
+        // of a fixed pixel width; fall back to the regular initial size when
+        // the compositor did not advertise an output mode.
+        if let Some((output_w, output_h)) = app.output_logical_size() {
+            let width = ((u64::from(output_w) * 4) / 5).max(1) as u32;
+            let height = ((u64::from(output_h) * 4) / 5).max(1) as u32;
+            app.set_window_size(width, height);
+        }
+    }
+    let (window_w, window_h) = (app.bounds().w, app.bounds().h);
+    app.set_window_title(&window_title);
+    // Use a separate app identity for the picker so the compositor treats it
+    // as a fresh centered window instead of reusing/restoring the geometry or
+    // half-screen placement of the regular rfiles window.
+    app.set_app_id(if picker_active { "org.rgui.filepicker" } else { "rfiles" });
     app.set_background(theme.palette().list);
     let hybrid = app.enable_hybrid();
     let requested_scale = std::env::var("RFILES_SCALE")
@@ -54,8 +163,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // backing (one-shot wake, no periodic timer). The next repaint allocates
     // and paints fresh buffers on demand.
     app.set_release_idle_buffers(Some(Duration::from_millis(1000)));
-    let layout = Layout::new(760, 500, 0);
-    app.set_borderless_move_zone(layout.move_rect());
+    let layout = Layout::with_picker(window_w, window_h, 0, picker_active);
     if hybrid && !app.set_paint_regions(&layout.regions()) {
         return Err("could not configure rfiles paint regions".into());
     }
@@ -78,15 +186,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
     let initial = initial_arg.unwrap_or_else(|| home.clone());
+    let thumb_config = rthumb::ThumbConfig::load();
+    let thumbnails = rthumb::ThumbnailManager::new(thumb_config, wake_writer.try_clone()?)?;
     let mut state = Files {
         layout,
         fonts: Fonts { small, body, title },
         places: fs::places(),
         theme,
-        settings_open: false,
-        theme_scroll: 0,
+        settings: None,
+        view_mode: view::ViewMode::load_preference(),
+        grid_zoom: view::load_zoom_preference(),
+        marquee: None,
         current: None,
+        tabs: vec![TabView::new(initial.clone())],
+        active_tab: 0,
         current_display: String::new(),
+        path_hits: Vec::new(),
         entries: Arc::new(Vec::new()),
         sort: SortKey::Name,
         descending: false,
@@ -136,16 +251,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         search_receiver: search_receiver0,
         search_job_id: 0,
         search_cancel: None,
+        thumbnails,
+        thumb_view: Vec::new(),
+        default_apps: default_apps::DefaultApps::default(),
+        picker,
     };
+    state.update_move_zone(&mut app);
     state.request_load(&mut app, initial, Action::Normal);
     let wake_fd = {
         use std::os::fd::AsRawFd;
         state.wake_reader.as_raw_fd()
     };
-    println!(
-        "rfiles: Phase 1; scale={scale}×; regions={}",
-        layout.regions().len()
-    );
+    if state.picker.is_none() {
+        println!(
+            "rfiles: Phase 1; scale={scale}×; regions={}",
+            layout.regions().len()
+        );
+    }
     app.run_state(
         &mut state,
         Some(wake_fd),
@@ -182,7 +304,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 moved,
             } => state.handle_drop_data(app, x, y, &text, moved),
             InputEvent::DragFinished { moved } => state.handle_drag_finished(app, moved),
-            InputEvent::Scroll { x, y, dy } => state.handle_scroll(app, x, y, dy),
+            InputEvent::Scroll { x, y, dy, ctrl } => state.handle_scroll(app, x, y, dy, ctrl),
             InputEvent::Key {
                 code,
                 pressed,
@@ -228,8 +350,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             while let Ok(result) = state.search_receiver.try_recv() {
                 state.handle_search_result(app, result);
             }
+            state.handle_thumbnail_results(app);
         },
         paint::paint_files,
-    )
+    )?;
+    if let Some(picker) = &state.picker {
+        if picker.finished != Some(true) {
+            std::process::exit(1);
+        }
+    }
+    Ok(())
 }
 
