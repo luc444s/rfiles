@@ -75,6 +75,23 @@ impl App {
         self.frame_initialized = false;
         self.dirty.layout(self.bounds());
         if !self.hwnd.is_null() {
+            let (outer_w, outer_h) = if self.borderless {
+                (width as i32, height as i32)
+            } else {
+                // Keep the client area equal to the requested logical size,
+                // matching CreateWindowExW in create.rs.
+                let mut frame = RECT {
+                    left: 0,
+                    top: 0,
+                    right: width as i32,
+                    bottom: height as i32,
+                };
+                // SAFETY: frame is a valid RECT; style values match new().
+                unsafe {
+                    AdjustWindowRectEx(&mut frame, WS_OVERLAPPEDWINDOW, 0, WS_EX_ACCEPTFILES);
+                }
+                (frame.right - frame.left, frame.bottom - frame.top)
+            };
             // SAFETY: hwnd is a valid top-level window.
             unsafe {
                 SetWindowPos(
@@ -82,8 +99,8 @@ impl App {
                     std::ptr::null_mut(),
                     0,
                     0,
-                    width as i32,
-                    height as i32,
+                    outer_w,
+                    outer_h,
                     0x0002 | 0x0004 | 0x0010,
                 );
             }

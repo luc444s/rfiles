@@ -1,4 +1,5 @@
 //! rfiles — list-oriented native file manager.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use rfiles::rthumb;
 mod clipboard;
 mod default_apps;
@@ -37,6 +38,18 @@ use std::{
     sync::{mpsc, Arc},
     time::Duration,
 };
+
+fn create_app(title: &str) -> Result<App, Box<dyn std::error::Error>> {
+    #[cfg(windows)]
+    {
+        App::new(title, 760, 500)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        App::new_borderless(760, 500)
+    }
+}
 
 fn print_usage() {
     println!(
@@ -131,7 +144,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| "rfiles".to_string());
     let picker_active = picker.is_some();
     let theme = theme::Theme::load_preference();
-    let mut app = App::new_borderless(760, 500)?;
+    let mut app = create_app(&window_title)?;
     if picker_active {
         // Size the picker as a proportion of the active logical output instead
         // of a fixed pixel width; fall back to the regular initial size when

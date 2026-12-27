@@ -717,6 +717,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         }
     }
     draw_search_bar(state, &mut p, &l, &fonts);
+    #[cfg(not(windows))]
     draw_close(state, &mut p, &l);
     draw_sidebar(state, &mut p, &l, &fonts);
     draw_list(state, &mut p, &l, &fonts);
@@ -1113,6 +1114,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
     p.text_on_accent(&fonts.body, ok.x + (ok.w as i32 - aw) / 2, ok.y + 19, action);
 }
 
+#[cfg(not(windows))]
 fn draw_close(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout) {
     let close = l.close_rect();
     if !p.intersects(close.x, close.y, close.w as i32, close.h as i32) {
