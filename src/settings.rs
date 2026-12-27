@@ -10,7 +10,7 @@ use crate::gui::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 62;
-pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 928 } else { 856 };
+pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 1000 } else { 920 };
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
@@ -111,19 +111,34 @@ pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
     )
 }
 
-pub(crate) fn repeat_minus_rect(modal: Rect) -> Rect {
+pub(crate) fn scroll_minus_rect(modal: Rect) -> Rect {
     let right = modal.x + modal.w as i32 - 20;
     Rect::new(right - 158, modal.y + 804, 28, 28)
 }
 
+pub(crate) fn scroll_value_rect(modal: Rect) -> Rect {
+    let minus = scroll_minus_rect(modal);
+    Rect::new(minus.x + 36, modal.y + 804, 86, 28)
+}
+
+pub(crate) fn scroll_plus_rect(modal: Rect) -> Rect {
+    let value = scroll_value_rect(modal);
+    Rect::new(value.x + 94, modal.y + 804, 28, 28)
+}
+
+pub(crate) fn repeat_minus_rect(modal: Rect) -> Rect {
+    let right = modal.x + modal.w as i32 - 20;
+    Rect::new(right - 158, modal.y + 872, 28, 28)
+}
+
 pub(crate) fn repeat_value_rect(modal: Rect) -> Rect {
     let minus = repeat_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 804, 86, 28)
+    Rect::new(minus.x + 36, modal.y + 872, 86, 28)
 }
 
 pub(crate) fn repeat_plus_rect(modal: Rect) -> Rect {
     let value = repeat_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 804, 28, 28)
+    Rect::new(value.x + 94, modal.y + 872, 28, 28)
 }
 
 pub(crate) fn window_bar_button_rect(modal: Rect, index: usize) -> Rect {
@@ -132,7 +147,7 @@ pub(crate) fn window_bar_button_rect(modal: Rect, index: usize) -> Rect {
     let width = ((inner - gap) / 2).max(0);
     Rect::new(
         modal.x + 20 + (index as i32) * (width + gap),
-        modal.y + 876,
+        modal.y + 944,
         width as u32,
         32,
     )
@@ -208,6 +223,15 @@ pub(crate) fn filtered_fonts(search: &str) -> Vec<FontChoice> {
         .into_iter()
         .filter(|choice| needle.is_empty() || choice.label().to_lowercase().contains(&needle))
         .collect()
+}
+
+pub(crate) fn default_button_rect(modal: Rect) -> Rect {
+    Rect::new(
+        modal.x + 20,
+        modal.y + modal.h as i32 - 18 - 30,
+        154,
+        30,
+    )
 }
 
 pub(crate) fn done_rect(modal: Rect) -> Rect {
@@ -320,6 +344,38 @@ impl Files {
         app.request_repaint(self.layout.status);
     }
 
+    fn adjust_scroll_speed(&mut self, app: &mut App, delta: i32) {
+        let next = (self.scroll_speed as i32 + delta).clamp(
+            crate::scroll::MIN_SPEED as i32,
+            crate::scroll::MAX_SPEED as i32,
+        ) as u32;
+        if next == self.scroll_speed {
+            return;
+        }
+        self.scroll_speed = next;
+        if let Err(error) = crate::scroll::save_preference(next) {
+            self.error = Some(format!("Could not save scroll speed: {error}"));
+            self.notice = None;
+            app.request_repaint(self.layout.status);
+        }
+        app.request_overlay_repaint();
+    }
+
+    fn set_as_default(&mut self, app: &mut App) {
+        match crate::defaults::set_as_default() {
+            Ok(()) => {
+                self.error = None;
+                self.notice = Some("rfiles set as default file picker and manager".into());
+            }
+            Err(error) => {
+                self.error = Some(format!("Set as default: {error}"));
+                self.notice = None;
+            }
+        }
+        app.request_repaint(self.layout.status);
+        app.request_overlay_repaint();
+    }
+
     pub(crate) fn apply_view_mode(&mut self, app: &mut App, mode: ViewMode) {
         if mode == self.view_mode {
             return;
@@ -348,6 +404,11 @@ impl Files {
             return;
         };
         let rect = modal_rect(&self.layout);
+        #[cfg(not(windows))]
+        if rect.contains(x, y) && default_button_rect(rect).contains(x, y) {
+            self.set_as_default(app);
+            return;
+        }
         if !rect.contains(x, y) || close_rect(rect).contains(x, y) || done_rect(rect).contains(x, y)
         {
             self.close_settings(app);
@@ -449,6 +510,14 @@ impl Files {
                 app.request_overlay_repaint();
                 return;
             }
+        }
+        if hit(scroll_minus_rect(rect)) {
+            self.adjust_scroll_speed(app, -(crate::scroll::STEP as i32));
+            return;
+        }
+        if hit(scroll_plus_rect(rect)) {
+            self.adjust_scroll_speed(app, crate::scroll::STEP as i32);
+            return;
         }
         if hit(repeat_minus_rect(rect)) {
             self.adjust_key_repeat(app, -1);
@@ -598,7 +667,7 @@ impl Files {
         }
         let max_page = max_scroll(rect, modal.font_dropdown_open);
         if max_page > 0 {
-            let delta = (dy * 24.0).round() as i32;
+            let delta = (dy * self.scroll_speed as f64).round() as i32;
             self.scroll_settings_by(app, delta);
         }
         true

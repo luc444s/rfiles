@@ -127,6 +127,8 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     compile_themes(&out);
     compile_font(&out, "quicksand", "assets/Quicksand-Regular.ttf");
+    compile_font(&out, "inter", "assets/fonts/Inter-Regular.otf");
+    compile_font(&out, "inter-light", "assets/fonts/Inter-Light.otf");
     compile_font(&out, "dejavu-sans", "assets/fonts/DejaVuSans.ttf");
     compile_font(&out, "dejavu-serif", "assets/fonts/DejaVuSerif.ttf");
     compile_font(&out, "dejavu-mono", "assets/fonts/DejaVuSansMono.ttf");

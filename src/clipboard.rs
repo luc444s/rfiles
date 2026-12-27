@@ -73,6 +73,18 @@ pub fn load() -> Option<Clipboard> {
     decode(&read_file(&clipboard_path())?)
 }
 
+pub fn from_uri_list(bytes: &[u8]) -> Option<Clipboard> {
+    let paths = fs::parse_uri_list(bytes);
+    if paths.is_empty() {
+        None
+    } else {
+        Some(Clipboard {
+            mode: ClipMode::Copy,
+            paths,
+        })
+    }
+}
+
 pub fn clear() {
     let _ = stdfs::remove_file(clipboard_path());
 }

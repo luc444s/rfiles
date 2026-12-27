@@ -740,11 +740,17 @@ pub(crate) struct Fonts {
     pub(crate) title: Strike<'static>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ScrollbarDrag {
+    pub(crate) grab_offset: i32,
+}
+
 pub(crate) struct Files {
     pub(crate) layout: Layout,
     pub(crate) fonts: Fonts,
     pub(crate) font_choice: crate::font::FontChoice,
     pub(crate) key_repeat_rate: u32,
+    pub(crate) scroll_speed: u32,
     pub(crate) held_key: Option<HeldKey>,
     pub(crate) scale: u32,
     pub(crate) places: Vec<Place>,
@@ -767,6 +773,7 @@ pub(crate) struct Files {
     pub(crate) anchor: Option<usize>,
     pub(crate) cursor: Option<usize>,
     pub(crate) scroll: i32,
+    pub(crate) scrollbar_drag: Option<ScrollbarDrag>,
     pub(crate) editing: bool,
     pub(crate) edit_text: String,
     pub(crate) inline_edit: Option<InlineEdit>,

@@ -38,12 +38,20 @@ impl Files {
             activated: false,
             long_pressed: false,
         });
+        if self.begin_scrollbar_drag(app, x, y) {
+            return;
+        }
         if self.menu.is_none() && self.dialog.is_none() && self.settings.is_none() {
             app.set_wake_deadline(Some(started + Duration::from_millis(600)));
         }
     }
 
     pub(crate) fn handle_touch_move(&mut self, app: &mut App, x: f64, y: f64) {
+        if self.scrollbar_drag.is_some() {
+            app.set_wake_deadline(None);
+            self.update_scrollbar_drag(app, y);
+            return;
+        }
         let Some(gesture) = self.touch.as_mut() else { return };
         if gesture.long_pressed {
             return;
@@ -91,6 +99,11 @@ impl Files {
     }
 
     pub(crate) fn handle_touch_up(&mut self, app: &mut App) {
+        if self.scrollbar_drag.take().is_some() {
+            app.set_wake_deadline(None);
+            self.touch = None;
+            return;
+        }
         // An Up can arrive in the same Wayland batch as the timer expiry.
         if self.touch.as_ref().is_some_and(TouchGesture::should_long_press) {
             self.handle_touch_timeout(app);
@@ -112,6 +125,7 @@ impl Files {
     pub(crate) fn handle_touch_cancel(&mut self, app: &mut App) {
         app.set_wake_deadline(None);
         self.touch = None;
+        self.scrollbar_drag = None;
         self.drag = None;
         self.clear_ghost(app);
         self.request_drag_repaint(app);
@@ -209,6 +223,8 @@ impl Files {
             self.paste_cut_id = None;
             if !is_error {
                 clipboard::clear();
+                #[cfg(feature = "x11")]
+                app.clear_clipboard();
                 self.clipboard = None;
                 app.request_repaint(self.layout.list);
             }
@@ -834,6 +850,7 @@ impl Files {
                 self.anchor = None;
                 self.cursor = None;
                 self.scroll = 0;
+                self.scrollbar_drag = None;
                 self.editing = false;
                 self.inline_edit = None;
                 self.last_click = None;
@@ -893,6 +910,69 @@ impl Files {
         self.scroll = self.scroll.saturating_add(delta);
         self.clamp_scroll();
         if self.scroll != before {
+            self.last_click = None;
+            self.sync_thumbnails(app);
+            app.request_repaint(self.layout.list);
+        }
+    }
+    fn scrollbar_geometry(&self) -> Option<view::ScrollbarGeometry> {
+        view::scrollbar(
+            &self.layout,
+            self.view_mode,
+            self.view_len(),
+            self.grid_zoom,
+        )
+    }
+    pub(crate) fn begin_scrollbar_drag(&mut self, app: &mut App, x: f64, y: f64) -> bool {
+        let Some(geo) = self.scrollbar_geometry() else {
+            return false;
+        };
+        let hit = Rect::new(
+            geo.track.x - 4,
+            geo.track.y,
+            geo.track.w + 8,
+            geo.track.h,
+        );
+        if !hit.contains(x, y) {
+            return false;
+        }
+        let thumb = geo.thumb_rect(self.scroll);
+        let grab_offset = if thumb.contains(x, y) {
+            y.round() as i32 - thumb.y
+        } else {
+            geo.thumb_h / 2
+        };
+        self.scrollbar_drag = Some(ScrollbarDrag { grab_offset });
+        self.apply_scrollbar_drag(app, y, geo);
+        true
+    }
+    fn update_scrollbar_drag(&mut self, app: &mut App, y: f64) {
+        let Some(drag) = self.scrollbar_drag else {
+            return;
+        };
+        let Some(geo) = self.scrollbar_geometry() else {
+            self.scrollbar_drag = None;
+            return;
+        };
+        let thumb_y = y.round() as i32 - drag.grab_offset;
+        let next = geo.scroll_for_thumb_y(thumb_y);
+        if next != self.scroll {
+            self.scroll = next;
+            self.clamp_scroll();
+            self.last_click = None;
+            self.sync_thumbnails(app);
+            app.request_repaint(self.layout.list);
+        }
+    }
+    fn apply_scrollbar_drag(&mut self, app: &mut App, y: f64, geo: view::ScrollbarGeometry) {
+        let Some(drag) = self.scrollbar_drag else {
+            return;
+        };
+        let thumb_y = y.round() as i32 - drag.grab_offset;
+        let next = geo.scroll_for_thumb_y(thumb_y);
+        if next != self.scroll {
+            self.scroll = next;
+            self.clamp_scroll();
             self.last_click = None;
             self.sync_thumbnails(app);
             app.request_repaint(self.layout.list);
@@ -1191,6 +1271,13 @@ impl Files {
             app.request_repaint(self.layout.status);
             return;
         }
+        #[cfg(feature = "x11")]
+        {
+            let uris = fs::uri_list(&clip.paths);
+            if !uris.is_empty() {
+                app.set_clipboard_uri_list(&uris);
+            }
+        }
         self.clipboard = Some(clip);
         self.status_notice(
             app,
@@ -1206,7 +1293,19 @@ impl Files {
         self.set_clipboard(app, mode, paths);
     }
     fn paste_clipboard_into(&mut self, app: &mut App, dir: PathBuf) {
-        let Some(clip) = clipboard::load() else {
+        let clip = clipboard::load().or_else(|| {
+            #[cfg(feature = "x11")]
+            {
+                return app
+                    .clipboard_uri_list()
+                    .and_then(|bytes| clipboard::from_uri_list(&bytes));
+            }
+            #[cfg(not(feature = "x11"))]
+            {
+                None
+            }
+        });
+        let Some(clip) = clip else {
             self.clipboard = None;
             self.status_notice(app, "Clipboard is empty");
             app.request_repaint(self.layout.list);
@@ -1578,6 +1677,9 @@ impl Files {
         }
     }
     pub(crate) fn handle_pointer_up(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        if self.scrollbar_drag.take().is_some() {
+            return;
+        }
         if let Some(edit) = self.inline_edit.as_mut() {
             if edit.selecting {
                 edit.selecting = false;
@@ -1781,6 +1883,10 @@ impl Files {
         self.open_context_menu(app, x, y);
     }
     pub(crate) fn handle_pointer_move(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        if self.scrollbar_drag.is_some() {
+            self.update_scrollbar_drag(app, y);
+            return;
+        }
         let selecting = self
             .inline_edit
             .as_ref()
@@ -2201,6 +2307,9 @@ impl Files {
             if !self.submit_inline_edit(app) {
                 return;
             }
+        }
+        if self.begin_scrollbar_drag(app, x, y) {
+            return;
         }
         let single_picker = self.picker.as_ref().is_some_and(|picker| !picker.multiple);
         let (ctrl, shift) = if single_picker { (false, false) } else { (ctrl, shift) };
@@ -2649,7 +2758,7 @@ impl Files {
             return;
         }
         if view::viewport(&self.layout, self.view_mode).contains(x, y) {
-            let delta = (dy * 24.0).round() as i32;
+            let delta = (dy * self.scroll_speed as f64).round() as i32;
             self.scroll_by(delta, app);
         }
     }

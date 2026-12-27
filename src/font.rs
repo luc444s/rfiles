@@ -7,21 +7,27 @@ use std::{
 };
 
 const QUICKSAND: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rfiles-quicksand.rfont"));
+const INTER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rfiles-inter.rfont"));
+const INTER_LIGHT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rfiles-inter-light.rfont"));
 const DEJAVU_SANS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rfiles-dejavu-sans.rfont"));
 const DEJAVU_SERIF: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rfiles-dejavu-serif.rfont"));
 const DEJAVU_MONO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rfiles-dejavu-mono.rfont"));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum FontChoice {
-    #[default]
     Quicksand,
+    #[default]
+    Inter,
+    InterLight,
     DejaVuSans,
     DejaVuSerif,
     DejaVuMono,
 }
 
 impl FontChoice {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Inter,
+        Self::InterLight,
         Self::Quicksand,
         Self::DejaVuSans,
         Self::DejaVuSerif,
@@ -31,6 +37,8 @@ impl FontChoice {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Quicksand => "Quicksand",
+            Self::Inter => "Inter Regular",
+            Self::InterLight => "Inter Light",
             Self::DejaVuSans => "DejaVu Sans",
             Self::DejaVuSerif => "DejaVu Serif",
             Self::DejaVuMono => "DejaVu Mono",
@@ -38,12 +46,17 @@ impl FontChoice {
     }
 
     fn from_name(name: &str) -> Option<Self> {
+        if name == "Inter" {
+            return Some(Self::Inter);
+        }
         Self::ALL.into_iter().find(|choice| choice.label() == name)
     }
 
     fn bytes(self) -> &'static [u8] {
         match self {
             Self::Quicksand => QUICKSAND,
+            Self::Inter => INTER,
+            Self::InterLight => INTER_LIGHT,
             Self::DejaVuSans => DEJAVU_SANS,
             Self::DejaVuSerif => DEJAVU_SERIF,
             Self::DejaVuMono => DEJAVU_MONO,

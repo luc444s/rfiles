@@ -140,6 +140,77 @@ pub(crate) fn item_height(mode: ViewMode, zoom: usize) -> i32 {
     }
 }
 
+pub(crate) const SCROLLBAR_WIDTH: i32 = 10;
+pub(crate) const SCROLLBAR_MARGIN: i32 = 4;
+pub(crate) const SCROLLBAR_MIN_THUMB: i32 = 28;
+
+#[derive(Clone, Copy)]
+pub(crate) struct ScrollbarGeometry {
+    pub(crate) track: Rect,
+    pub(crate) thumb_h: i32,
+    pub(crate) max_scroll: i32,
+    pub(crate) travel: i32,
+}
+
+impl ScrollbarGeometry {
+    pub(crate) fn thumb_rect(&self, scroll: i32) -> Rect {
+        let offset = if self.travel > 0 && self.max_scroll > 0 {
+            let scroll = scroll.clamp(0, self.max_scroll) as i64;
+            ((scroll * self.travel as i64 + self.max_scroll as i64 / 2) / self.max_scroll as i64)
+                as i32
+        } else {
+            0
+        };
+        Rect::new(
+            self.track.x,
+            self.track.y + offset,
+            self.track.w,
+            self.thumb_h as u32,
+        )
+    }
+
+    pub(crate) fn scroll_for_thumb_y(&self, thumb_y: i32) -> i32 {
+        if self.travel <= 0 || self.max_scroll <= 0 {
+            return 0;
+        }
+        let rel = (thumb_y - self.track.y).clamp(0, self.travel);
+        ((rel as i64 * self.max_scroll as i64 + self.travel as i64 / 2) / self.travel as i64)
+            as i32
+    }
+}
+
+pub(crate) fn scrollbar(
+    layout: &Layout,
+    mode: ViewMode,
+    count: usize,
+    zoom: usize,
+) -> Option<ScrollbarGeometry> {
+    let viewport = viewport(layout, mode);
+    if viewport.w == 0 || viewport.h == 0 {
+        return None;
+    }
+    let content = content_height(layout, mode, count, zoom);
+    let max_scroll = (content - viewport.h as i32).max(0);
+    if max_scroll == 0 || viewport.w as i32 <= SCROLLBAR_WIDTH + SCROLLBAR_MARGIN * 2 {
+        return None;
+    }
+    let track_h = (viewport.h as i32 - 12).max(8);
+    let track = Rect::new(
+        viewport.x + viewport.w as i32 - SCROLLBAR_WIDTH - SCROLLBAR_MARGIN,
+        viewport.y + 6,
+        SCROLLBAR_WIDTH as u32,
+        track_h as u32,
+    );
+    let thumb_h = ((track_h as i64 * viewport.h as i64) / content.max(1) as i64)
+        .clamp(SCROLLBAR_MIN_THUMB as i64, track_h as i64) as i32;
+    Some(ScrollbarGeometry {
+        track,
+        thumb_h,
+        max_scroll,
+        travel: track_h - thumb_h,
+    })
+}
+
 pub(crate) fn item_rect(
     layout: &Layout,
     mode: ViewMode,

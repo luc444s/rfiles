@@ -722,7 +722,52 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
     }
     draw_sidebar(state, &mut p, &l, &fonts);
     draw_list(state, &mut p, &l, &fonts);
+    draw_file_scrollbar(state, &mut p);
     draw_status(state, &mut p, &l, &fonts);
+}
+
+fn draw_file_scrollbar(state: &Files, p: &mut Painter<'_, '_>) {
+    let Some(geo) = view::scrollbar(
+        &state.layout,
+        state.view_mode,
+        state.view_len(),
+        state.grid_zoom,
+    ) else {
+        return;
+    };
+    if !p.intersects(
+        geo.track.x,
+        geo.track.y,
+        geo.track.w as i32,
+        geo.track.h as i32,
+    ) {
+        return;
+    }
+    p.rounded(
+        geo.track.x,
+        geo.track.y,
+        geo.track.w as i32,
+        geo.track.h as i32,
+        5,
+        FIELD,
+    );
+    let thumb = geo.thumb_rect(state.scroll);
+    p.rounded(
+        thumb.x,
+        thumb.y,
+        thumb.w as i32,
+        thumb.h as i32,
+        5,
+        ACCENT,
+    );
+    let ink = p.palette.on_accent;
+    let cx = thumb.x + thumb.w as i32 / 2;
+    let cy = thumb.y + thumb.h as i32 / 2;
+    if thumb.h >= 20 {
+        for dy in [-4, 0, 4] {
+            p.rounded(cx - 1, cy + dy, 2, 2, 1, ink);
+        }
+    }
 }
 
 fn draw_tabs(state: &Files, p: &mut Painter<'_, '_>, layout: &Layout, fonts: &Fonts) {
@@ -1471,11 +1516,39 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
     }
     p.fill(r.x + 20, r.y + 772, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 792, "KEY REPEAT", TEXT);
+    p.text(&fonts.small, r.x + 24, r.y + 792, "SCROLL SPEED", TEXT);
     p.text_fit_right(
         &fonts.small,
         r.x + r.w as i32 - 24,
         r.y + 792,
+        "Pixels moved per wheel notch",
+        300,
+        MUTED,
+    );
+    let speed_minus = settings::scroll_minus_rect(r);
+    let speed_value = settings::scroll_value_rect(r);
+    let speed_plus = settings::scroll_plus_rect(r);
+    for rect in [speed_minus, speed_plus] {
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 7, FIELD);
+    }
+    p.text(&fonts.body, speed_minus.x + 10, speed_minus.y + 19, "-", TEXT);
+    p.text(&fonts.body, speed_plus.x + 9, speed_plus.y + 19, "+", TEXT);
+    let mut speed_text = StackString::new();
+    let _ = write!(&mut speed_text, "{} px", state.scroll_speed);
+    let speed_w = p.text_width(&fonts.small, speed_text.as_str());
+    p.text(
+        &fonts.small,
+        speed_value.x + (speed_value.w as i32 - speed_w) / 2,
+        speed_value.y + 18,
+        speed_text.as_str(),
+        TEXT,
+    );
+    p.fill(r.x + 20, r.y + 840, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 860, "KEY REPEAT", TEXT);
+    p.text_fit_right(
+        &fonts.small,
+        r.x + r.w as i32 - 24,
+        r.y + 860,
         "Actions per second while holding a key",
         300,
         MUTED,
@@ -1501,12 +1574,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
 
     #[cfg(windows)]
     {
-        p.fill(r.x + 20, r.y + 844, r.w.saturating_sub(40) as i32, 1, BORDER);
-        p.text(&fonts.small, r.x + 24, r.y + 864, "WINDOW BAR", TEXT);
+        p.fill(r.x + 20, r.y + 912, r.w.saturating_sub(40) as i32, 1, BORDER);
+        p.text(&fonts.small, r.x + 24, r.y + 932, "WINDOW BAR", TEXT);
         p.text_fit_right(
             &fonts.small,
             r.x + r.w as i32 - 24,
-            r.y + 864,
+            r.y + 932,
             "Native titlebar or custom frameless bar",
             300,
             MUTED,
@@ -1571,6 +1644,27 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         1,
         BORDER,
     );
+    #[cfg(not(windows))]
+    {
+        let default_button = settings::default_button_rect(r);
+        p.rounded(
+            default_button.x,
+            default_button.y,
+            default_button.w as i32,
+            default_button.h as i32,
+            8,
+            FIELD,
+        );
+        let default_label = "Set as default";
+        let default_w = p.text_width(&fonts.body, default_label);
+        p.text(
+            &fonts.body,
+            default_button.x + (default_button.w as i32 - default_w) / 2,
+            default_button.y + 20,
+            default_label,
+            TEXT,
+        );
+    }
     p.rounded(done.x, done.y, done.w as i32, done.h as i32, 8, ACCENT);
     let done_w = p.text_width(&fonts.body, "Done");
     p.text_on_accent(
@@ -1710,9 +1804,11 @@ fn draw_grid_icon(
     }
     if is_symlink {
         let badge = (size * 12 / 32).max(10);
+        let bx = x + size - badge * 3 / 4;
+        let by = top + size - badge * 3 / 4;
         p.circle(
-            x + size - badge * 3 / 4,
-            top + size - badge * 3 / 4,
+            bx,
+            by,
             badge,
             if broken {
                 Color::rgb(210, 86, 86)
@@ -1720,11 +1816,13 @@ fn draw_grid_icon(
                 ACCENT
             },
         );
-        p.fill(
-            x + size - badge * 5 / 8,
-            top + size - badge * 5 / 8,
-            (badge / 2).max(2),
-            (badge / 6).max(1),
+        let dot = (badge / 3).max(3);
+        p.rounded(
+            bx + (badge - dot) / 2,
+            by + (badge - dot) / 2,
+            dot,
+            dot,
+            (dot / 4).max(1) as u32,
             PAPER,
         );
     }

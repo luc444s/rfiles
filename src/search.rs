@@ -252,6 +252,13 @@ impl Files {
             }
             return true;
         }
+        if self.search.open {
+            // Clicking anywhere outside the search field exits search mode.
+            // Consume the click so it cannot accidentally activate whatever
+            // item was under the pointer in the restored directory view.
+            self.close_search(app);
+            return true;
+        }
         false
     }
 

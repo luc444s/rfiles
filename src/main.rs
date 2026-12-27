@@ -3,6 +3,7 @@
 use rfiles::rthumb;
 mod clipboard;
 mod default_apps;
+mod defaults;
 mod file_icons;
 mod files;
 mod gui;
@@ -11,6 +12,7 @@ mod format;
 mod fs;
 mod key_repeat;
 mod rfs;
+mod scroll;
 mod marquee;
 mod paint;
 mod picker;
@@ -155,9 +157,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window_bar = window_bar::WindowBar::load_preference();
     let mut app = create_app(&window_title, window_bar)?;
     if picker_active {
-        // Size the picker as a proportion of the active logical output instead
-        // of a fixed pixel width; fall back to the regular initial size when
-        // the compositor did not advertise an output mode.
+        // On Wayland, size the picker as a proportion of the active logical
+        // output. On X11 keep the compact default geometry so the window
+        // manager can center the floating picker without resizing over it.
+        #[cfg(not(feature = "x11"))]
         if let Some((output_w, output_h)) = app.output_logical_size() {
             let width = ((u64::from(output_w) * 4) / 5).max(1) as u32;
             let height = ((u64::from(output_h) * 4) / 5).max(1) as u32;
@@ -189,7 +192,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // and paints fresh buffers on demand.
     app.set_release_idle_buffers(Some(Duration::from_millis(1000)));
     let layout = Layout::with_picker(window_w, window_h, 0, picker_active);
-    if hybrid && !app.set_paint_regions(&layout.regions()) {
+    let regions_ok = app.set_paint_regions(&layout.regions());
+    if hybrid && !regions_ok {
         return Err("could not configure rfiles paint regions".into());
     }
     let font_choice = font::FontChoice::load_preference();
@@ -209,6 +213,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fonts,
         font_choice,
         key_repeat_rate: key_repeat::load_preference(),
+        scroll_speed: scroll::load_preference(),
         held_key: None,
         scale,
         places: fs::places(),
@@ -231,6 +236,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         anchor: None,
         cursor: None,
         scroll: 0,
+        scrollbar_drag: None,
         editing: false,
         edit_text: String::new(),
         inline_edit: None,
