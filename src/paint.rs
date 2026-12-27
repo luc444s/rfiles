@@ -1161,7 +1161,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     ));
     let saved_region_y = p.region.y;
     p.region.y = r.y + modal.scroll;
-    p.text(&fonts.small, r.x + 24, r.y + 57, "THEME", MUTED);
+    p.text(&fonts.small, r.x + 24, r.y + 57, "THEME", TEXT);
     if Theme::count() > settings::THEME_ROWS {
         p.text_fit_right(
             &fonts.small,
@@ -1169,7 +1169,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             r.y + 57,
             "Scroll to see more",
             180,
-            FAINT,
+            MUTED,
         );
     }
     let list = settings::theme_list_rect(r);
@@ -1198,11 +1198,11 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             rect.y + 20,
             theme.label(),
             rect.w as i32 - 50,
-            if selected { ACCENT } else { TEXT },
+            TEXT,
         );
     }
     p.fill(r.x + 20, r.y + 226, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 246, "DEFAULT VIEW", MUTED);
+    p.text(&fonts.small, r.x + 24, r.y + 246, "DEFAULT VIEW", TEXT);
     for (index, mode) in [ViewMode::List, ViewMode::Grid].into_iter().enumerate() {
         let rect = settings::view_button_rect(r, index);
         let selected = state.view_mode == mode;
@@ -1234,7 +1234,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         let label_w = p.text_width(&fonts.body, label);
         let content_w = 16 + 8 + label_w;
         let start_x = rect.x + (rect.w as i32 - content_w) / 2;
-        let ink = if selected { ACCENT } else { TEXT };
+        let ink = TEXT;
         draw_svg_icon(
             p,
             svg,
@@ -1248,7 +1248,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     }
     p.fill(r.x + 20, r.y + 296, r.w.saturating_sub(40) as i32, 1, BORDER);
     let config = state.thumbnails.config();
-    p.text(&fonts.small, r.x + 24, r.y + 315, "THUMBNAILS", MUTED);
+    p.text(&fonts.small, r.x + 24, r.y + 315, "THUMBNAILS", TEXT);
     for (index, quality) in crate::rthumb::config::ThumbnailQuality::ALL
         .into_iter()
         .enumerate()
@@ -1275,7 +1275,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 SELECT,
             );
         }
-        let ink = if selected { ACCENT } else { TEXT };
+        let ink = TEXT;
         let label = quality.label();
         let width = p.text_width(&fonts.small, label);
         p.text(
@@ -1314,7 +1314,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         toggle.x + 12,
         toggle.y + 18,
         disk_label,
-        if disk_on { ACCENT } else { TEXT },
+        TEXT,
     );
     let minus = settings::disk_minus_rect(r);
     let plus = settings::disk_plus_rect(r);
@@ -1333,17 +1333,17 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         value.x + (value.w as i32 - bw) / 2,
         value.y + 18,
         stack.as_str(),
-        if disk_on { TEXT } else { FAINT },
+        if disk_on { TEXT } else { MUTED },
     );
     p.fill(r.x + 20, r.y + 404, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 423, "DEFAULT APPS", MUTED);
+    p.text(&fonts.small, r.x + 24, r.y + 423, "DEFAULT APPS", TEXT);
     p.text_fit_right(
         &fonts.small,
         r.x + r.w as i32 - 24,
         r.y + 423,
         "Click a row to change",
         180,
-        FAINT,
+        MUTED,
     );
     for index in 0..crate::default_apps::CATEGORIES.len() {
         let row = settings::app_row_rect(r, index);
@@ -1353,7 +1353,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             row.x + 10,
             row.y + 18,
             crate::default_apps::CATEGORIES[index].label,
-            MUTED,
+            TEXT,
         );
         let app = state.default_apps.default_label(index);
         let has_choices = state.default_apps.has_choices(index);
@@ -1364,9 +1364,9 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             &app,
             (row.w as i32 - 145).max(1),
             if app == "Not set" || !has_choices {
-                FAINT
+                MUTED
             } else {
-                ACCENT
+                TEXT
             },
         );
     }
