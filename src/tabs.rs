@@ -18,7 +18,11 @@ impl Files {
                 (TABS_H - 4).max(0) as u32,
             )
         });
-        app.set_borderless_move_zone(zone);
+        if self.window_bar.is_native() {
+            app.set_borderless_move_zone(None);
+        } else {
+            app.set_borderless_move_zone(zone);
+        }
     }
 
     fn store_active_tab(&mut self) {

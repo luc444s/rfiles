@@ -102,6 +102,52 @@ impl App {
             zone.filter(|rect| rect.w > 0 && rect.h > 0 && rect.intersect(self.bounds()) == *rect);
     }
 
+    /// Toggle between a native decorated window (caption, minimize, maximize
+    /// and close buttons) and a frameless WS_POPUP window at runtime.
+    pub fn set_borderless(&mut self, borderless: bool) {
+        if self.borderless == borderless {
+            return;
+        }
+        self.borderless = borderless;
+        if self.hwnd.is_null() {
+            return;
+        }
+        let style = if borderless {
+            WS_POPUP
+        } else {
+            WS_OVERLAPPEDWINDOW
+        };
+        // SAFETY: hwnd is a valid top-level window owned by this App.
+        unsafe {
+            let old = GetWindowLongPtrW(self.hwnd, GWL_STYLE) as u32;
+            let new_style = (old & !(WS_OVERLAPPEDWINDOW | WS_POPUP)) | style | WS_VISIBLE;
+            SetWindowLongPtrW(self.hwnd, GWL_STYLE, new_style as isize);
+            let mut frame = RECT {
+                left: 0,
+                top: 0,
+                right: self.width as i32,
+                bottom: self.height as i32,
+            };
+            let (outer_w, outer_h) = if borderless {
+                (self.width as i32, self.height as i32)
+            } else {
+                AdjustWindowRectEx(&mut frame, new_style & !WS_VISIBLE, 0, WS_EX_ACCEPTFILES);
+                (frame.right - frame.left, frame.bottom - frame.top)
+            };
+            SetWindowPos(
+                self.hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                outer_w,
+                outer_h,
+                0x0002 | 0x0004 | 0x0010 | SWP_FRAMECHANGED,
+            );
+        }
+        self.frame_initialized = false;
+        self.dirty.layout(self.bounds());
+    }
+
     pub fn close(&mut self) {
         self.close = true;
         if !self.hwnd.is_null() {

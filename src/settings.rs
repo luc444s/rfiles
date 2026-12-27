@@ -10,7 +10,7 @@ use crate::gui::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 62;
-pub(crate) const CONTENT_BOTTOM: i32 = 856;
+pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 928 } else { 856 };
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
@@ -124,6 +124,18 @@ pub(crate) fn repeat_value_rect(modal: Rect) -> Rect {
 pub(crate) fn repeat_plus_rect(modal: Rect) -> Rect {
     let value = repeat_value_rect(modal);
     Rect::new(value.x + 94, modal.y + 804, 28, 28)
+}
+
+pub(crate) fn window_bar_button_rect(modal: Rect, index: usize) -> Rect {
+    let inner = modal.w.saturating_sub(40) as i32;
+    let gap = 10;
+    let width = ((inner - gap) / 2).max(0);
+    Rect::new(
+        modal.x + 20 + (index as i32) * (width + gap),
+        modal.y + 876,
+        width as u32,
+        32,
+    )
 }
 
 pub(crate) fn font_control_rect(modal: Rect) -> Rect {
@@ -289,6 +301,25 @@ impl Files {
         app.request_overlay_repaint();
     }
 
+    #[cfg(windows)]
+    fn apply_window_bar(&mut self, app: &mut App, bar: crate::window_bar::WindowBar) {
+        if bar == self.window_bar {
+            return;
+        }
+        self.window_bar = bar;
+        if let Err(error) = bar.save_preference() {
+            self.error = Some(format!("Could not save window bar: {error}"));
+            self.notice = None;
+        }
+        app.set_borderless(!bar.is_native());
+        self.update_move_zone(app);
+        for region in self.layout.regions() {
+            app.request_repaint(region);
+        }
+        app.request_overlay_repaint();
+        app.request_repaint(self.layout.status);
+    }
+
     pub(crate) fn apply_view_mode(&mut self, app: &mut App, mode: ViewMode) {
         if mode == self.view_mode {
             return;
@@ -426,6 +457,13 @@ impl Files {
         if hit(repeat_plus_rect(rect)) {
             self.adjust_key_repeat(app, 1);
             return;
+        }
+        #[cfg(windows)]
+        for (index, bar) in crate::window_bar::WindowBar::ALL.into_iter().enumerate() {
+            if hit(window_bar_button_rect(rect, index)) {
+                self.apply_window_bar(app, bar);
+                return;
+            }
         }
         if hit(font_control_rect(rect)) {
             if let Some(current) = self.settings.as_mut() {

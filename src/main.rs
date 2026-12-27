@@ -27,6 +27,7 @@ mod thumbnail_ui;
 mod zoom;
 mod sys;
 mod wake { pub use rfiles::wake::*; }
+mod window_bar;
 
 use fs::SortKey;
 use crate::gui::{App, InputEvent};
@@ -39,14 +40,21 @@ use std::{
     time::Duration,
 };
 
-fn create_app(title: &str) -> Result<App, Box<dyn std::error::Error>> {
+fn create_app(
+    title: &str,
+    bar: window_bar::WindowBar,
+) -> Result<App, Box<dyn std::error::Error>> {
     #[cfg(windows)]
     {
-        App::new(title, 760, 500)
+        if bar.is_native() {
+            App::new(title, 760, 500)
+        } else {
+            App::new_borderless(760, 500)
+        }
     }
     #[cfg(not(windows))]
     {
-        let _ = title;
+        let _ = (title, bar);
         App::new_borderless(760, 500)
     }
 }
@@ -144,7 +152,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| "rfiles".to_string());
     let picker_active = picker.is_some();
     let theme = theme::Theme::load_preference();
-    let mut app = create_app(&window_title)?;
+    let window_bar = window_bar::WindowBar::load_preference();
+    let mut app = create_app(&window_title, window_bar)?;
     if picker_active {
         // Size the picker as a proportion of the active logical output instead
         // of a fixed pixel width; fall back to the regular initial size when
@@ -204,6 +213,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scale,
         places: fs::places(),
         theme,
+        window_bar,
         settings: None,
         view_mode: view::ViewMode::load_preference(),
         grid_zoom: view::load_zoom_preference(),

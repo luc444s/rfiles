@@ -749,6 +749,7 @@ pub(crate) struct Files {
     pub(crate) scale: u32,
     pub(crate) places: Vec<Place>,
     pub(crate) theme: Theme,
+    pub(crate) window_bar: crate::window_bar::WindowBar,
     pub(crate) settings: Option<crate::settings::SettingsModal>,
     pub(crate) view_mode: crate::view::ViewMode,
     pub(crate) grid_zoom: usize,

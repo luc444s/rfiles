@@ -233,6 +233,8 @@ pub struct WNDCLASSEXW {
 }
 
 pub const GWLP_USERDATA: i32 = -21;
+pub const GWL_STYLE: i32 = -16;
+pub const SWP_FRAMECHANGED: UINT = 0x0020;
 pub const ERROR_CLASS_ALREADY_EXISTS: DWORD = 1410;
 
 #[link(name = "user32")]

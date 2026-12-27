@@ -717,8 +717,9 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         }
     }
     draw_search_bar(state, &mut p, &l, &fonts);
-    #[cfg(not(windows))]
-    draw_close(state, &mut p, &l);
+    if !state.window_bar.is_native() {
+        draw_close(state, &mut p, &l);
+    }
     draw_sidebar(state, &mut p, &l, &fonts);
     draw_list(state, &mut p, &l, &fonts);
     draw_status(state, &mut p, &l, &fonts);
@@ -1114,7 +1115,6 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
     p.text_on_accent(&fonts.body, ok.x + (ok.w as i32 - aw) / 2, ok.y + 19, action);
 }
 
-#[cfg(not(windows))]
 fn draw_close(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout) {
     let close = l.close_rect();
     if !p.intersects(close.x, close.y, close.w as i32, close.h as i32) {
@@ -1498,6 +1498,53 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         repeat_text.as_str(),
         TEXT,
     );
+
+    #[cfg(windows)]
+    {
+        p.fill(r.x + 20, r.y + 844, r.w.saturating_sub(40) as i32, 1, BORDER);
+        p.text(&fonts.small, r.x + 24, r.y + 864, "WINDOW BAR", TEXT);
+        p.text_fit_right(
+            &fonts.small,
+            r.x + r.w as i32 - 24,
+            r.y + 864,
+            "Native titlebar or custom frameless bar",
+            300,
+            MUTED,
+        );
+        for (index, bar) in crate::window_bar::WindowBar::ALL.into_iter().enumerate() {
+            let rect = settings::window_bar_button_rect(r, index);
+            let selected = state.window_bar == bar;
+            p.rounded(
+                rect.x,
+                rect.y,
+                rect.w as i32,
+                rect.h as i32,
+                8,
+                if selected { SELECT } else { FIELD },
+            );
+            if selected {
+                p.rounded_border(
+                    rect.x,
+                    rect.y,
+                    rect.w as i32,
+                    rect.h as i32,
+                    8,
+                    1,
+                    ACCENT,
+                    SELECT,
+                );
+            }
+            let label = bar.label();
+            let width = p.text_width(&fonts.body, label);
+            p.text(
+                &fonts.body,
+                rect.x + (rect.w as i32 - width) / 2,
+                rect.y + 21,
+                label,
+                TEXT,
+            );
+        }
+    }
 
     p.region.y = saved_region_y;
     p.canvas.clip(Rect::new(

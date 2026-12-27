@@ -2208,8 +2208,7 @@ impl Files {
             self.editing = false;
             app.request_repaint(self.layout.top);
         }
-        #[cfg(not(windows))]
-        if self.layout.close_rect().contains(x, y) {
+        if !self.window_bar.is_native() && self.layout.close_rect().contains(x, y) {
             if self.picker.is_some() {
                 self.picker_cancel(app);
             } else {
