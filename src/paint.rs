@@ -1048,7 +1048,6 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
         if drop {
             p.border_rect(item.x, item.y, item.w as i32, item.h as i32, 1, ACCENT);
         }
-        let active = selected || drop;
         draw_side_icon(p, item.x + 8, item.y + 6, place.label);
         p.text_fit(
             &fonts.body,
