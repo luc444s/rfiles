@@ -7,6 +7,7 @@ impl App {
         parent_commit: &mut bool,
     ) -> Result<bool> {
         let q = self.queue.handle();
+        let max_slots = self.resize_slot_limit();
         let shm = self.state.globals.shm.as_ref().unwrap();
         let text_bounds = self.text_bounds();
         if !self.hybrid.as_ref().unwrap().regions.is_empty() {
@@ -55,7 +56,6 @@ impl App {
                     bounds.w.checked_mul(scale).ok_or("panel width overflow")?,
                     bounds.h.checked_mul(scale).ok_or("panel height overflow")?,
                 );
-                let max_slots = if self.single_buffer { 1 } else { 4 };
                 if let Some(paint) = custom.as_deref_mut() {
                     // When possible repaint only the union of dirty rects
                     // clipped to this fixed panel instead of clearing and
@@ -137,6 +137,16 @@ impl App {
                     }
                 }
             }
+            // Panels outside the new layout stay attached until all active
+            // replacements have been painted. Detach them in the same
+            // synchronized parent commit as the resized panels.
+            if self.dirty.layout_invalid() {
+                for plane in self.hybrid.as_ref().unwrap().panels[count..].iter().flatten() {
+                    plane.surface.attach(None, 0, 0);
+                    plane.surface.commit();
+                    *parent_commit = true;
+                }
+            }
             self.hybrid.as_mut().unwrap().text_dirty = false;
         } else if text_bounds.w > 0 && text_bounds.h > 0 && self.hybrid.as_ref().unwrap().text_dirty
         {
@@ -173,7 +183,7 @@ impl App {
                 32,
                 shm,
                 &q,
-                if self.single_buffer { 1 } else { 4 },
+                max_slots,
                 |canvas| {
                     Self::draw_content(canvas, text_bounds, scale, decorations, texts);
                 },

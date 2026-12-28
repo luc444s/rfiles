@@ -7,5 +7,6 @@ mod hybrid;
 mod hybrid_layers;
 mod hybrid_panels;
 mod planes;
+mod resize;
 mod shapes;
 mod text;

@@ -15,6 +15,26 @@ impl App {
             return Ok(false);
         }
         let q = self.queue.handle();
+        let max_slots = self.resize_slot_limit();
+        // During a layout change, child planes must not become visible one
+        // at a time before the resized root surface is ready. Keep their
+        // commits synchronized until the parent commit below.
+        let resizing = self.dirty.layout_invalid();
+        if resizing {
+            let hybrid = self.hybrid.as_ref().unwrap();
+            for plane in [
+                hybrid.title.as_ref(),
+                hybrid.text.as_ref(),
+                hybrid.overlay.as_ref(),
+                hybrid.ghost.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            .chain(hybrid.panels.iter().flatten())
+            {
+                plane.subsurface.set_sync();
+            }
+        }
         let root = self.solid.is_none()
             || self.dirty.layout_invalid()
             || self.hybrid.as_ref().unwrap().background != self.background;
@@ -56,6 +76,8 @@ impl App {
                 let bounds = self.solid_cards[i].corner_bounds(corner);
                 if self.solid_cards[i].corners[corner].is_none() {
                     let plane = self.make_plane(bounds, false);
+                    // Card corners are children of the card, not the root.
+                    plane.subsurface.set_desync();
                     self.solid_cards[i].corners[corner] = Some(plane);
                     parent_commit = true;
                 }
@@ -93,7 +115,7 @@ impl App {
                     160 + i * 16 + corner * 4,
                     shm,
                     &q,
-                    if self.single_buffer { 1 } else { 4 },
+                    max_slots,
                     |canvas| {
                         canvas.rounded_cutouts(
                             Rect::new(x, y, w, h),
@@ -127,7 +149,7 @@ impl App {
                 16,
                 shm,
                 &q,
-                if self.single_buffer { 1 } else { 4 },
+                max_slots,
                 |canvas| {
                     Self::draw_frame(
                         canvas,
@@ -169,6 +191,31 @@ impl App {
         }
         if parent_commit {
             self.surface.commit();
+        }
+        // Destroy only after the parent commit has installed the complete
+        // replacement. Drain old release events before those slot IDs can be
+        // reused by a later region-count increase.
+        let active = self.hybrid.as_ref().unwrap().regions.len();
+        if self.hybrid.as_ref().unwrap().panels.len() > active {
+            for plane in self.hybrid.as_mut().unwrap().panels.drain(active..).flatten() {
+                plane.destroy();
+            }
+            self.queue.roundtrip(&mut self.state)?;
+        }
+        if resizing {
+            let hybrid = self.hybrid.as_ref().unwrap();
+            for plane in [
+                hybrid.title.as_ref(),
+                hybrid.text.as_ref(),
+                hybrid.overlay.as_ref(),
+                hybrid.ghost.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            .chain(hybrid.panels.iter().flatten())
+            {
+                plane.subsurface.set_desync();
+            }
         }
         self.dirty.clear();
         Ok(true)

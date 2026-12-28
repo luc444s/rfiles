@@ -7,6 +7,7 @@ impl App {
         parent_commit: &mut bool,
     ) -> Result<bool> {
         let q = self.queue.handle();
+        let max_slots = self.resize_slot_limit();
         let shm = self.state.globals.shm.as_ref().unwrap();
         if self.ghost_dirty {
             let paint = custom.as_mut().map(|paint| &mut **paint);
@@ -42,7 +43,7 @@ impl App {
                     140,
                     shm,
                     &q,
-                    if self.single_buffer { 1 } else { 4 },
+                    max_slots,
                     |canvas| paint(canvas, ghost_rect, scale),
                 )? {
                     return Ok(false);
@@ -85,7 +86,7 @@ impl App {
                     136,
                     shm,
                     &q,
-                    if self.single_buffer { 1 } else { 4 },
+                    max_slots,
                     |canvas| paint(canvas, overlay_rect, scale),
                 )? {
                     return Ok(false);

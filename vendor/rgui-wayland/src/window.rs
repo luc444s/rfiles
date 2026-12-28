@@ -300,6 +300,7 @@ impl App {
             ghost_rect: None,
             ghost_dirty: false,
             wake_deadline: None,
+            resize: ResizeController::default(),
             idle_release_delay: None,
             idle_release_deadline: None,
             drop_reader: Some(drop_reader),

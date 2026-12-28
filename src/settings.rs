@@ -10,7 +10,7 @@ use crate::gui::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 62;
-pub(crate) const CONTENT_BOTTOM: i32 = 1170;
+pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 1170 } else { 1274 };
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
@@ -569,6 +569,13 @@ impl Files {
         for (index, bar) in crate::window_bar::WindowBar::ALL.into_iter().enumerate() {
             if hit(window_bar_button_rect(rect, index)) {
                 self.apply_window_bar(app, bar);
+                return;
+            }
+        }
+        #[cfg(not(windows))]
+        for (index, mode) in crate::resize_mode::ALL.into_iter().enumerate() {
+            if hit(crate::resize_mode::button_rect(rect, index)) {
+                self.apply_resize_mode(app, mode);
                 return;
             }
         }

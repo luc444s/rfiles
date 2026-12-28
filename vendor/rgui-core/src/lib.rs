@@ -1,7 +1,9 @@
 mod regions;
+mod resize;
 mod scene;
 
 pub use regions::valid_regions;
+pub use resize::{ResizeController, ResizeMode};
 pub use scene::Shape;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,6 +95,10 @@ impl Dirty {
     }
     pub fn layout(&mut self, bounds: Rect) {
         self.layout = true;
+        // A new layout supersedes all damage in the previous coordinate
+        // space. In particular, a shrink must not carry an old, larger
+        // rectangle into a newly allocated framebuffer.
+        self.regions.clear();
         self.content(bounds);
     }
     pub fn layout_invalid(&self) -> bool {
@@ -147,5 +153,14 @@ mod tests {
             Rect::new(4, 500, 30, 30).intersect(Rect::new(0, 0, 100, 100)),
             Rect::new(0, 0, 0, 0)
         );
+    }
+    #[test]
+    fn layout_replaces_damage_from_previous_size() {
+        let mut dirty = Dirty::default();
+        dirty.layout(Rect::new(0, 0, 800, 600));
+        dirty.content(Rect::new(700, 500, 20, 20));
+        dirty.layout(Rect::new(0, 0, 200, 100));
+        assert_eq!(dirty.regions(), &[Rect::new(0, 0, 200, 100)]);
+        assert!(dirty.layout_invalid());
     }
 }

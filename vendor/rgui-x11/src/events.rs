@@ -225,7 +225,7 @@ impl App {
         }
         let xfd = unsafe { xcb_get_file_descriptor(self.conn) };
         loop {
-            let next_deadline = [self.wake_deadline, self.idle_release_deadline]
+            let next_deadline = [self.wake_deadline, self.idle_release_deadline, self.resize.deadline()]
                 .into_iter()
                 .flatten()
                 .min();

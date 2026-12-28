@@ -240,7 +240,7 @@ impl Painter<'_, '_> {
             inside,
         );
     }
-    fn text(&mut self, font: &Strike<'_>, x: i32, baseline: i32, text: &str, color: Color) {
+    pub(crate) fn text(&mut self, font: &Strike<'_>, x: i32, baseline: i32, text: &str, color: Color) {
         if text.is_empty() {
             return;
         }
@@ -254,7 +254,7 @@ impl Painter<'_, '_> {
         let sy = self.sy(baseline);
         self.canvas.draw_text(&strike_copy(font), text, sx, sy, self.palette.on_accent);
     }
-    fn text_width(&self, font: &Strike<'_>, text: &str) -> i32 {
+    pub(crate) fn text_width(&self, font: &Strike<'_>, text: &str) -> i32 {
         font.measure(text).0.div_ceil(self.scale) as i32
     }
     fn fit<'t>(&self, font: &Strike<'_>, text: &'t str, max_w: i32) -> (&'t str, bool) {
@@ -937,7 +937,6 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                 p.text(&fonts.body, icon_x + 24, path.y + 19, "This PC", TEXT);
             } else {
                 let icon_x = path.x + 10;
-                let this_x = icon_x + 24;
                 let separator = 18;
                 let right = path.x + path.w as i32 - 10;
                 let path_ref = state
@@ -945,21 +944,13 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                     .as_deref()
                     .unwrap_or_else(|| std::path::Path::new(&state.current_display));
                 let trail = breadcrumb_trail(path_ref, &state.places);
-                let this_label = "This PC";
-                let this_w = p.text_width(&fonts.body, this_label);
                 state.path_hits.clear();
                 state.path_hits.push((
-                    Rect::new(
-                        icon_x - 4,
-                        path.y,
-                        (this_x + this_w - icon_x + 8).max(24) as u32,
-                        path.h,
-                    ),
+                    Rect::new(icon_x - 4, path.y, 28, path.h),
                     this_pc_path(),
                 ));
                 draw_side_icon(&mut p, icon_x, path.y + 6, PlaceKind::ThisPc);
-                p.text(&fonts.body, this_x, path.y + 19, this_label, MUTED);
-                let trail_start = this_x + this_w + separator;
+                let trail_start = icon_x + 30;
                 let max_w = (right - trail_start).max(0);
                 let widths: Vec<i32> = trail
                     .iter()
@@ -984,7 +975,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                     shown.push(("...".to_string(), PathBuf::new()));
                     shown.extend(tail);
                 }
-                let mut cursor = this_x + this_w;
+                let mut cursor = icon_x + 12;
                 for (index, (label, prefix)) in shown.iter().enumerate() {
                     draw_path_separator(&mut p, cursor + 9, path.y + 14, MUTED);
                     cursor += separator;
@@ -1591,6 +1582,8 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     p.rounded(r.x - 1, r.y - 1, r.w as i32 + 2, r.h as i32 + 2, 15, BORDER);
     p.rounded(r.x, r.y, r.w as i32, r.h as i32, 14, surface);
     p.text(&fonts.title, r.x + 24, r.y + 32, "Settings", TEXT);
+    #[cfg(not(windows))]
+    p.text(&fonts.small, r.x + 24, r.y + 51, "Scroll down for Window Resize", MUTED);
     let close = settings::close_rect(r);
     p.rounded(close.x, close.y, close.w as i32, close.h as i32, 8, FIELD);
     draw_x(
@@ -2025,6 +2018,8 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         }
     }
 
+    #[cfg(not(windows))]
+    crate::resize_mode::draw(p, r, fonts, state.resize_mode);
     p.region.y = saved_region_y;
     p.canvas.clip(Rect::new(
         0,
@@ -2671,16 +2666,16 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
             bar_w,
             bar_h,
             bar_radius,
-            Color::rgb(226, 231, 238),
+            p.palette.border,
         );
         if drive.available && drive.total > 0 {
             let ratio = drive.used_fraction().clamp(0.0, 1.0);
             let fill_w = (bar_w as f32 * ratio).round() as i32;
             if fill_w > 0 {
                 let fill = if ratio >= 0.9 {
-                    Color::rgb(210, 86, 86)
+                    p.palette.error
                 } else {
-                    Color::rgb(31, 145, 222)
+                    p.palette.accent
                 };
                 p.rounded(
                     text_x,

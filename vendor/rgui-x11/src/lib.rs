@@ -10,6 +10,7 @@ mod create;
 mod events;
 mod render;
 mod render_api;
+mod resize;
 mod run;
 mod slots;
 mod types;
@@ -21,7 +22,8 @@ mod xdnd;
 mod xdnd_target;
 
 pub use rgui_core::Shape;
-use rgui_core::{Color, Dirty, Rect};
+pub use rgui_core::ResizeMode;
+use rgui_core::{Color, Dirty, Rect, ResizeController};
 use rgui_draw::font::Strike;
 use rgui_draw::{Canvas, RetainedText as Text};
 use std::{
@@ -71,6 +73,7 @@ pub struct App {
     modifiers: u32,
     close: bool,
     resize_event: Option<(u32, u32)>,
+    resize: ResizeController,
     presses: Vec<(u32, f64, f64)>,
     right_presses: Vec<(f64, f64)>,
     motions: Vec<(f64, f64)>,

@@ -13,17 +13,27 @@ impl App {
             return Ok(false);
         };
         let bounds = self.bounds();
-        let regions = self.dirty.regions();
+        let regions: Vec<_> = self
+            .dirty
+            .regions()
+            .iter()
+            .map(|region| region.intersect(bounds))
+            .filter(|region| region.w > 0 && region.h > 0)
+            .collect();
+        if regions.is_empty() {
+            self.dirty.clear();
+            return Ok(false);
+        }
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if index == id {
                 if !slot.initialized {
                     slot.pending.content(bounds);
                 }
-                for &region in regions {
+                for &region in &regions {
                     slot.pending.content(region);
                 }
             } else if slot.width == width && slot.height == height {
-                for &region in regions {
+                for &region in &regions {
                     slot.pending.content(region);
                 }
                 if slot.pending.regions().len() > 32 {
@@ -107,7 +117,6 @@ impl App {
         if pending.is_empty() {
             pending.content(bounds);
         }
-        self.dirty.clear();
         let background = self.background;
         let overlay = self.overlay_rect;
         let ghost = self.ghost_rect;
@@ -179,20 +188,33 @@ impl App {
             self.slots[id].pending = pending;
             return Err("invalid framebuffer canvas".into());
         }
+        // Damage may have been accumulated before a shrink. Never submit
+        // source coordinates outside the dimensions of this SHM segment.
+        let damage: Vec<_> = pending
+            .regions()
+            .iter()
+            .map(|region| region.intersect(bounds))
+            .filter(|region| region.w > 0 && region.h > 0)
+            .collect();
+        if damage.is_empty() {
+            self.slots[id].pending = pending;
+            return Ok(false);
+        }
         let shm_seg = match &self.slots[id].backing {
             Backing::Shm { seg, .. } => Some(*seg),
             Backing::Cpu(_) => None,
         };
         if let Some(seg) = shm_seg {
-            self.send_shm_regions(width, height, seg, pending.regions());
+            self.send_shm_regions(width, height, seg, &damage);
             self.slots[id].busy = true;
         } else if let Backing::Cpu(ref data) = self.slots[id].backing {
-            unsafe { self.send_cpu_regions(data.as_ptr(), width, pending.regions()) };
+            unsafe { self.send_cpu_regions(data.as_ptr(), width, &damage) };
             self.sync();
         }
         pending.clear();
         self.slots[id].pending = pending;
         self.slots[id].initialized = true;
+        self.dirty.clear();
         self.note_frame();
         unsafe {
             xcb_flush(self.conn);

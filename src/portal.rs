@@ -839,14 +839,27 @@ fn ensure_gui_environment(command: &mut Command) {
     }
 }
 
+fn picker_executable(path: PathBuf) -> PathBuf {
+    // cargo install atomically replaces the executable while the portal
+    // service remains alive. /proc/self/exe then points to the old inode;
+    // prefer the new executable at the original path for future pickers.
+    if let Some(original) = path.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        let replacement = PathBuf::from(original);
+        if replacement.is_file() {
+            return replacement;
+        }
+    }
+    if path.is_file() {
+        path
+    } else {
+        PathBuf::from("/proc/self/exe")
+    }
+}
+
 fn launch_picker(title: &str, options: &OpenOptions, save: bool) -> Result<Vec<String>, String> {
-    // A running service may outlive an upgrade that replaces its binary. In
-    // that case current_exe() points at a "(deleted)" path; /proc/self/exe
-    // still refers to the running executable and can launch the picker.
-    let executable = match std::env::current_exe() {
-        Ok(path) if path.is_file() => path,
-        _ => PathBuf::from("/proc/self/exe"),
-    };
+    let executable = picker_executable(
+        std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/proc/self/exe")),
+    );
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_dir())
@@ -1056,6 +1069,24 @@ pub(crate) fn run_portal() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picker_uses_reinstalled_binary_instead_of_deleted_portal_inode() {
+        let dir = std::env::temp_dir().join(format!("rfiles-portal-bin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let binary = dir.join("rfiles");
+        std::fs::write(&binary, b"new").unwrap();
+        assert_eq!(
+            picker_executable(PathBuf::from(format!("{} (deleted)", binary.display()))),
+            binary
+        );
+        std::fs::remove_file(&binary).unwrap();
+        assert_eq!(
+            picker_executable(PathBuf::from(format!("{} (deleted)", binary.display()))),
+            PathBuf::from("/proc/self/exe")
+        );
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn selector_reply_round_trips() {

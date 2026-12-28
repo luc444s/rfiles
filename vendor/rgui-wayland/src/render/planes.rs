@@ -47,6 +47,9 @@ impl App {
             .get_subsurface(&surface, &self.surface, &q, ());
         subsurface.set_position(bounds.x, bounds.y);
         subsurface.set_desync();
+        if self.dirty.layout_invalid() {
+            subsurface.set_sync();
+        }
         Plane {
             surface,
             subsurface,

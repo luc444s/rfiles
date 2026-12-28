@@ -25,6 +25,9 @@ impl App {
                 on_event(state, event, &mut self);
             }
             if let Some((width, height)) = self.resize_event.take() {
+                self.resize.observe((width, height), Instant::now());
+            }
+            if let Some((width, height)) = self.resize.take_ready(Instant::now()) {
                 on_event(state, InputEvent::Resize { width, height }, &mut self);
             }
             std::mem::swap(&mut self.presses, &mut self.press_scratch);
@@ -131,7 +134,9 @@ impl App {
             let mut painter = |canvas: &mut Canvas<'_>, region: Rect, scale: u32| {
                 paint(state, canvas, region, scale);
             };
-            self.render_custom(&mut painter)?;
+            if !self.resize.blocks_render() {
+                self.render_custom(&mut painter)?;
+            }
             if diagnostics && !diagnostics_printed {
                 self.print_render_diagnostics();
                 diagnostics_printed = true;

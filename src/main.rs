@@ -15,6 +15,7 @@ mod icon_geometry;
 mod key_repeat;
 mod location;
 mod rfs;
+mod resize_mode;
 mod scroll;
 mod marquee;
 mod paint;
@@ -179,6 +180,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let theme = theme::Theme::load_preference();
     let window_bar = window_bar::WindowBar::load_preference();
     let mut app = create_app(&window_title, window_bar)?;
+    #[cfg(not(windows))]
+    let resize_mode = resize_mode::configured();
+    #[cfg(not(windows))]
+    app.set_resize_mode(resize_mode);
     if picker_active {
         // On Wayland, size the picker as a proportion of the active logical
         // output. On X11 keep the compact default geometry so the window
@@ -257,6 +262,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         font_choice,
         key_repeat_rate: key_repeat::load_preference(),
         scroll_speed: scroll::load_preference(),
+        #[cfg(not(windows))]
+        resize_mode,
         held_key: None,
         scale,
         places,

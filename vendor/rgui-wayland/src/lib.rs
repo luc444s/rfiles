@@ -1,6 +1,7 @@
 use memmap2::{MmapMut, MmapOptions};
 pub use rgui_core::Shape;
-use rgui_core::{Color, Dirty, Rect};
+pub use rgui_core::ResizeMode;
+use rgui_core::{Color, Dirty, Rect, ResizeController};
 use rgui_draw::font::Strike;
 use rgui_draw::{Canvas, RetainedText as Text};
 use std::{
@@ -553,6 +554,7 @@ pub struct App {
     ghost_rect: Option<Rect>,
     ghost_dirty: bool,
     wake_deadline: Option<Instant>,
+    resize: ResizeController,
     idle_release_delay: Option<Duration>,
     idle_release_deadline: Option<Instant>,
     drop_reader: Option<UnixStream>,
@@ -564,6 +566,7 @@ impl App {
 
 mod drag_drop;
 mod input;
+mod resize;
 mod render;
 mod window;
 

@@ -869,6 +869,8 @@ pub(crate) struct Files {
     pub(crate) font_choice: crate::font::FontChoice,
     pub(crate) key_repeat_rate: u32,
     pub(crate) scroll_speed: u32,
+    #[cfg(not(windows))]
+    pub(crate) resize_mode: crate::gui::ResizeMode,
     pub(crate) held_key: Option<HeldKey>,
     pub(crate) scale: u32,
     pub(crate) places: Vec<Place>,

@@ -45,50 +45,6 @@ impl App {
         hybrid.text_dirty = true;
         true
     }
-    /// Replace the fixed repaint regions used by a custom-painted app.
-    /// Existing panels are destroyed and old releases drained before new
-    /// buffers can be created, so resizing cannot confuse release IDs.
-    pub fn set_paint_regions(&mut self, regions: &[Rect]) -> bool {
-        if self.hybrid.is_none() {
-            return false;
-        }
-        let bounds = self.bounds();
-        if !rgui_core::valid_regions(regions, bounds, 12, false) {
-            return false;
-        }
-        let had_panels = self
-            .hybrid
-            .as_ref()
-            .is_some_and(|h| h.panels.iter().any(Option::is_some));
-        if had_panels {
-            self.overlay_rect = None;
-            self.overlay_dirty = false;
-            self.ghost_rect = None;
-            self.ghost_dirty = false;
-            if let Some(hybrid) = self.hybrid.as_mut() {
-                for plane in hybrid.panels.drain(..).flatten() {
-                    plane.destroy();
-                }
-                if let Some(overlay) = hybrid.overlay.take() {
-                    overlay.destroy();
-                }
-                if let Some(ghost) = hybrid.ghost.take() {
-                    ghost.destroy();
-                }
-            }
-            if self.queue.roundtrip(&mut self.state).is_err() {
-                return false;
-            }
-        }
-        let hybrid = self.hybrid.as_mut().unwrap();
-        hybrid.regions.clear();
-        hybrid.regions.extend_from_slice(regions);
-        hybrid.panels.clear();
-        hybrid.panels.resize_with(regions.len(), || None);
-        hybrid.text_dirty = true;
-        self.dirty.layout(bounds);
-        true
-    }
     /// Mark a logical content rectangle dirty; custom painting is confined
     /// to the matching fixed region. Does not allocate or touch buffers.
     pub fn request_repaint(&mut self, rect: Rect) {
