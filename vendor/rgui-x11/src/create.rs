@@ -143,8 +143,12 @@ impl App {
             | XCB_EVENT_MASK_STRUCTURE_NOTIFY
             | XCB_EVENT_MASK_FOCUS_CHANGE
             | XCB_EVENT_MASK_PROPERTY_CHANGE;
-        let values: [u32; 3] = [unsafe { (*screen).black_pixel }, 0, event_mask];
-        let value_mask = XCB_CW_BACK_PIXEL | XCB_CW_BORDER_PIXEL | XCB_CW_EVENT_MASK;
+        // Preserve the overlapping pixels across ConfigureNotify resizes.
+        // ForgetGravity (the X11 default) clears the whole window before
+        // the next frame, producing a visible flash under a compositor.
+        let values: [u32; 4] = [0x141414, 0, XCB_GRAVITY_NORTH_WEST, event_mask];
+        let value_mask =
+            XCB_CW_BACK_PIXEL | XCB_CW_BORDER_PIXEL | XCB_CW_BIT_GRAVITY | XCB_CW_EVENT_MASK;
         unsafe {
             xcb_create_window(
                 conn,

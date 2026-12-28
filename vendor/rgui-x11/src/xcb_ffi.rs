@@ -59,6 +59,12 @@ extern "C" {
         value_mask: u32,
         value_list: *const c_void,
     ) -> xcb_void_cookie_t;
+    pub fn xcb_change_window_attributes(
+        c: *mut xcb_connection_t,
+        window: xcb_window_t,
+        value_mask: u32,
+        value_list: *const c_void,
+    ) -> xcb_void_cookie_t;
     pub fn xcb_map_window(c: *mut xcb_connection_t, window: xcb_window_t) -> xcb_void_cookie_t;
     pub fn xcb_configure_window(
         c: *mut xcb_connection_t,

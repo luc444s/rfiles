@@ -171,6 +171,17 @@ impl App {
     pub fn set_background(&mut self, color: Color) {
         if self.background != color {
             self.background = color;
+            // X11 clears only newly exposed strips after a resize; keep
+            // those strips the same color as the application's background.
+            let pixel = u32::from(color.r) << 16 | u32::from(color.g) << 8 | u32::from(color.b);
+            unsafe {
+                xcb_change_window_attributes(
+                    self.conn,
+                    self.window,
+                    XCB_CW_BACK_PIXEL,
+                    &pixel as *const u32 as *const c_void,
+                );
+            }
             self.dirty.content(self.bounds());
         }
     }

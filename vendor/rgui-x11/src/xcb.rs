@@ -332,7 +332,9 @@ pub const XCB_WINDOW_CLASS_INPUT_OUTPUT: u16 = 1;
 
 pub const XCB_CW_BACK_PIXEL: u32 = 1 << 1;
 pub const XCB_CW_BORDER_PIXEL: u32 = 1 << 3;
+pub const XCB_CW_BIT_GRAVITY: u32 = 1 << 4;
 pub const XCB_CW_EVENT_MASK: u32 = 1 << 11;
+pub const XCB_GRAVITY_NORTH_WEST: u32 = 1;
 pub const XCB_CONFIG_WINDOW_WIDTH: u16 = 4;
 pub const XCB_CONFIG_WINDOW_HEIGHT: u16 = 8;
 
