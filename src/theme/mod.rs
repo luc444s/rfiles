@@ -145,6 +145,10 @@ mod tests {
             assert_ne!(p.text, p.select);
             assert_ne!(p.select, p.list);
             assert_ne!(p.accent, p.side);
+            assert!(
+                p.modal.r as u32 + p.modal.g as u32 + p.modal.b as u32
+                    > p.surface.r as u32 + p.surface.g as u32 + p.surface.b as u32
+            );
         }
         assert!(Theme::at(Theme::count()).is_none());
         assert_eq!(Theme::Porcelain.palette().list, Color::rgb(250, 250, 249));
