@@ -891,30 +891,25 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         }
         let path = l.path_rect();
         if p.intersects(path.x, path.y, path.w as i32, path.h as i32) {
+            let path_bg = if state.editing { p.palette.surface } else { FIELD };
             p.rounded(
                 path.x,
                 path.y,
                 path.w as i32,
                 path.h as i32,
                 0,
-                if state.editing {
-                    Color::rgb(255, 255, 255)
-                } else {
-                    FIELD
-                },
+                path_bg,
             );
-            if state.editing {
-                p.rounded_border(
-                    path.x,
-                    path.y,
-                    path.w as i32,
-                    path.h as i32,
-                    0,
-                    1,
-                    ACCENT,
-                    Color::rgb(255, 255, 255),
-                );
-            }
+            p.rounded_border(
+                path.x,
+                path.y,
+                path.w as i32,
+                path.h as i32,
+                0,
+                1,
+                if state.editing { ACCENT } else { BORDER },
+                path_bg,
+            );
             if state.editing {
                 let mut cutoff = 0;
                 let cursor = "|";
@@ -1112,30 +1107,25 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
     }
     let field = l.search_field_rect();
     if field.w > 0 {
+        let field_bg = if state.search.open { p.palette.surface } else { FIELD };
         p.rounded(
             field.x,
             field.y,
             field.w as i32,
             field.h as i32,
             0,
-            if state.search.open {
-                Color::rgb(255, 255, 255)
-            } else {
-                FIELD
-            },
+            field_bg,
         );
-        if state.search.open {
-            p.rounded_border(
-                field.x,
-                field.y,
-                field.w as i32,
-                field.h as i32,
-                0,
-                1,
-                ACCENT,
-                Color::rgb(255, 255, 255),
-            );
-        }
+        p.rounded_border(
+            field.x,
+            field.y,
+            field.w as i32,
+            field.h as i32,
+            0,
+            1,
+            if state.search.open { ACCENT } else { BORDER },
+            field_bg,
+        );
         let text_x = field.x + 9;
         let baseline = field.y + 19;
         let max_w = (field.w as i32 - 18).max(0);
@@ -1396,13 +1386,14 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         }
     } else {
         let field = Rect::new(r.x + 18, r.y + 48, r.w.saturating_sub(36), 28);
+        let field_bg = p.palette.surface;
         p.rounded(
             field.x,
             field.y,
             field.w as i32,
             field.h as i32,
             0,
-            Color::rgb(255, 255, 255),
+            field_bg,
         );
         p.rounded_border(
             field.x,
@@ -1412,7 +1403,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
             0,
             1,
             ACCENT,
-            Color::rgb(255, 255, 255),
+            field_bg,
         );
         let mut cutoff = 0;
         let cursor = "|";
@@ -2486,6 +2477,7 @@ fn draw_inline_textbox(
     if w <= 0 || h <= 0 {
         return;
     }
+    let field_bg = p.palette.surface;
     p.rounded_border(
         x,
         y,
@@ -2494,7 +2486,7 @@ fn draw_inline_textbox(
         0,
         1,
         ACCENT,
-        Color::rgb(255, 255, 255),
+        field_bg,
     );
     let max_w = (w - 10).max(0);
     let caret_w = 1;
