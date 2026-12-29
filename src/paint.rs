@@ -878,7 +878,6 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
             ),
             (l.refresh_rect(), true, 3),
         ] {
-            p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
             let ink = if enabled { TEXT } else { FAINT };
             draw_nav_icon(
                 &mut p,
