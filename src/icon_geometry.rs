@@ -46,7 +46,7 @@ pub(crate) fn draw_geometry(
                 y,
                 w,
                 h,
-                r,
+                r: _,
                 color,
             } => {
                 p.rounded(
@@ -54,7 +54,7 @@ pub(crate) fn draw_geometry(
                     (top + y * unit).round() as i32,
                     (w * unit).round().max(1.0) as i32,
                     (h * unit).round().max(1.0) as i32,
-                    (r * unit).round() as u32,
+                    0,
                     color,
                 );
             }

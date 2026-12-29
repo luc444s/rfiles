@@ -144,7 +144,7 @@ pub(crate) fn draw(
             top,
             width,
             width,
-            (size / 10).max(2) as u32,
+            0,
             IMAGE_COLOR,
         );
         let sun = (size * 3 / 16).max(2);
@@ -159,7 +159,7 @@ pub(crate) fn draw(
             top + width / 2,
             width * 5 / 12,
             (width * 3 / 10).max(2),
-            (size / 16).max(1) as u32,
+            0,
             PAPER,
         );
         p.rounded(
@@ -167,7 +167,7 @@ pub(crate) fn draw(
             top + width * 7 / 12,
             width * 5 / 12,
             (width / 4).max(2),
-            (size / 16).max(1) as u32,
+            0,
             PAPER,
         );
     }

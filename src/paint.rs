@@ -373,8 +373,8 @@ fn draw_icon_flags(
     broken: bool,
 ) {
     if is_dir {
-        p.rounded(x + 1, y + 2, 8, 5, 2, FOLDER_TAB);
-        p.rounded(x, y + 4, 16, 10, 2, FOLDER);
+        p.rounded(x + 1, y + 2, 8, 5, 0, FOLDER_TAB);
+        p.rounded(x, y + 4, 16, 10, 0, FOLDER);
     } else {
         crate::file_icons::draw(
             p,
@@ -698,18 +698,18 @@ fn draw_side_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, kind: PlaceKind) {
         PlaceKind::Home => {
             let color = ACCENT;
             flat_triangle_up(p, x + 8, y + 1, 15, 8, color);
-            p.rounded(x + 3, y + 7, 10, 8, 1, color);
-            p.rounded(x + 7, y + 10, 2, 5, 1, cut);
+            p.rounded(x + 3, y + 7, 10, 8, 0, color);
+            p.rounded(x + 7, y + 10, 2, 5, 0, cut);
         }
         PlaceKind::Desktop => {
-            p.rounded(x + 1, y + 1, 14, 14, 2, Color::rgb(72, 132, 214));
-            p.rounded(x + 2, y + 2, 12, 3, 1, Color::rgb(40, 44, 54));
+            p.rounded(x + 1, y + 1, 14, 14, 0, Color::rgb(72, 132, 214));
+            p.rounded(x + 2, y + 2, 12, 3, 0, Color::rgb(40, 44, 54));
             p.circle(x + 3, y + 3, 2, Color::rgb(245, 246, 250));
             p.fill(x + 10, y + 3, 3, 1, Color::rgb(220, 225, 235));
         }
         PlaceKind::Documents => {
             let color = PAPER_EDGE;
-            p.rounded(x + 3, y + 1, 10, 14, 2, color);
+            p.rounded(x + 3, y + 1, 10, 14, 0, color);
             p.fill(x + 5, y + 5, 6, 1, cut);
             p.fill(x + 5, y + 8, 6, 1, cut);
             p.fill(x + 5, y + 11, 4, 1, cut);
@@ -721,50 +721,50 @@ fn draw_side_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, kind: PlaceKind) {
                 let w = 9 - row * 2;
                 p.fill(x + 8 - w / 2, y + 7 + row, w.max(1), 1, color);
             }
-            p.rounded(x + 1, y + 11, 2, 4, 1, color);
-            p.rounded(x + 13, y + 11, 2, 4, 1, color);
-            p.rounded(x + 2, y + 14, 12, 2, 1, color);
+            p.rounded(x + 1, y + 11, 2, 4, 0, color);
+            p.rounded(x + 13, y + 11, 2, 4, 0, color);
+            p.rounded(x + 2, y + 14, 12, 2, 0, color);
             p.fill(x + 3, y + 12, 10, 2, color);
         }
         PlaceKind::Pictures => {
             let color = ACCENT;
-            p.rounded(x + 1, y + 2, 14, 12, 2, color);
+            p.rounded(x + 1, y + 2, 14, 12, 0, color);
             p.circle(x + 5, y + 4, 3, cut);
             flat_triangle_up(p, x + 8, y + 6, 12, 7, cut);
             flat_triangle_up(p, x + 5, y + 9, 7, 4, cut);
         }
         PlaceKind::Music => {
             let color = Color::rgb(225, 139, 67);
-            p.rounded(x + 2, y + 10, 5, 4, 2, color);
-            p.rounded(x + 9, y + 9, 5, 4, 2, color);
+            p.rounded(x + 2, y + 10, 5, 4, 0, color);
+            p.rounded(x + 9, y + 9, 5, 4, 0, color);
             p.fill(x + 6, y + 4, 1, 8, color);
             p.fill(x + 13, y + 3, 1, 8, color);
             p.fill(x + 6, y + 3, 8, 2, color);
         }
         PlaceKind::Videos => {
             let color = Color::rgb(149, 113, 213);
-            p.rounded(x + 1, y + 2, 14, 12, 3, color);
+            p.rounded(x + 1, y + 2, 14, 12, 0, color);
             flat_triangle_right(p, x + 5, y + 5, 6, 7, cut);
         }
         PlaceKind::RecycleBin => {
             let color = PAPER_EDGE;
-            p.rounded(x + 6, y + 1, 4, 2, 1, color);
+            p.rounded(x + 6, y + 1, 4, 2, 0, color);
             p.fill(x + 2, y + 3, 12, 2, color);
-            p.rounded(x + 3, y + 5, 10, 9, 1, color);
+            p.rounded(x + 3, y + 5, 10, 9, 0, color);
             p.fill(x + 6, y + 7, 1, 5, cut);
             p.fill(x + 9, y + 7, 1, 5, cut);
         }
         PlaceKind::ThisPc => {
-            p.rounded(x + 1, y + 1, 14, 10, 2, Color::rgb(15, 113, 184));
-            p.rounded(x + 2, y + 2, 12, 8, 1, Color::rgb(26, 157, 215));
-            p.rounded(x + 3, y + 3, 5, 4, 1, Color::rgb(68, 211, 235));
-            p.rounded(x + 7, y + 6, 6, 3, 1, Color::rgb(18, 132, 201));
+            p.rounded(x + 1, y + 1, 14, 10, 0, Color::rgb(15, 113, 184));
+            p.rounded(x + 2, y + 2, 12, 8, 0, Color::rgb(26, 157, 215));
+            p.rounded(x + 3, y + 3, 5, 4, 0, Color::rgb(68, 211, 235));
+            p.rounded(x + 7, y + 6, 6, 3, 0, Color::rgb(18, 132, 201));
             p.fill(x + 7, y + 11, 2, 2, Color::rgb(176, 184, 190));
-            p.rounded(x + 4, y + 13, 8, 2, 1, Color::rgb(150, 161, 171));
+            p.rounded(x + 4, y + 13, 8, 2, 0, Color::rgb(150, 161, 171));
         }
         PlaceKind::Partition => {
             let color = PAPER_EDGE;
-            p.rounded(x + 1, y + 4, 14, 9, 2, color);
+            p.rounded(x + 1, y + 4, 14, 9, 0, color);
             p.fill(x + 3, y + 8, 6, 1, cut);
             p.circle(x + 11, y + 7, 3, cut);
         }
@@ -1197,16 +1197,16 @@ fn paint_ghost(
     let ix = r.x + 8;
     let iy = r.y + 8;
     if ghost.multiple {
-        p.rounded(ix + 3, iy + 1, 10, 14, 2, PAPER_EDGE);
-        p.rounded(ix, iy + 3, 10, 13, 2, PAPER);
-        p.rounded(ix + 2, iy + 1, 8, 5, 2, FOLDER_TAB);
-        p.rounded(ix + 1, iy + 4, 12, 10, 2, FOLDER);
+        p.rounded(ix + 3, iy + 1, 10, 14, 0, PAPER_EDGE);
+        p.rounded(ix, iy + 3, 10, 13, 0, PAPER);
+        p.rounded(ix + 2, iy + 1, 8, 5, 0, FOLDER_TAB);
+        p.rounded(ix + 1, iy + 4, 12, 10, 0, FOLDER);
     } else if ghost.is_dir {
-        p.rounded(ix + 1, iy + 2, 8, 5, 2, FOLDER_TAB);
-        p.rounded(ix, iy + 4, 14, 10, 2, FOLDER);
+        p.rounded(ix + 1, iy + 2, 8, 5, 0, FOLDER_TAB);
+        p.rounded(ix, iy + 4, 14, 10, 0, FOLDER);
     } else {
-        p.rounded(ix + 2, iy, 10, 15, 2, PAPER_EDGE);
-        p.rounded(ix + 3, iy + 1, 8, 13, 1, PAPER);
+        p.rounded(ix + 2, iy, 10, 15, 0, PAPER_EDGE);
+        p.rounded(ix + 3, iy + 1, 8, 13, 0, PAPER);
         p.fill(ix + 5, iy + 5, 4, 1, PAPER_EDGE);
         p.fill(ix + 5, iy + 8, 4, 1, PAPER_EDGE);
     }
@@ -2212,16 +2212,16 @@ fn draw_grid_icon(
             top + size / 10,
             size * 17 / 32,
             size * 10 / 32,
-            3,
+            0,
             FOLDER_TAB,
         );
-        p.rounded(x, top + size / 4, size, size * 22 / 32, 4, FOLDER);
+        p.rounded(x, top + size / 4, size, size * 22 / 32, 0, FOLDER);
         p.rounded(
             x + size / 8,
             top + size * 9 / 32,
             size * 24 / 32,
             (size / 32).max(2),
-            1,
+            0,
             FOLDER_TAB,
         );
     } else {
@@ -2230,7 +2230,7 @@ fn draw_grid_icon(
             top + size / 32,
             size * 22 / 32,
             size * 29 / 32,
-            4,
+            0,
             PAPER_EDGE,
         );
         p.rounded(
@@ -2238,7 +2238,7 @@ fn draw_grid_icon(
             top + size * 3 / 32,
             size * 18 / 32,
             size * 25 / 32,
-            2,
+            0,
             PAPER,
         );
         let line = (size / 32).max(1);
@@ -2266,7 +2266,7 @@ fn draw_grid_icon(
             by + (badge - dot) / 2,
             dot,
             dot,
-            (dot / 4).max(1) as u32,
+            0,
             PAPER,
         );
     }
@@ -2543,11 +2543,10 @@ fn draw_drive_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32) {
     let px = |v: i32| x + (v * size + 24) / 48;
     let py = |v: i32| y + (v * size + 24) / 48;
     let sz = |v: i32| ((v * size + 24) / 48).max(1);
-    let rad = |v: u32| ((v as i32 * size + 24) / 48).max(0) as u32;
-    p.rounded(px(2), py(8), sz(44), sz(30), rad(5), Color::rgb(112, 126, 145));
-    p.rounded(px(3), py(6), sz(42), sz(27), rad(5), Color::rgb(166, 178, 193));
-    p.rounded(px(6), py(8), sz(36), sz(11), rad(3), Color::rgb(220, 227, 235));
-    p.rounded(px(3), py(23), sz(42), sz(12), rad(4), Color::rgb(145, 158, 174));
+    p.rounded(px(2), py(8), sz(44), sz(30), 0, Color::rgb(112, 126, 145));
+    p.rounded(px(3), py(6), sz(42), sz(27), 0, Color::rgb(166, 178, 193));
+    p.rounded(px(6), py(8), sz(36), sz(11), 0, Color::rgb(220, 227, 235));
+    p.rounded(px(3), py(23), sz(42), sz(12), 0, Color::rgb(145, 158, 174));
     p.fill(px(8), py(28), sz(20), sz(2), Color::rgb(90, 103, 120));
     p.circle(px(38), py(27), sz(4), Color::rgb(196, 206, 218));
     p.circle(px(39), py(27), sz(2), Color::rgb(67, 164, 125));
