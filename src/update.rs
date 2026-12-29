@@ -2,7 +2,9 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::{self, Command},
+    process::{self, Command, Stdio},
+    sync::mpsc::Sender,
+    thread,
 };
 
 const REMOTE: &str = "https://github.com/luc444s/rfiles.git";
@@ -330,6 +332,240 @@ pub(crate) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum UpdateStatus {
+    Idle,
+    Checking,
+    UpToDate { current: String, latest: String },
+    Available { current: String, latest: String },
+    Updating { latest: String, message: String },
+    Updated { latest: String },
+    Error(String),
+}
+
+impl Default for UpdateStatus {
+    fn default() -> Self {
+        Self::Idle
+    }
+}
+
+impl UpdateStatus {
+    pub(crate) fn busy(&self) -> bool {
+        matches!(self, Self::Checking | Self::Updating { .. })
+    }
+}
+
+pub(crate) enum UpdateEvent {
+    Status(UpdateStatus),
+}
+
+pub(crate) fn build_commit() -> &'static str {
+    env!("RFILES_BUILD_COMMIT")
+}
+
+pub(crate) fn short_commit(commit: &str) -> String {
+    commit.chars().take(7).collect()
+}
+
+fn latest_commit() -> Result<String, String> {
+    let output = Command::new("git")
+        .args(["ls-remote", REMOTE, "refs/heads/main"])
+        .output()
+        .map_err(|error| format!("could not run git: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "git ls-remote failed: {}",
+            tail_text(&String::from_utf8_lossy(&output.stderr))
+        ));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let hash = text
+        .split_whitespace()
+        .next()
+        .filter(|hash| hash.len() >= 7 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| "git ls-remote returned no main commit".to_string())?;
+    Ok(hash.to_string())
+}
+
+fn tail_text(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().rev().take(4).collect();
+    let joined = lines.into_iter().rev().collect::<Vec<_>>().join(" ");
+    joined.chars().rev().take(320).collect::<String>().chars().rev().collect()
+}
+
+fn run_quiet(command: &mut Command, label: &str) -> Result<String, String> {
+    command.stdin(Stdio::null());
+    let output = command
+        .output()
+        .map_err(|error| format!("failed to run {label}: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "{label} failed: {}",
+            tail_text(&String::from_utf8_lossy(&output.stderr))
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn perform_update_gui(progress: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let os = env::consts::OS;
+    let backend = detect_backend(os, compiled_x11(), &|key| env::var(key).ok())?;
+    let (source, _temp) = match local_source()? {
+        Some(source) => (source, None),
+        None => {
+            progress("Cloning rfiles source...");
+            let temp = env::temp_dir().join(format!("rfiles-update-{}", process::id()));
+            if temp.exists() {
+                let _ = fs::remove_dir_all(&temp);
+            }
+            let mut clone = Command::new("git");
+            clone
+                .arg("clone")
+                .arg("--depth")
+                .arg("1")
+                .arg(REMOTE)
+                .arg(&temp);
+            run_quiet(&mut clone, "git clone")?;
+            (temp.clone(), Some(TempSource(temp)))
+        }
+    };
+    if is_git_checkout(&source) {
+        progress("Pulling latest source...");
+        let mut pull = Command::new("git");
+        pull.arg("-C")
+            .arg(&source)
+            .arg("pull")
+            .arg("--ff-only");
+        run_quiet(&mut pull, "git pull")?;
+    }
+    progress("Building and installing rfiles...");
+    let mut cargo = Command::new("cargo");
+    cargo
+        .arg("install")
+        .arg("--path")
+        .arg(&source)
+        .arg("--locked")
+        .arg("--force");
+    match backend {
+        Backend::Wayland => {}
+        Backend::X11 => {
+            cargo.arg("--no-default-features").arg("--features").arg("x11");
+        }
+        Backend::Win32 => {
+            cargo.arg("--no-default-features").arg("--features").arg("win32");
+        }
+    }
+    run_quiet(&mut cargo, "cargo install")?;
+    progress("Updating icon packs...");
+    update_pack(&source, false)?;
+    progress("Updating desktop entry...");
+    update_desktop_integration(&source, false)?;
+    let mut rev = Command::new("git");
+    rev.arg("-C").arg(&source).arg("rev-parse").arg("HEAD");
+    let commit = run_quiet(&mut rev, "git rev-parse")
+        .map(|value| value.trim().to_string())
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| build_commit().to_string());
+    Ok(commit)
+}
+
+fn notify(sender: &Sender<UpdateEvent>, wake: &crate::wake::WakeWriter, status: UpdateStatus) {
+    let _ = sender.send(UpdateEvent::Status(status));
+    use std::io::Write;
+    let _ = (&*wake).write(&[1]);
+}
+
+pub(crate) fn spawn_update_task(
+    sender: Sender<UpdateEvent>,
+    wake: crate::wake::WakeWriter,
+    current_override: Option<String>,
+) {
+    thread::spawn(move || {
+        notify(&sender, &wake, UpdateStatus::Checking);
+        let latest = match latest_commit() {
+            Ok(latest) => latest,
+            Err(error) => {
+                notify(&sender, &wake, UpdateStatus::Error(error));
+                return;
+            }
+        };
+        let current = current_override.unwrap_or_else(|| build_commit().to_string());
+        if current == latest && current != "unknown" {
+            notify(
+                &sender,
+                &wake,
+                UpdateStatus::UpToDate { current, latest },
+            );
+            return;
+        }
+        notify(
+            &sender,
+            &wake,
+            UpdateStatus::Available {
+                current: current.clone(),
+                latest: latest.clone(),
+            },
+        );
+        notify(
+            &sender,
+            &wake,
+            UpdateStatus::Updating {
+                latest: latest.clone(),
+                message: "Starting update...".into(),
+            },
+        );
+        let result = perform_update_gui(&mut |message| {
+            notify(
+                &sender,
+                &wake,
+                UpdateStatus::Updating {
+                    latest: latest.clone(),
+                    message: message.to_string(),
+                },
+            );
+        });
+        match result {
+            Ok(commit) => notify(&sender, &wake, UpdateStatus::Updated { latest: commit }),
+            Err(error) => notify(&sender, &wake, UpdateStatus::Error(error)),
+        }
+    });
+}
+
+impl crate::state::Files {
+    pub(crate) fn trigger_update_check(&mut self, app: &mut crate::gui::App) {
+        if self.update_status.busy() {
+            return;
+        }
+        let Ok(wake) = self.wake_writer.try_clone() else {
+            self.update_status =
+                UpdateStatus::Error("Could not create update wake channel".into());
+            app.request_overlay_repaint();
+            return;
+        };
+        let current_override = match &self.update_status {
+            UpdateStatus::Updated { latest } => Some(latest.clone()),
+            _ => None,
+        };
+        self.update_status = UpdateStatus::Checking;
+        app.request_overlay_repaint();
+        spawn_update_task(self.update_sender.clone(), wake, current_override);
+    }
+
+    pub(crate) fn handle_update_event(
+        &mut self,
+        app: &mut crate::gui::App,
+        event: UpdateEvent,
+    ) {
+        match event {
+            UpdateEvent::Status(status) => {
+                self.update_status = status;
+                app.request_overlay_repaint();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,5 +606,15 @@ mod tests {
             Backend::Wayland
         );
         assert_eq!(detect_backend("windows", false, &env(&[])).unwrap(), Backend::Win32);
+    }
+
+    #[test]
+    fn update_status_tracks_busy_state_and_short_commit() {
+        assert!(!UpdateStatus::Idle.busy());
+        assert!(UpdateStatus::Checking.busy());
+        assert!(UpdateStatus::Updating { latest: "abc".into(), message: "x".into() }.busy());
+        assert!(!UpdateStatus::Error("x".into()).busy());
+        assert_eq!(short_commit("0123456789abcdef"), "0123456");
+        assert_eq!(build_commit(), env!("RFILES_BUILD_COMMIT"));
     }
 }

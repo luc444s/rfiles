@@ -13,6 +13,7 @@ pub(crate) mod apps;
 pub(crate) mod thumbnails;
 pub(crate) mod view;
 pub(crate) mod window;
+pub(crate) mod updates;
 pub(crate) use appearance::*;
 pub(crate) use apps::*;
 pub(crate) use thumbnails::*;
@@ -33,15 +34,17 @@ pub(crate) enum SettingsSection {
     Thumbnails,
     Apps,
     Window,
+    Update,
 }
 
 impl SettingsSection {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Appearance,
         Self::View,
         Self::Thumbnails,
         Self::Apps,
         Self::Window,
+        Self::Update,
     ];
 
     pub(crate) fn label(self) -> &'static str {
@@ -51,6 +54,7 @@ impl SettingsSection {
             Self::Thumbnails => "Thumbnails",
             Self::Apps => "Apps",
             Self::Window => "Window",
+            Self::Update => "Update",
         }
     }
 
@@ -62,7 +66,7 @@ impl SettingsSection {
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
     pub(crate) section: SettingsSection,
-    pub(crate) section_scroll: [i32; 5],
+    pub(crate) section_scroll: [i32; 6],
     pub(crate) theme_scroll: usize,
     pub(crate) font_dropdown_open: bool,
     pub(crate) font_search: String,
@@ -139,6 +143,7 @@ pub(crate) fn section_height(modal: Rect, section: SettingsSection) -> i32 {
         SettingsSection::Thumbnails => thumbnails::CONTENT_HEIGHT,
         SettingsSection::Apps => apps::content_height(),
         SettingsSection::Window => window::content_height(modal),
+        SettingsSection::Update => updates::CONTENT_HEIGHT,
     }
 }
 
@@ -281,7 +286,7 @@ impl Files {
         let icon_packs = crate::icon_commands::installed().unwrap_or_default();
         self.settings = Some(SettingsModal {
             section: SettingsSection::Appearance,
-            section_scroll: [0; 5],
+            section_scroll: [0; 6],
             theme_scroll,
             font_dropdown_open: false,
             font_search: String::new(),
@@ -470,6 +475,9 @@ impl Files {
                     }
                     self.sync_overlay(app);
                     app.request_overlay_repaint();
+                    if section == SettingsSection::Update {
+                        self.trigger_update_check(app);
+                    }
                 }
                 return;
             }
@@ -682,6 +690,11 @@ impl Files {
                     }
                     app.request_repaint(self.layout.status);
                     app.request_overlay_repaint();
+                }
+            }
+            SettingsSection::Update => {
+                if hit(updates::update_button_rect(rect)) {
+                    self.trigger_update_check(app);
                 }
             }
             SettingsSection::Window => {
@@ -942,6 +955,19 @@ mod settings_tests {
             assert_eq!(SettingsSection::ALL[index], section);
         }
         assert_eq!(SettingsSection::default(), SettingsSection::Appearance);
+    }
+
+    #[test]
+    fn update_section_controls_fit_inside_modal() {
+        let layout = Layout::new(760, 720, 0);
+        let modal = modal_rect(&layout);
+        let status = updates::update_status_rect(modal);
+        let button = updates::update_button_rect(modal);
+        let clip = content_clip_rect(modal);
+        assert!(status.x >= clip.x && status.x + status.w as i32 <= clip.x + clip.w as i32);
+        assert!(status.y >= clip.y && status.y + status.h as i32 <= done_rect(modal).y);
+        assert!(button.y > status.y + status.h as i32);
+        assert!(button.y + button.h as i32 <= done_rect(modal).y);
     }
 
     #[test]

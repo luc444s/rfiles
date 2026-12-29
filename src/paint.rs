@@ -2256,6 +2256,169 @@ fn draw_settings_section_window(
     crate::resize_mode::draw(p, r, fonts, state.resize_mode);
 }
 
+fn draw_settings_section_updates(
+    state: &Files,
+    p: &mut Painter<'_, '_>,
+    fonts: &Fonts,
+    r: Rect,
+) {
+    let x = settings::content_x(r);
+    let w = settings::content_w(r);
+    p.text(
+        &fonts.small,
+        x,
+        settings::updates::update_label_y(r),
+        "SOFTWARE UPDATE",
+        TEXT,
+    );
+    let status_rect = settings::updates::update_status_rect(r);
+    p.rounded(
+        status_rect.x,
+        status_rect.y,
+        status_rect.w as i32,
+        status_rect.h as i32,
+        0,
+        FIELD,
+    );
+    let current = crate::update::short_commit(crate::update::build_commit());
+    p.text(
+        &fonts.small,
+        status_rect.x + 14,
+        status_rect.y + 22,
+        &format!("Installed build: {current}"),
+        MUTED,
+    );
+    let (headline, detail, color, button_label, enabled) = match &state.update_status {
+        crate::update::UpdateStatus::Idle => (
+            "Not checked yet".to_string(),
+            "Compare the installed build with the latest main commit.".to_string(),
+            TEXT,
+            "Check & update",
+            true,
+        ),
+        crate::update::UpdateStatus::Checking => (
+            "Checking for updates...".to_string(),
+            "Comparing the installed build with the latest main commit.".to_string(),
+            TEXT,
+            "Working...",
+            false,
+        ),
+        crate::update::UpdateStatus::UpToDate { current, latest } => (
+            "Up to date".to_string(),
+            format!(
+                "Installed {} · latest {}",
+                crate::update::short_commit(current),
+                crate::update::short_commit(latest)
+            ),
+            TEXT,
+            "Check again",
+            true,
+        ),
+        crate::update::UpdateStatus::Available { current, latest } => (
+            "Update available".to_string(),
+            format!(
+                "Installed {} · latest {}",
+                crate::update::short_commit(current),
+                crate::update::short_commit(latest)
+            ),
+            ACCENT,
+            "Updating...",
+            false,
+        ),
+        crate::update::UpdateStatus::Updating { latest, message } => (
+            "Updating...".to_string(),
+            format!("Latest {} · {message}", crate::update::short_commit(latest)),
+            ACCENT,
+            "Working...",
+            false,
+        ),
+        crate::update::UpdateStatus::Updated { latest } => (
+            "Updated — restart rfiles".to_string(),
+            format!(
+                "Built {} from the latest source",
+                crate::update::short_commit(latest)
+            ),
+            TEXT,
+            "Check again",
+            true,
+        ),
+        crate::update::UpdateStatus::Error(error) => (
+            "Update failed".to_string(),
+            error.clone(),
+            Color::rgb(170, 52, 52),
+            "Try again",
+            true,
+        ),
+    };
+    p.text_fit(
+        &fonts.body,
+        status_rect.x + 14,
+        status_rect.y + 52,
+        &headline,
+        status_rect.w as i32 - 28,
+        color,
+    );
+    p.text_fit(
+        &fonts.small,
+        status_rect.x + 14,
+        status_rect.y + 80,
+        &detail,
+        status_rect.w as i32 - 28,
+        if title_is_error(&state.update_status) {
+            Color::rgb(170, 52, 52)
+        } else {
+            MUTED
+        },
+    );
+    let button = settings::updates::update_button_rect(r);
+    if enabled {
+        p.rounded(
+            button.x,
+            button.y,
+            button.w as i32,
+            button.h as i32,
+            0,
+            ACCENT,
+        );
+        let label_w = p.text_width(&fonts.body, button_label);
+        p.text_on_accent(
+            &fonts.body,
+            button.x + (button.w as i32 - label_w) / 2,
+            button.y + 21,
+            button_label,
+        );
+    } else {
+        p.rounded(
+            button.x,
+            button.y,
+            button.w as i32,
+            button.h as i32,
+            0,
+            FIELD,
+        );
+        let label_w = p.text_width(&fonts.body, button_label);
+        p.text(
+            &fonts.body,
+            button.x + (button.w as i32 - label_w) / 2,
+            button.y + 21,
+            button_label,
+            MUTED,
+        );
+    }
+    p.text_fit(
+        &fonts.small,
+        x,
+        button.y + 54,
+        "Checks the latest main commit and updates from source when needed.",
+        w,
+        MUTED,
+    );
+}
+
+fn title_is_error(status: &crate::update::UpdateStatus) -> bool {
+    matches!(status, crate::update::UpdateStatus::Error(_))
+}
+
 fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
     let Some(modal) = state.settings.clone() else {
         return;
@@ -2327,6 +2490,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         }
         settings::SettingsSection::Apps => draw_settings_section_apps(state, p, fonts, r),
         settings::SettingsSection::Window => draw_settings_section_window(state, p, fonts, r),
+        settings::SettingsSection::Update => draw_settings_section_updates(state, p, fonts, r),
     }
     p.region.y = saved_region_y;
     p.canvas.clip(Rect::new(

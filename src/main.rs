@@ -269,6 +269,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (confirm_sender0, confirm_receiver0) = mpsc::channel();
     let (prop_sender0, prop_receiver0) = mpsc::channel();
     let (search_sender0, search_receiver0) = mpsc::channel();
+    let (update_sender0, update_receiver0) = mpsc::channel();
     let home = sys::home_dir();
     if !picker_active && initial_arg.is_none() && !start_this_pc {
         if let Some(remembered) = location::load() {
@@ -385,6 +386,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         search_receiver: search_receiver0,
         search_job_id: 0,
         search_cancel: None,
+        update_status: crate::update::UpdateStatus::Idle,
+        update_sender: update_sender0,
+        update_receiver: update_receiver0,
         thumbnails,
         thumb_view: Vec::new(),
         default_apps: default_apps::DefaultApps::default(),
@@ -499,6 +503,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             while let Ok(result) = state.search_receiver.try_recv() {
                 state.handle_search_result(app, result);
+            }
+            while let Ok(event) = state.update_receiver.try_recv() {
+                state.handle_update_event(app, event);
             }
             state.handle_thumbnail_results(app);
         },

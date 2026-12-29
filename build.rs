@@ -1,4 +1,4 @@
-use std::{collections::HashSet, env, fmt::Write, fs, path::PathBuf};
+use std::{collections::HashSet, env, fmt::Write, fs, path::PathBuf, process::Command};
 
 const ROLES: &[&str] = &[
     "top",
@@ -123,8 +123,30 @@ fn compile_font(out: &std::path::Path, name: &str, source: &str) {
     fs::write(out.join(format!("rfiles-{name}.rfont")), bytes).unwrap();
 }
 
+fn build_commit() -> String {
+    if let Ok(head) = fs::read_to_string(".git/HEAD") {
+        println!("cargo:rerun-if-changed=.git/HEAD");
+        if let Some(reference) = head.trim().strip_prefix("ref: ") {
+            let path = format!(".git/{reference}");
+            if std::path::Path::new(&path).exists() {
+                println!("cargo:rerun-if-changed={path}");
+            }
+        }
+    }
+    Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|hash| hash.trim().to_string())
+        .filter(|hash| !hash.is_empty())
+        .unwrap_or_else(|| "unknown".into())
+}
+
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    println!("cargo:rustc-env=RFILES_BUILD_COMMIT={}", build_commit());
     compile_themes(&out);
     compile_font(&out, "quicksand", "assets/Quicksand-Regular.ttf");
     compile_font(&out, "inter", "assets/fonts/Inter-Regular.otf");
