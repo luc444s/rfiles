@@ -2577,10 +2577,7 @@ fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         }
         let (display, is_dir, is_symlink, broken, is_cut): (&str, bool, bool, bool, bool) =
             if query_active {
-                let Some(source) = state.search.recursive.ranked.get(index).map(|r| r.index) else {
-                    continue;
-                };
-                let Some(corpus) = state.search.recursive.corpus.as_ref() else {
+                let Some((corpus, source)) = state.search.recursive.match_row(index) else {
                     continue;
                 };
                 let Some(display) = corpus.display(source) else {
@@ -2982,7 +2979,7 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
 }
 
 fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
-    if state.this_pc_view() {
+    if state.this_pc_view() && !state.recursive_search_active() {
         draw_this_pc(state, p, l, fonts);
         return;
     }
@@ -3173,10 +3170,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         }
         let query_active = state.search.open && !state.search.query.is_empty();
         if state.search.open && !state.search.query.is_empty() {
-            let Some(source) = state.search.recursive.ranked.get(index).map(|r| r.index) else {
-                continue;
-            };
-            let Some(corpus) = state.search.recursive.corpus.as_ref() else {
+            let Some((corpus, source)) = state.search.recursive.match_row(index) else {
                 continue;
             };
             let Some(display) = corpus.display(source) else {

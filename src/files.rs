@@ -34,7 +34,11 @@ impl Files {
     }
     pub(crate) fn active_view_mode(&self) -> ViewMode {
         if self.this_pc_view() {
-            ViewMode::ThisPc
+            if self.search.open && !self.search.query.is_empty() {
+                self.view_mode
+            } else {
+                ViewMode::ThisPc
+            }
         } else {
             self.view_mode
         }
@@ -451,7 +455,7 @@ impl Files {
             self.sync_overlay(app);
             return;
         }
-        if self.this_pc_view() {
+        if self.this_pc_view() && !self.recursive_search_active() {
             if let Some(row) = self.item_at(x, y) {
                 if !self.selected.contains(&row) {
                     self.select_single(row);
@@ -848,11 +852,6 @@ impl Files {
     fn refresh_path(&mut self, app: &mut App) {
         if self.this_pc_view() {
             self.refresh_drives(app);
-            if self.search.open {
-                self.search.this_pc_base =
-                    Some((self.entries.clone(), self.layout.this_pc_folders));
-                self.filter_this_pc_search();
-            }
             app.request_repaint(self.layout.list);
             app.request_repaint(self.layout.status);
             return;

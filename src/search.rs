@@ -54,11 +54,6 @@ impl Files {
         self.search.searching = false;
         self.search.recursive = RecursiveSearch::default();
         self.search.matcher = rsearch::FuzzyMatcher::new();
-        self.search.this_pc_base = if self.this_pc_view() {
-            Some((self.entries.clone(), self.layout.this_pc_folders))
-        } else {
-            None
-        };
         self.search_highlight.clear();
         self.clear_search_selection();
         self.repaint_search(app);
@@ -77,10 +72,6 @@ impl Files {
         self.search.searching = false;
         self.search.recursive = RecursiveSearch::default();
         self.search.matcher = rsearch::FuzzyMatcher::new();
-        if let Some((entries, folders)) = self.search.this_pc_base.take() {
-            self.entries = entries;
-            self.layout.this_pc_folders = folders;
-        }
         self.search_highlight = Vec::new();
         if let Some(saved) = self.search.saved.take() {
             self.selected = saved.selected;
@@ -110,11 +101,7 @@ impl Files {
         self.clear_search_selection();
         self.search.error = None;
         self.search.matcher.set_query(&self.search.query);
-        if self.this_pc_view() {
-            self.cancel_search_job();
-            self.search.recursive = RecursiveSearch::default();
-            self.filter_this_pc_search();
-        } else if self.search.query.is_empty() {
+        if self.search.query.is_empty() {
             self.cancel_search_job();
             self.search.recursive = RecursiveSearch::default();
         } else {
@@ -125,102 +112,122 @@ impl Files {
         app.request_repaint(view::viewport(&self.layout, self.active_view_mode()));
     }
 
-    pub(crate) fn filter_this_pc_search(&mut self) {
-        let Some((base, base_folders)) = self.search.this_pc_base.clone() else {
-            return;
-        };
-        if self.search.query.is_empty() {
-            self.entries = base;
-            self.layout.this_pc_folders = base_folders;
-            return;
+    fn search_roots(&self) -> Vec<PathBuf> {
+        if !self.this_pc_view() {
+            return self.current.clone().into_iter().collect();
         }
-        let mut folders = Vec::new();
-        let mut drives = Vec::new();
-        let mut marks = Vec::new();
-        for (index, entry) in base.iter().enumerate() {
-            marks.clear();
-            if self.search.matcher.match_indices(entry.display(), &mut marks) {
-                if index < base_folders {
-                    folders.push(entry.clone());
-                } else {
-                    drives.push(entry.clone());
-                }
+        let mut roots = Vec::new();
+        for place in &self.partitions {
+            if place.path.is_dir() && !roots.contains(&place.path) {
+                roots.push(place.path.clone());
             }
         }
-        let folder_count = folders.len();
-        folders.extend(drives);
-        self.entries = Arc::new(folders);
-        self.layout.this_pc_folders = folder_count;
-        self.clamp_scroll();
+        roots
+    }
+
+    fn rebuild_search_ranked(&mut self) {
+        let mut merged = Vec::new();
+        for ranked in &self.search.recursive.per_root {
+            merged.extend_from_slice(ranked);
+        }
+        let compare = |left: &rsearch::Ranked, right: &rsearch::Ranked| {
+            right
+                .score
+                .cmp(&left.score)
+                .then_with(|| left.index.cmp(&right.index))
+        };
+        const TOP: usize = 512;
+        if merged.len() > TOP {
+            merged.select_nth_unstable_by(TOP, compare);
+            merged[..TOP].sort_unstable_by(compare);
+        } else {
+            merged.sort_unstable_by(compare);
+        }
+        self.search.recursive.ranked = Arc::new(merged);
     }
 
     fn schedule_recursive_search(&mut self, app: &mut App) {
         self.cancel_search_job();
-        if self.search.query.is_empty() {
-            self.search.recursive = RecursiveSearch::default();
-            self.repaint_search(app);
-            app.request_repaint(view::viewport(&self.layout, self.active_view_mode()));
+        let roots = self.search_roots();
+        if roots.is_empty() {
+            self.search.searching = false;
+            self.search.error = Some(if self.this_pc_view() {
+                "No partitions to search".into()
+            } else {
+                "No folder to search".into()
+            });
             return;
         }
-        let Some(root) = self.current.clone() else {
-            self.search.error = Some("No folder to search".into());
-            return;
-        };
         let query = self.search.query.clone();
         let show_hidden = self.show_hidden;
-        let has_corpus = self
-            .search
-            .recursive
-            .corpus
-            .as_ref()
-            .is_some_and(|corpus| corpus.root == root && corpus.show_hidden == show_hidden);
-        let Ok(wake) = self.wake_writer.try_clone() else {
-            self.search.error = Some("Could not create search wake channel".into());
-            return;
-        };
+        let same_corpora = self.search.recursive.roots == roots
+            && self.search.recursive.show_hidden == show_hidden
+            && self.search.recursive.corpora.len() == roots.len()
+            && self.search.recursive.corpora.iter().all(Option::is_some);
         self.search_job_id = self.search_job_id.wrapping_add(1).max(1);
         let id = self.search_job_id;
         let cancelled = Arc::new(AtomicBool::new(false));
         self.search_cancel = Some(Arc::clone(&cancelled));
         self.search.searching = true;
-
-        let started = if has_corpus {
-            let corpus = Arc::clone(self.search.recursive.corpus.as_ref().unwrap());
-            let previous = &self.search.recursive.query;
-            let extend = !previous.is_empty()
-                && query.len() > previous.len()
-                && query.starts_with(previous);
-            let seed = extend.then(|| Arc::clone(&self.search.recursive.ranked));
-            rsearch::spawn_recursive_filter(
-                self.search_sender.clone(),
-                wake,
-                id,
-                corpus,
-                query,
-                seed,
-                cancelled,
-            )
+        self.search.recursive.pending = roots.len();
+        let mut spawn_error = None;
+        if same_corpora {
+            for (index, _) in roots.iter().enumerate() {
+                let Ok(wake) = self.wake_writer.try_clone() else {
+                    spawn_error = Some("Could not create search wake channel".to_string());
+                    self.search.recursive.pending -= 1;
+                    continue;
+                };
+                let corpus = Arc::clone(self.search.recursive.corpora[index].as_ref().unwrap());
+                if let Err(error) = rsearch::spawn_recursive_filter(
+                    self.search_sender.clone(),
+                    wake,
+                    id,
+                    corpus,
+                    query.clone(),
+                    None,
+                    Arc::clone(&cancelled),
+                ) {
+                    spawn_error = Some(error);
+                    self.search.recursive.pending -= 1;
+                }
+            }
         } else {
             self.search.recursive = RecursiveSearch {
-                corpus: None,
+                roots: roots.clone(),
+                corpora: vec![None; roots.len()],
+                per_root: vec![Vec::new(); roots.len()],
                 ranked: Arc::new(Vec::new()),
                 query: String::new(),
                 show_hidden,
+                pending: roots.len(),
             };
-            rsearch::spawn_recursive_scan(
-                self.search_sender.clone(),
-                wake,
-                id,
-                root,
-                show_hidden,
-                query,
-                cancelled,
-            )
-        };
-        if let Err(error) = started {
+            for root in roots {
+                let Ok(wake) = self.wake_writer.try_clone() else {
+                    spawn_error = Some("Could not create search wake channel".to_string());
+                    self.search.recursive.pending -= 1;
+                    continue;
+                };
+                if let Err(error) = rsearch::spawn_recursive_scan(
+                    self.search_sender.clone(),
+                    wake,
+                    id,
+                    root,
+                    show_hidden,
+                    query.clone(),
+                    Arc::clone(&cancelled),
+                ) {
+                    spawn_error = Some(error);
+                    self.search.recursive.pending -= 1;
+                }
+            }
+        }
+        if let Some(error) = spawn_error {
+            self.search.error = Some(format!("Could not start search: {error}"));
+        }
+        if self.search.recursive.pending == 0 {
             self.search.searching = false;
             self.search_cancel = None;
-            self.search.error = Some(format!("Could not start search: {error}"));
         }
         self.repaint_search(app);
         app.request_repaint(view::viewport(&self.layout, self.active_view_mode()));
@@ -230,7 +237,6 @@ impl Files {
         if result.id != self.search_job_id || !self.search.open {
             return;
         }
-        self.search_cancel = None;
         if self.trace {
             eprintln!(
                 "rfiles search root={} query={:?} scan_us={} score_us={} incremental={} cancelled={} matches={}",
@@ -246,24 +252,41 @@ impl Files {
         if result.cancelled {
             return;
         }
+        let Some(root_index) = self.search.recursive.roots.iter().position(|root| root == &result.root)
+        else {
+            return;
+        };
         if let Some(error) = result.error {
             self.search.error = Some(format!("Search failed: {error}"));
-            self.search.searching = false;
-            self.repaint_search(app);
-            return;
         }
         if let Some(corpus) = result.corpus {
-            self.search.recursive.corpus = Some(corpus);
+            if let Some(slot) = self.search.recursive.corpora.get_mut(root_index) {
+                *slot = Some(corpus);
+            }
         }
         if let Some(ranked) = result.ranked {
-            self.search.recursive.ranked = Arc::new(ranked);
+            let global = ranked
+                .into_iter()
+                .map(|entry| rsearch::Ranked {
+                    index: (root_index << 32) | entry.index,
+                    score: entry.score,
+                })
+                .collect();
+            if let Some(slot) = self.search.recursive.per_root.get_mut(root_index) {
+                *slot = global;
+            }
+            self.rebuild_search_ranked();
+        }
+        self.search.recursive.pending = self.search.recursive.pending.saturating_sub(1);
+        if self.search.recursive.pending == 0 {
+            self.search_cancel = None;
+            self.search.searching = false;
             self.search.recursive.query = result.query;
             self.search.recursive.show_hidden = self.show_hidden;
-            self.search.searching = false;
             self.clear_search_selection();
-            self.repaint_search(app);
-            app.request_repaint(view::viewport(&self.layout, self.active_view_mode()));
         }
+        self.repaint_search(app);
+        app.request_repaint(view::viewport(&self.layout, self.active_view_mode()));
     }
 
     /// Called after the current directory is reloaded or navigated while the
@@ -274,7 +297,6 @@ impl Files {
         }
         self.cancel_search_job();
         self.search.saved = None;
-        self.search.this_pc_base = None;
         self.search.recursive = RecursiveSearch::default();
         self.search.error = None;
         self.clear_search_selection();
@@ -458,7 +480,7 @@ impl Files {
     // ----- Virtual view helpers shared by normal list and search results -----
 
     pub(crate) fn recursive_search_active(&self) -> bool {
-        self.search.open && !self.search.query.is_empty() && !self.this_pc_view()
+        self.search.open && !self.search.query.is_empty()
     }
 
     pub(crate) fn view_len(&self) -> usize {
@@ -467,10 +489,6 @@ impl Files {
         } else {
             self.entries.len()
         }
-    }
-
-    pub(crate) fn search_result_index(&self, row: usize) -> Option<usize> {
-        self.search.recursive.ranked.get(row).map(|r| r.index)
     }
 
     pub(crate) fn view_entry(&self, row: usize) -> Option<&Entry> {
@@ -483,8 +501,8 @@ impl Files {
 
     pub(crate) fn view_display(&self, row: usize) -> Option<&str> {
         if self.recursive_search_active() {
-            let source = self.search_result_index(row)?;
-            self.search.recursive.corpus.as_ref()?.display(source)
+            let (corpus, source) = self.search.recursive.match_row(row)?;
+            corpus.display(source)
         } else {
             self.entries.get(row).map(Entry::display)
         }
@@ -492,13 +510,10 @@ impl Files {
 
     pub(crate) fn view_is_dir(&self, row: usize) -> bool {
         if self.recursive_search_active() {
-            self.search_result_index(row).is_some_and(|source| {
-                self.search
-                    .recursive
-                    .corpus
-                    .as_ref()
-                    .is_some_and(|corpus| corpus.is_dir(source))
-            })
+            self.search
+                .recursive
+                .match_row(row)
+                .is_some_and(|(corpus, source)| corpus.is_dir(source))
         } else {
             self.entries
                 .get(row)
@@ -512,8 +527,8 @@ impl Files {
 
     pub(crate) fn view_path(&self, row: usize) -> Option<PathBuf> {
         if self.recursive_search_active() {
-            let source = self.search_result_index(row)?;
-            self.search.recursive.corpus.as_ref()?.path(source)
+            let (corpus, source) = self.search.recursive.match_row(row)?;
+            corpus.path(source)
         } else {
             let dir = self.current.as_ref()?;
             self.entries.get(row).map(|entry| entry.path(dir))

@@ -120,18 +120,33 @@ pub(crate) struct SavedView {
 }
 
 pub(crate) struct RecursiveSearch {
-    pub(crate) corpus: Option<Arc<RecursiveCorpus>>,
+    pub(crate) roots: Vec<PathBuf>,
+    pub(crate) corpora: Vec<Option<Arc<RecursiveCorpus>>>,
+    pub(crate) per_root: Vec<Vec<Ranked>>,
     pub(crate) ranked: Arc<Vec<Ranked>>,
     pub(crate) query: String,
     pub(crate) show_hidden: bool,
+    pub(crate) pending: usize,
+}
+impl RecursiveSearch {
+    pub(crate) fn match_row(&self, row: usize) -> Option<(&RecursiveCorpus, usize)> {
+        let global = self.ranked.get(row)?.index;
+        let root_index = global >> 32;
+        let local = global & 0xffff_ffff;
+        let corpus = self.corpora.get(root_index)?.as_deref()?;
+        (local < corpus.len()).then_some((corpus, local))
+    }
 }
 impl Default for RecursiveSearch {
     fn default() -> Self {
         Self {
-            corpus: None,
+            roots: Vec::new(),
+            corpora: Vec::new(),
+            per_root: Vec::new(),
             ranked: Arc::new(Vec::new()),
             query: String::new(),
             show_hidden: false,
+            pending: 0,
         }
     }
 }
@@ -144,7 +159,6 @@ pub(crate) struct SearchState {
     pub(crate) saved: Option<SavedView>,
     pub(crate) searching: bool,
     pub(crate) error: Option<String>,
-    pub(crate) this_pc_base: Option<(Arc<Vec<Entry>>, usize)>,
 }
 impl Default for SearchState {
     fn default() -> Self {
@@ -156,7 +170,6 @@ impl Default for SearchState {
             saved: None,
             searching: false,
             error: None,
-            this_pc_base: None,
         }
     }
 }
