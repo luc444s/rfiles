@@ -867,7 +867,10 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         }
     }
     if state.overlay_rect == Some(region)
-        && (state.menu.is_some() || state.dialog.is_some() || state.settings.is_some())
+        && (state.menu.is_some()
+            || state.dialog.is_some()
+            || state.settings.is_some()
+            || (state.search.open && state.search.universal))
     {
         paint_overlay(state, &mut p, &fonts);
         return;
