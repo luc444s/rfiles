@@ -2,7 +2,7 @@ use crate::format::{self, StackString};
 use crate::fs::{Entry, PlaceKind, SortKey};
 use crate::settings;
 use crate::state::*;
-use crate::theme::{Palette, Theme};
+use crate::theme::Palette;
 use crate::view::{self, ViewMode};
 use rgui_core::{Color, Rect};
 use rgui_draw::font::Strike;
@@ -549,6 +549,7 @@ fn draw_path_separator(p: &mut Painter<'_, '_>, x: i32, cy: i32, color: Color) {
 #[cfg(test)]
 mod geometric_icon_tests {
     use super::*;
+    use crate::theme::Theme;
 
     #[test]
     fn compiled_file_shape_renders_body_fold_and_transparency() {
@@ -1651,52 +1652,61 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
     );
 }
 
-fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
-    let Some(modal) = state.settings.clone() else {
-        return;
-    };
-    let r = settings::modal_rect(&state.layout);
-    let surface = p.palette.surface;
-    p.rounded(r.x - 1, r.y - 1, r.w as i32 + 2, r.h as i32 + 2, 0, BORDER);
-    p.rounded(r.x, r.y, r.w as i32, r.h as i32, 0, surface);
-    p.text(&fonts.title, r.x + 24, r.y + 32, "Settings", TEXT);
-    #[cfg(not(windows))]
+fn draw_settings_dropdown(
+    p: &mut Painter<'_, '_>,
+    fonts: &Fonts,
+    rect: Rect,
+    label: &str,
+    open: bool,
+) {
+    p.rounded_border(
+        rect.x,
+        rect.y,
+        rect.w as i32,
+        rect.h as i32,
+        0,
+        1,
+        if open { ACCENT } else { BORDER },
+        if open { SELECT } else { FIELD },
+    );
+    p.text_fit(
+        &fonts.body,
+        rect.x + 14,
+        rect.y + 21,
+        label,
+        (rect.w as i32 - 46).max(1),
+        TEXT,
+    );
+    draw_svg_icon(
+        p,
+        ICON_CHEVRON_DOWN,
+        (rect.x + rect.w as i32 - 18) as f32,
+        rect.y as f32 + 16.0,
+        16.0,
+        2.0,
+        TEXT,
+    );
+}
+
+fn draw_settings_section_appearance(
+    state: &Files,
+    p: &mut Painter<'_, '_>,
+    fonts: &Fonts,
+    modal: &settings::SettingsModal,
+    r: Rect,
+) {
     p.text(
         &fonts.small,
-        r.x + 24,
-        r.y + 51,
-        "Scroll down for Window Resize",
-        MUTED,
+        settings::content_x(r),
+        settings::appearance::theme_label_y(r),
+        "THEME",
+        TEXT,
     );
-    let close = settings::close_rect(r);
-    p.rounded(close.x, close.y, close.w as i32, close.h as i32, 0, FIELD);
-    draw_x(
-        p,
-        close.x as f32 + close.w as f32 / 2.0,
-        close.y as f32 + close.h as f32 / 2.0,
-        13.0,
-        MUTED,
-    );
-
-    // Scrollable content area; header and Done button stay fixed.
-    let done = settings::done_rect(r);
-    let scale = p.scale;
-    let content_top = settings::content_top(r);
-    let content_bottom = done.y - 12;
-    p.canvas.clip(Rect::new(
-        0,
-        ((content_top - p.region.y) * scale as i32).max(0),
-        r.w.saturating_mul(scale),
-        ((content_bottom - content_top).max(0) as u32).saturating_mul(scale),
-    ));
-    let saved_region_y = p.region.y;
-    p.region.y = r.y + modal.scroll;
-    p.text(&fonts.small, r.x + 24, r.y + 77, "THEME", TEXT);
-    if Theme::count() > settings::THEME_ROWS {
+    if crate::theme::Theme::count() > settings::THEME_ROWS {
         p.text_fit_right(
             &fonts.small,
-            r.x + r.w as i32 - 24,
-            r.y + 77,
+            settings::content_x(r) + settings::content_w(r),
+            settings::appearance::theme_label_y(r),
             "Scroll to see more",
             180,
             MUTED,
@@ -1705,7 +1715,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     let list = settings::theme_list_rect(r);
     p.rounded(list.x, list.y, list.w as i32, list.h as i32, 0, FIELD);
     for row in 0..settings::THEME_ROWS {
-        let Some(theme) = Theme::at(modal.theme_scroll + row) else {
+        let Some(theme) = crate::theme::Theme::at(modal.theme_scroll + row) else {
             break;
         };
         let rect = settings::theme_row_rect(r, row);
@@ -1731,67 +1741,68 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             TEXT,
         );
     }
-    p.fill(
-        r.x + 20,
-        r.y + 246,
-        r.w.saturating_sub(40) as i32,
-        1,
-        BORDER,
-    );
     draw_svg_icon(
         p,
         ICON_TYPE,
-        r.x as f32 + 32.0,
-        r.y as f32 + 261.0,
+        settings::content_x(r) as f32 + 8.0,
+        settings::appearance::font_label_y(r) as f32 - 5.0,
         14.0,
         2.0,
         TEXT,
     );
-    p.text(&fonts.small, r.x + 44, r.y + 266, "FONT", TEXT);
-    let control = settings::font_control_rect(r);
-    p.rounded_border(
-        control.x,
-        control.y,
-        control.w as i32,
-        control.h as i32,
-        0,
-        1,
-        if modal.font_dropdown_open {
-            ACCENT
-        } else {
-            BORDER
-        },
-        if modal.font_dropdown_open {
-            SELECT
-        } else {
-            FIELD
-        },
-    );
-    p.text_fit(
-        &fonts.body,
-        control.x + 14,
-        control.y + 21,
-        state.font_choice.label(),
-        (control.w as i32 - 46).max(1),
+    p.text(
+        &fonts.small,
+        settings::content_x(r) + 20,
+        settings::appearance::font_label_y(r),
+        "FONT",
         TEXT,
     );
-    draw_svg_icon(
+    draw_settings_dropdown(
         p,
-        ICON_CHEVRON_DOWN,
-        (control.x + control.w as i32 - 18) as f32,
-        control.y as f32 + 16.0,
-        16.0,
-        2.0,
+        fonts,
+        settings::font_control_rect(r),
+        state.font_choice.label(),
+        modal.font_dropdown_open,
+    );
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::appearance::icon_label_y(r),
+        "ICON PACK (BETA)",
         TEXT,
     );
-    p.fill(
-        r.x + 20,
-        r.y + 326,
-        r.w.saturating_sub(40) as i32,
-        1,
-        BORDER,
+    let selected = settings::icon_selected_index(modal);
+    let label = if selected == 0 {
+        "Native".to_string()
+    } else {
+        modal.icon_packs[selected - 1]
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    draw_settings_dropdown(
+        p,
+        fonts,
+        settings::icon_control_rect(r),
+        &label,
+        modal.icon_dropdown_open,
     );
-    p.text(&fonts.small, r.x + 24, r.y + 346, "VIEW & KEYBOARD", TEXT);
+}
+
+fn draw_settings_section_view(
+    state: &Files,
+    p: &mut Painter<'_, '_>,
+    fonts: &Fonts,
+    r: Rect,
+) {
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::view::view_label_y(r),
+        "VIEW & KEYBOARD",
+        TEXT,
+    );
     for (index, mode) in [ViewMode::List, ViewMode::Grid].into_iter().enumerate() {
         let rect = settings::view_button_rect(r, index);
         let selected = state.view_mode == mode;
@@ -1823,7 +1834,6 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         let label_w = p.text_width(&fonts.body, label);
         let content_w = 16 + 8 + label_w;
         let start_x = rect.x + (rect.w as i32 - content_w) / 2;
-        let ink = TEXT;
         draw_svg_icon(
             p,
             svg,
@@ -1831,9 +1841,9 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             rect.y as f32 + 16.0,
             16.0,
             2.0,
-            ink,
+            TEXT,
         );
-        p.text(&fonts.body, start_x + 24, rect.y + 21, label, ink);
+        p.text(&fonts.body, start_x + 24, rect.y + 21, label, TEXT);
     }
     let vim_rect = settings::view_button_rect(r, 2);
     p.rounded(
@@ -1870,14 +1880,101 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         TEXT,
     );
     p.fill(
-        r.x + 20,
-        r.y + 396,
-        r.w.saturating_sub(40) as i32,
+        settings::content_x(r),
+        settings::view::scroll_label_y(r) - 16,
+        settings::content_w(r),
         1,
         BORDER,
     );
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::view::scroll_label_y(r),
+        "SCROLL SPEED",
+        TEXT,
+    );
+    p.text_fit_right(
+        &fonts.small,
+        settings::content_x(r) + settings::content_w(r),
+        settings::view::scroll_label_y(r),
+        "Pixels moved per wheel notch",
+        300,
+        MUTED,
+    );
+    let speed_minus = settings::scroll_minus_rect(r);
+    let speed_value = settings::scroll_value_rect(r);
+    let speed_plus = settings::scroll_plus_rect(r);
+    for rect in [speed_minus, speed_plus] {
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
+    }
+    p.text(&fonts.body, speed_minus.x + 10, speed_minus.y + 19, "-", TEXT);
+    p.text(&fonts.body, speed_plus.x + 9, speed_plus.y + 19, "+", TEXT);
+    let mut speed_text = StackString::new();
+    let _ = write!(&mut speed_text, "{} px", state.scroll_speed);
+    let speed_w = p.text_width(&fonts.small, speed_text.as_str());
+    p.text(
+        &fonts.small,
+        speed_value.x + (speed_value.w as i32 - speed_w) / 2,
+        speed_value.y + 18,
+        speed_text.as_str(),
+        TEXT,
+    );
+    p.fill(
+        settings::content_x(r),
+        settings::view::repeat_label_y(r) - 16,
+        settings::content_w(r),
+        1,
+        BORDER,
+    );
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::view::repeat_label_y(r),
+        "KEY REPEAT",
+        TEXT,
+    );
+    p.text_fit_right(
+        &fonts.small,
+        settings::content_x(r) + settings::content_w(r),
+        settings::view::repeat_label_y(r),
+        "Actions per second while holding a key",
+        300,
+        MUTED,
+    );
+    let repeat_minus = settings::repeat_minus_rect(r);
+    let repeat_value = settings::repeat_value_rect(r);
+    let repeat_plus = settings::repeat_plus_rect(r);
+    for rect in [repeat_minus, repeat_plus] {
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
+    }
+    p.text(&fonts.body, repeat_minus.x + 10, repeat_minus.y + 19, "-", TEXT);
+    p.text(&fonts.body, repeat_plus.x + 9, repeat_plus.y + 19, "+", TEXT);
+    let mut repeat_text = StackString::new();
+    let _ = write!(&mut repeat_text, "{} /s", state.key_repeat_rate);
+    let repeat_w = p.text_width(&fonts.small, repeat_text.as_str());
+    p.text(
+        &fonts.small,
+        repeat_value.x + (repeat_value.w as i32 - repeat_w) / 2,
+        repeat_value.y + 18,
+        repeat_text.as_str(),
+        TEXT,
+    );
+}
+
+fn draw_settings_section_thumbnails(
+    state: &Files,
+    p: &mut Painter<'_, '_>,
+    fonts: &Fonts,
+    r: Rect,
+) {
     let config = state.thumbnails.config();
-    p.text(&fonts.small, r.x + 24, r.y + 415, "THUMBNAILS", TEXT);
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::thumbnails::thumbnails_label_y(r),
+        "THUMBNAILS",
+        TEXT,
+    );
     for (index, quality) in crate::rthumb::config::ThumbnailQuality::ALL
         .into_iter()
         .enumerate()
@@ -1904,7 +2001,6 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 SELECT,
             );
         }
-        let ink = TEXT;
         let label = quality.label();
         let width = p.text_width(&fonts.small, label);
         p.text(
@@ -1912,7 +2008,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             rect.x + (rect.w as i32 - width) / 2,
             rect.y + 20,
             label,
-            ink,
+            TEXT,
         );
     }
     let toggle = settings::disk_toggle_rect(r);
@@ -1942,7 +2038,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     } else {
         "Disk cache: Off"
     };
-    p.text(&fonts.small, toggle.x + 12, toggle.y + 18, disk_label, TEXT);
+    p.text(
+        &fonts.small,
+        toggle.x + 12,
+        toggle.y + 18,
+        disk_label,
+        TEXT,
+    );
     let minus = settings::disk_minus_rect(r);
     let plus = settings::disk_plus_rect(r);
     let value = settings::disk_value_rect(r);
@@ -1962,18 +2064,25 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         stack.as_str(),
         if disk_on { TEXT } else { MUTED },
     );
-    p.fill(
-        r.x + 20,
-        r.y + 504,
-        r.w.saturating_sub(40) as i32,
-        1,
-        BORDER,
+}
+
+fn draw_settings_section_apps(
+    state: &Files,
+    p: &mut Painter<'_, '_>,
+    fonts: &Fonts,
+    r: Rect,
+) {
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::apps::apps_label_y(r),
+        "DEFAULT APPS",
+        TEXT,
     );
-    p.text(&fonts.small, r.x + 24, r.y + 523, "DEFAULT APPS", TEXT);
     p.text_fit_right(
         &fonts.small,
-        r.x + r.w as i32 - 24,
-        r.y + 523,
+        settings::content_x(r) + settings::content_w(r),
+        settings::apps::apps_label_y(r),
         "Click a row to change",
         180,
         MUTED,
@@ -2009,261 +2118,204 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             },
         );
     }
-    p.fill(
-        r.x + 20,
-        r.y + 808,
-        r.w.saturating_sub(40) as i32,
-        1,
-        BORDER,
-    );
-    p.text(&fonts.small, r.x + 24, r.y + 828, "SCROLL SPEED", TEXT);
-    p.text_fit_right(
-        &fonts.small,
-        r.x + r.w as i32 - 24,
-        r.y + 828,
-        "Pixels moved per wheel notch",
-        300,
-        MUTED,
-    );
-    let speed_minus = settings::scroll_minus_rect(r);
-    let speed_value = settings::scroll_value_rect(r);
-    let speed_plus = settings::scroll_plus_rect(r);
-    for rect in [speed_minus, speed_plus] {
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
-    }
-    p.text(
-        &fonts.body,
-        speed_minus.x + 10,
-        speed_minus.y + 19,
-        "-",
-        TEXT,
-    );
-    p.text(&fonts.body, speed_plus.x + 9, speed_plus.y + 19, "+", TEXT);
-    let mut speed_text = StackString::new();
-    let _ = write!(&mut speed_text, "{} px", state.scroll_speed);
-    let speed_w = p.text_width(&fonts.small, speed_text.as_str());
-    p.text(
-        &fonts.small,
-        speed_value.x + (speed_value.w as i32 - speed_w) / 2,
-        speed_value.y + 18,
-        speed_text.as_str(),
-        TEXT,
-    );
-    p.fill(
-        r.x + 20,
-        r.y + 876,
-        r.w.saturating_sub(40) as i32,
-        1,
-        BORDER,
-    );
-    p.text(&fonts.small, r.x + 24, r.y + 896, "KEY REPEAT", TEXT);
-    p.text_fit_right(
-        &fonts.small,
-        r.x + r.w as i32 - 24,
-        r.y + 896,
-        "Actions per second while holding a key",
-        300,
-        MUTED,
-    );
-    let repeat_minus = settings::repeat_minus_rect(r);
-    let repeat_value = settings::repeat_value_rect(r);
-    let repeat_plus = settings::repeat_plus_rect(r);
-    for rect in [repeat_minus, repeat_plus] {
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
-    }
-    p.text(
-        &fonts.body,
-        repeat_minus.x + 10,
-        repeat_minus.y + 19,
-        "-",
-        TEXT,
-    );
-    p.text(
-        &fonts.body,
-        repeat_plus.x + 9,
-        repeat_plus.y + 19,
-        "+",
-        TEXT,
-    );
-    let mut repeat_text = StackString::new();
-    let _ = write!(&mut repeat_text, "{} /s", state.key_repeat_rate);
-    let repeat_w = p.text_width(&fonts.small, repeat_text.as_str());
-    p.text(
-        &fonts.small,
-        repeat_value.x + (repeat_value.w as i32 - repeat_w) / 2,
-        repeat_value.y + 18,
-        repeat_text.as_str(),
-        TEXT,
-    );
+}
 
-    {
-        p.fill(
-            r.x + 20,
-            r.y + 948,
-            r.w.saturating_sub(40) as i32,
-            1,
-            BORDER,
+fn draw_settings_section_window(
+    state: &Files,
+    p: &mut Painter<'_, '_>,
+    fonts: &Fonts,
+    r: Rect,
+) {
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::window::window_bar_label_y(r),
+        "WINDOW BAR",
+        TEXT,
+    );
+    p.text_fit_right(
+        &fonts.small,
+        settings::content_x(r) + settings::content_w(r),
+        settings::window::window_bar_label_y(r),
+        "Native titlebar or custom frameless bar",
+        300,
+        MUTED,
+    );
+    for (index, bar) in crate::window_bar::WindowBar::ALL.into_iter().enumerate() {
+        let rect = settings::window_bar_button_rect(r, index);
+        let selected = state.window_bar == bar;
+        p.rounded(
+            rect.x,
+            rect.y,
+            rect.w as i32,
+            rect.h as i32,
+            0,
+            if selected { SELECT } else { FIELD },
         );
-        p.text(&fonts.small, r.x + 24, r.y + 968, "WINDOW BAR", TEXT);
-        p.text_fit_right(
+        if selected {
+            p.rounded_border(
+                rect.x,
+                rect.y,
+                rect.w as i32,
+                rect.h as i32,
+                0,
+                1,
+                ACCENT,
+                SELECT,
+            );
+        }
+        let label = bar.label();
+        let width = p.text_width(&fonts.body, label);
+        p.text(
+            &fonts.body,
+            rect.x + (rect.w as i32 - width) / 2,
+            rect.y + 21,
+            label,
+            TEXT,
+        );
+    }
+    p.fill(
+        settings::content_x(r),
+        settings::window::titlebar_label_y(r) - 18,
+        settings::content_w(r),
+        1,
+        BORDER,
+    );
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::window::titlebar_label_y(r),
+        "CUSTOM TITLEBAR",
+        TEXT,
+    );
+    p.text_fit_right(
+        &fonts.small,
+        settings::content_x(r) + settings::content_w(r),
+        settings::window::titlebar_label_y(r),
+        "Add, remove or reorder controls",
+        300,
+        MUTED,
+    );
+    for (index, action) in crate::titlebar::TitlebarAction::ALL.into_iter().enumerate() {
+        let row = settings::titlebar_row_rect(r, index);
+        p.rounded(row.x, row.y, row.w as i32, row.h as i32, 0, FIELD);
+        p.text(&fonts.small, row.x + 12, row.y + 19, action.label(), TEXT);
+        let toggle = settings::titlebar_toggle_rect(r, index);
+        let enabled = state.titlebar.enabled(action);
+        p.rounded(
+            toggle.x,
+            toggle.y,
+            toggle.w as i32,
+            toggle.h as i32,
+            0,
+            if enabled { SELECT } else { CLOSE_BG },
+        );
+        let toggle_label = if enabled { "Remove" } else { "Add" };
+        let tw = p.text_width(&fonts.small, toggle_label);
+        p.text(
             &fonts.small,
-            r.x + r.w as i32 - 24,
-            r.y + 968,
-            "Native titlebar or custom frameless bar",
-            300,
-            MUTED,
+            toggle.x + (toggle.w as i32 - tw) / 2,
+            toggle.y + 16,
+            toggle_label,
+            TEXT,
         );
-        for (index, bar) in crate::window_bar::WindowBar::ALL.into_iter().enumerate() {
-            let rect = settings::window_bar_button_rect(r, index);
-            let selected = state.window_bar == bar;
+        let left = settings::titlebar_left_rect(r, index);
+        let right = settings::titlebar_right_rect(r, index);
+        for (arrow, rect) in [("<", left), (">", right)] {
             p.rounded(
                 rect.x,
                 rect.y,
                 rect.w as i32,
                 rect.h as i32,
                 0,
-                if selected { SELECT } else { FIELD },
+                if enabled { FIELD } else { CLOSE_BG },
             );
-            if selected {
-                p.rounded_border(
-                    rect.x,
-                    rect.y,
-                    rect.w as i32,
-                    rect.h as i32,
-                    0,
-                    1,
-                    ACCENT,
-                    SELECT,
-                );
-            }
-            let label = bar.label();
-            let width = p.text_width(&fonts.body, label);
+            let aw = p.text_width(&fonts.body, arrow);
             p.text(
                 &fonts.body,
-                rect.x + (rect.w as i32 - width) / 2,
-                rect.y + 21,
-                label,
-                TEXT,
+                rect.x + (rect.w as i32 - aw) / 2,
+                rect.y + 17,
+                arrow,
+                if enabled { TEXT } else { FAINT },
             );
-        }
-        p.fill(
-            r.x + 20,
-            r.y + 1032,
-            r.w.saturating_sub(40) as i32,
-            1,
-            BORDER,
-        );
-        p.text(&fonts.small, r.x + 24, r.y + 1052, "CUSTOM TITLEBAR", TEXT);
-        p.text_fit_right(
-            &fonts.small,
-            r.x + r.w as i32 - 24,
-            r.y + 1052,
-            "Add, remove or reorder controls",
-            300,
-            MUTED,
-        );
-        for (index, action) in crate::titlebar::TitlebarAction::ALL.into_iter().enumerate() {
-            let row = settings::titlebar_row_rect(r, index);
-            p.rounded(row.x, row.y, row.w as i32, row.h as i32, 0, FIELD);
-            p.text(&fonts.small, row.x + 12, row.y + 19, action.label(), TEXT);
-            let toggle = settings::titlebar_toggle_rect(r, index);
-            let enabled = state.titlebar.enabled(action);
-            p.rounded(
-                toggle.x,
-                toggle.y,
-                toggle.w as i32,
-                toggle.h as i32,
-                0,
-                if enabled { SELECT } else { CLOSE_BG },
-            );
-            let toggle_label = if enabled { "Remove" } else { "Add" };
-            let tw = p.text_width(&fonts.small, toggle_label);
-            p.text(
-                &fonts.small,
-                toggle.x + (toggle.w as i32 - tw) / 2,
-                toggle.y + 16,
-                toggle_label,
-                TEXT,
-            );
-            let left = settings::titlebar_left_rect(r, index);
-            let right = settings::titlebar_right_rect(r, index);
-            for (arrow, rect) in [("<", left), (">", right)] {
-                p.rounded(
-                    rect.x,
-                    rect.y,
-                    rect.w as i32,
-                    rect.h as i32,
-                    0,
-                    if enabled { FIELD } else { CLOSE_BG },
-                );
-                let aw = p.text_width(&fonts.body, arrow);
-                p.text(
-                    &fonts.body,
-                    rect.x + (rect.w as i32 - aw) / 2,
-                    rect.y + 17,
-                    arrow,
-                    if enabled { TEXT } else { FAINT },
-                );
-            }
         }
     }
-
     #[cfg(not(windows))]
     crate::resize_mode::draw(p, r, fonts, state.resize_mode);
-    let section = settings::icon_section_y(r);
-    p.text(
-        &fonts.small,
-        r.x + 24,
-        section + 20,
-        "ICON PACK (BETA)",
-        TEXT,
-    );
-    let selected_index = settings::icon_selected_index(&modal);
-    let selected_label = if selected_index == 0 {
-        "Native".to_string()
-    } else {
-        modal.icon_packs[selected_index - 1]
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned()
+}
+
+fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
+    let Some(modal) = state.settings.clone() else {
+        return;
     };
-    let control = settings::icon_control_rect(r);
-    p.rounded_border(
-        control.x,
-        control.y,
-        control.w as i32,
-        control.h as i32,
-        0,
-        1,
-        if modal.icon_dropdown_open {
-            ACCENT
-        } else {
-            BORDER
-        },
-        if modal.icon_dropdown_open {
-            SELECT
-        } else {
-            FIELD
-        },
-    );
-    p.text_fit(
-        &fonts.body,
-        control.x + 14,
-        control.y + 21,
-        &selected_label,
-        (control.w as i32 - 46).max(1),
-        TEXT,
-    );
-    draw_svg_icon(
+    let r = settings::modal_rect(&state.layout);
+    let surface = p.palette.surface;
+    p.rounded(r.x - 1, r.y - 1, r.w as i32 + 2, r.h as i32 + 2, 0, BORDER);
+    p.rounded(r.x, r.y, r.w as i32, r.h as i32, 0, surface);
+    p.text(&fonts.title, r.x + 24, r.y + 32, "Settings", TEXT);
+    p.text(&fonts.small, r.x + 24, r.y + 51, modal.section.label(), MUTED);
+    let close = settings::close_rect(r);
+    p.rounded(close.x, close.y, close.w as i32, close.h as i32, 0, FIELD);
+    draw_x(
         p,
-        ICON_CHEVRON_DOWN,
-        (control.x + control.w as i32 - 18) as f32,
-        control.y as f32 + 16.0,
-        16.0,
-        2.0,
-        TEXT,
+        close.x as f32 + close.w as f32 / 2.0,
+        close.y as f32 + close.h as f32 / 2.0,
+        13.0,
+        MUTED,
     );
+    p.fill(
+        r.x + 16,
+        r.y + settings::HEADER_H - 6,
+        r.w.saturating_sub(32) as i32,
+        1,
+        BORDER,
+    );
+    for (index, section) in settings::SettingsSection::ALL.into_iter().enumerate() {
+        let item = settings::nav_item_rect(r, index);
+        let active = section == modal.section;
+        if active {
+            p.rounded(item.x, item.y, item.w as i32, item.h as i32, 0, SELECT);
+            p.rounded_border(
+                item.x,
+                item.y,
+                item.w as i32,
+                item.h as i32,
+                0,
+                1,
+                ACCENT,
+                SELECT,
+            );
+        }
+        p.text_fit(
+            &fonts.body,
+            item.x + 16,
+            item.y + 22,
+            section.label(),
+            item.w as i32 - 24,
+            if active { TEXT } else { MUTED },
+        );
+    }
+    let clip = settings::content_clip_rect(r);
+    let scale = p.scale;
+    let saved_region_y = p.region.y;
+    p.canvas.clip(Rect::new(
+        ((clip.x - p.region.x) * scale as i32).max(0),
+        ((clip.y - p.region.y) * scale as i32).max(0),
+        clip.w.saturating_mul(scale),
+        clip.h.saturating_mul(scale),
+    ));
+    p.region.y = r.y + modal.scroll();
+    match modal.section {
+        settings::SettingsSection::Appearance => {
+            draw_settings_section_appearance(state, p, fonts, &modal, r)
+        }
+        settings::SettingsSection::View => draw_settings_section_view(state, p, fonts, r),
+        settings::SettingsSection::Thumbnails => {
+            draw_settings_section_thumbnails(state, p, fonts, r)
+        }
+        settings::SettingsSection::Apps => draw_settings_section_apps(state, p, fonts, r),
+        settings::SettingsSection::Window => draw_settings_section_window(state, p, fonts, r),
+    }
     p.region.y = saved_region_y;
     p.canvas.clip(Rect::new(
         0,
@@ -2271,21 +2323,21 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         p.region.w.saturating_mul(scale),
         p.region.h.saturating_mul(scale),
     ));
-    let max_page = settings::max_scroll(r, modal.font_dropdown_open);
+    let max_page = settings::max_scroll(r, modal.section);
     if max_page > 0 {
-        let track_top = content_top + 6;
-        let track_h = (content_bottom - content_top - 12).max(1);
-        let content_h =
-            (settings::content_bottom(modal.font_dropdown_open) - settings::CONTENT_TOP).max(1);
-        let thumb_h = (track_h * track_h / (content_h + max_page)).clamp(24, track_h);
+        let track_top = clip.y + 8;
+        let track_h = (clip.h as i32 - 16).max(1);
+        let thumb_h = (track_h as i64 * clip.h as i64 / (clip.h as i64 + max_page as i64))
+            .clamp(24, track_h as i64) as i32;
         let travel = (track_h - thumb_h).max(0);
-        let thumb_y = track_top + (modal.scroll * travel / max_page.max(1));
-        p.rounded(r.x + r.w as i32 - 8, track_top, 3, track_h, 0, FIELD);
-        p.rounded(r.x + r.w as i32 - 8, thumb_y, 3, thumb_h, 0, ACCENT);
+        let thumb_y = track_top + modal.scroll() * travel / max_page.max(1);
+        p.rounded(r.x + r.w as i32 - 10, track_top, 3, track_h, 0, FIELD);
+        p.rounded(r.x + r.w as i32 - 10, thumb_y, 3, thumb_h, 0, ACCENT);
     }
+    let done = settings::done_rect(r);
     p.fill(
         r.x + 20,
-        done.y - 10,
+        done.y - 12,
         r.w.saturating_sub(40) as i32,
         1,
         BORDER,
@@ -2319,11 +2371,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         done.y + 20,
         "Done",
     );
+    let appearance_scroll = modal.section_scroll[settings::SettingsSection::Appearance.index()];
     if modal.font_dropdown_open {
         let popup = settings::font_popup_rect(
             &state.layout,
             r,
-            modal.scroll,
+            appearance_scroll,
             crate::font::FontChoice::ALL.len(),
         );
         p.rounded_border(
@@ -2385,7 +2438,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     }
     if modal.icon_dropdown_open {
         let total = settings::icon_option_count(&modal);
-        let popup = settings::icon_popup_rect(&state.layout, r, modal.scroll, total);
+        let popup = settings::icon_popup_rect(&state.layout, r, appearance_scroll, total);
         p.rounded_border(
             popup.x,
             popup.y,
@@ -2396,6 +2449,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             BORDER,
             surface,
         );
+        let selected_index = settings::icon_selected_index(&modal);
         for row in 0..total.min(settings::ICON_POPUP_ROWS) {
             let index = modal.icon_list_offset + row;
             let label = if index == 0 {
@@ -2409,14 +2463,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             };
             let option = settings::icon_popup_option_rect(popup, row);
             if index == selected_index {
-                p.rounded(
-                    option.x,
-                    option.y,
-                    option.w as i32,
-                    option.h as i32,
-                    0,
-                    SELECT,
-                );
+                p.rounded(option.x, option.y, option.w as i32, option.h as i32, 0, SELECT);
             }
             p.text_fit(
                 &fonts.body,

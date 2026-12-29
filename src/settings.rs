@@ -1,21 +1,69 @@
-//! Real centered Settings modal: themes, view, thumbnails and default apps.
+//! Centered Settings modal with section navigation and independent scroll.
 use crate::default_apps::{DefaultApps, CATEGORIES};
 use crate::font::FontChoice;
 use crate::gui::App;
 use crate::rthumb::ThumbnailQuality;
 use crate::state::{Files, Layout};
 use crate::theme::Theme;
-use crate::view::{self, ViewMode};
+use crate::view::ViewMode;
 use rgui_core::Rect;
 
+pub(crate) mod appearance;
+pub(crate) mod apps;
+pub(crate) mod thumbnails;
+pub(crate) mod view;
+pub(crate) mod window;
+pub(crate) use appearance::*;
+pub(crate) use apps::*;
+pub(crate) use thumbnails::*;
+pub(crate) use view::*;
+pub(crate) use window::*;
+
 pub(crate) const THEME_ROWS: usize = 4;
-pub(crate) const CONTENT_TOP: i32 = 62;
-pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 1410 } else { 1510 };
+pub(crate) const ICON_POPUP_ROWS: usize = 6;
+pub(crate) const HEADER_H: i32 = 64;
+pub(crate) const FOOTER_H: i32 = 58;
+pub(crate) const NAV_W: i32 = 176;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum SettingsSection {
+    #[default]
+    Appearance,
+    View,
+    Thumbnails,
+    Apps,
+    Window,
+}
+
+impl SettingsSection {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Appearance,
+        Self::View,
+        Self::Thumbnails,
+        Self::Apps,
+        Self::Window,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Appearance => "Apariencia",
+            Self::View => "Vista",
+            Self::Thumbnails => "Miniaturas",
+            Self::Apps => "Aplicaciones",
+            Self::Window => "Ventana",
+        }
+    }
+
+    pub(crate) fn index(self) -> usize {
+        self as usize
+    }
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
+    pub(crate) section: SettingsSection,
+    pub(crate) section_scroll: [i32; 5],
     pub(crate) theme_scroll: usize,
-    pub(crate) scroll: i32,
     pub(crate) font_dropdown_open: bool,
     pub(crate) font_search: String,
     pub(crate) icon_dropdown_open: bool,
@@ -23,17 +71,90 @@ pub(crate) struct SettingsModal {
     pub(crate) icon_packs: std::sync::Arc<Vec<std::path::PathBuf>>,
 }
 
-pub(crate) const ICON_POPUP_ROWS: usize = 6;
-
-pub(crate) fn icon_section_y(modal: Rect) -> i32 {
-    modal.y + if cfg!(windows) { 1206 } else { 1306 }
+impl SettingsModal {
+    pub(crate) fn scroll(&self) -> i32 {
+        self.section_scroll[self.section.index()]
+    }
+    fn scroll_mut(&mut self) -> &mut i32 {
+        &mut self.section_scroll[self.section.index()]
+    }
+    fn close_dropdowns(&mut self) {
+        self.font_dropdown_open = false;
+        self.font_search.clear();
+        self.icon_dropdown_open = false;
+    }
 }
 
-pub(crate) fn icon_control_rect(modal: Rect) -> Rect {
+pub(crate) fn modal_rect(layout: &Layout) -> Rect {
+    let max_w = (layout.width - 24).max(1);
+    let max_h = (layout.height - 24).max(1);
+    let w = 760.min(max_w).max(1);
+    let h = 720.min(max_h).max(1);
     Rect::new(
-        modal.x + 20,
-        icon_section_y(modal) + 30,
-        modal.w.saturating_sub(40),
+        (layout.width - w) / 2,
+        (layout.height - h) / 2,
+        w as u32,
+        h as u32,
+    )
+}
+
+pub(crate) fn nav_item_rect(modal: Rect, index: usize) -> Rect {
+    Rect::new(
+        modal.x + 12,
+        modal.y + HEADER_H + 8 + index as i32 * 40,
+        (NAV_W - 24).max(0) as u32,
+        34,
+    )
+}
+
+pub(crate) fn close_rect(modal: Rect) -> Rect {
+    Rect::new(modal.x + modal.w as i32 - 38, modal.y + 10, 28, 28)
+}
+
+pub(crate) fn content_clip_rect(modal: Rect) -> Rect {
+    Rect::new(
+        modal.x + NAV_W,
+        modal.y + HEADER_H,
+        (modal.w as i32 - NAV_W).max(0) as u32,
+        (modal.h as i32 - HEADER_H - FOOTER_H).max(0) as u32,
+    )
+}
+
+pub(crate) fn content_x(modal: Rect) -> i32 {
+    modal.x + NAV_W + 20
+}
+
+pub(crate) fn content_y(modal: Rect) -> i32 {
+    modal.y + HEADER_H + 8
+}
+
+pub(crate) fn content_w(modal: Rect) -> i32 {
+    (modal.w as i32 - NAV_W - 40).max(1)
+}
+
+pub(crate) fn section_height(modal: Rect, section: SettingsSection) -> i32 {
+    match section {
+        SettingsSection::Appearance => appearance::CONTENT_HEIGHT,
+        SettingsSection::View => view::CONTENT_HEIGHT,
+        SettingsSection::Thumbnails => thumbnails::CONTENT_HEIGHT,
+        SettingsSection::Apps => apps::content_height(),
+        SettingsSection::Window => window::content_height(modal),
+    }
+}
+
+pub(crate) fn max_scroll(modal: Rect, section: SettingsSection) -> i32 {
+    (section_height(modal, section) - content_clip_rect(modal).h as i32).max(0)
+}
+
+pub(crate) fn default_button_rect(modal: Rect) -> Rect {
+    Rect::new(modal.x + 24, modal.y + modal.h as i32 - 46, 154, 30)
+}
+
+pub(crate) fn done_rect(modal: Rect) -> Rect {
+    Rect::new(
+        modal.x + modal.w as i32 - 20 - 96,
+        modal.y + modal.h as i32 - 46,
+        96,
         30,
     )
 }
@@ -51,31 +172,32 @@ pub(crate) fn icon_selected_index(modal: &SettingsModal) -> usize {
         .map_or(0, |index| index + 1)
 }
 
-pub(crate) fn icon_popup_rect(
-    layout: &Layout,
-    modal: Rect,
-    scroll: i32,
-    option_count: usize,
-) -> Rect {
-    let control = icon_control_rect(modal);
-    let anchor_y = control.y - scroll;
-    let row_h = 28;
-    let pad = 6;
-    let rows = option_count.clamp(1, ICON_POPUP_ROWS);
-    let height = pad * 2 + rows as i32 * row_h;
-    let width = control.w as i32;
-    let below = anchor_y + control.h as i32 + 4;
-    let above = anchor_y - 4 - height;
-    let max_y = (modal.y + modal.h as i32 - height - 10).min(layout.height - height - 10);
-    let min_y = modal.y + 10;
-    let y = if below <= max_y {
+fn popup_y(modal: Rect, anchor: i32, height: i32) -> i32 {
+    let min_y = modal.y + HEADER_H + 4;
+    let max_y = (done_rect(modal).y - 12 - height).max(min_y);
+    let below = anchor + 4;
+    let above = anchor + 4 - height;
+    if below <= max_y {
         below
     } else if above >= min_y {
         above
     } else {
-        below.clamp(min_y, max_y.max(min_y))
-    };
-    Rect::new(control.x, y, width.max(0) as u32, height.max(0) as u32)
+        below.clamp(min_y, max_y)
+    }
+}
+
+pub(crate) fn icon_popup_rect(
+    _layout: &Layout,
+    modal: Rect,
+    scroll: i32,
+    option_count: usize,
+) -> Rect {
+    let control = appearance::icon_control_rect(modal);
+    let rows = option_count.clamp(1, ICON_POPUP_ROWS);
+    let height = 12 + rows as i32 * 28;
+    let anchor = control.y - scroll + control.h as i32;
+    let y = popup_y(modal, anchor, height);
+    Rect::new(control.x, y, control.w, height as u32)
 }
 
 pub(crate) fn icon_popup_option_rect(popup: Rect, row: usize) -> Rect {
@@ -87,226 +209,18 @@ pub(crate) fn icon_popup_option_rect(popup: Rect, row: usize) -> Rect {
     )
 }
 
-pub(crate) fn modal_rect(layout: &Layout) -> Rect {
-    let max_w = (layout.width - 24).max(1);
-    let max_h = (layout.height - 24).max(1);
-    let w = 520.min(max_w).max(1);
-    let h = 720.min(max_h).max(1);
-    Rect::new(
-        (layout.width - w) / 2,
-        (layout.height - h) / 2,
-        w as u32,
-        h as u32,
-    )
-}
-
-pub(crate) fn content_top(modal: Rect) -> i32 {
-    modal.y + CONTENT_TOP
-}
-
-pub(crate) fn content_bottom(_dropdown_open: bool) -> i32 {
-    CONTENT_BOTTOM
-}
-
-pub(crate) fn max_scroll(modal: Rect, _dropdown_open: bool) -> i32 {
-    let done = done_rect(modal);
-    (modal.y + CONTENT_BOTTOM - (done.y - 12)).max(0)
-}
-
-pub(crate) fn close_rect(modal: Rect) -> Rect {
-    Rect::new(modal.x + modal.w as i32 - 38, modal.y + 10, 28, 28)
-}
-
-pub(crate) fn theme_list_rect(modal: Rect) -> Rect {
-    Rect::new(modal.x + 20, modal.y + 86, modal.w.saturating_sub(40), 152)
-}
-
-pub(crate) fn theme_row_rect(modal: Rect, row: usize) -> Rect {
-    let list = theme_list_rect(modal);
-    Rect::new(list.x, list.y + (row as i32) * 38, list.w, 34)
-}
-
-pub(crate) fn view_button_rect(modal: Rect, index: usize) -> Rect {
-    let inner = modal.w.saturating_sub(40) as i32;
-    let gap = 10;
-    let width = ((inner - gap * 2) / 3).max(0);
-    Rect::new(
-        modal.x + 20 + (index as i32) * (width + gap),
-        modal.y + 356,
-        width as u32,
-        32,
-    )
-}
-
-#[cfg(test)]
-mod vim_settings_tests {
-    use super::*;
-
-    #[test]
-    fn vim_control_does_not_overlap_view_or_thumbnail_controls() {
-        let modal = modal_rect(&Layout::new(760, 720, 0));
-        let list = view_button_rect(modal, 0);
-        let grid = view_button_rect(modal, 1);
-        let vim = view_button_rect(modal, 2);
-        assert!(list.x + (list.w as i32) < grid.x);
-        assert!(grid.x + (grid.w as i32) < vim.x);
-        assert!(vim.x + vim.w as i32 <= modal.x + modal.w as i32 - 20);
-        assert!(vim.y + (vim.h as i32) < thumb_button_rect(modal, 0).y);
-    }
-
-    #[test]
-    fn icon_pack_dropdown_fits_inside_modal() {
-        let layout = Layout::new(760, 720, 0);
-        let modal = modal_rect(&layout);
-        let section = icon_section_y(modal);
-        #[cfg(not(windows))]
-        assert!(
-            section
-                > crate::resize_mode::button_rect(modal, 0).y
-                    + crate::resize_mode::button_rect(modal, 0).h as i32
-        );
-        let control = icon_control_rect(modal);
-        assert!(control.y + control.h as i32 <= modal.y + CONTENT_BOTTOM);
-        let popup = icon_popup_rect(&layout, modal, 850, 12);
-        assert!(popup.y >= modal.y);
-        assert!(popup.y + popup.h as i32 <= modal.y + modal.h as i32);
-    }
-}
-
-pub(crate) fn thumb_button_rect(modal: Rect, index: usize) -> Rect {
-    let inner = modal.w.saturating_sub(40) as i32;
-    let gap = 8;
-    let width = ((inner - gap * 3) / 4).max(0);
-    Rect::new(
-        modal.x + 20 + (index as i32) * (width + gap),
-        modal.y + 424,
-        width as u32,
-        32,
-    )
-}
-
-pub(crate) fn disk_toggle_rect(modal: Rect) -> Rect {
-    Rect::new(modal.x + 20, modal.y + 466, 160, 28)
-}
-
-pub(crate) fn disk_minus_rect(modal: Rect) -> Rect {
-    let right = modal.x + modal.w as i32 - 20;
-    Rect::new(right - 158, modal.y + 466, 28, 28)
-}
-
-pub(crate) fn disk_value_rect(modal: Rect) -> Rect {
-    let minus = disk_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 466, 86, 28)
-}
-
-pub(crate) fn disk_plus_rect(modal: Rect) -> Rect {
-    let value = disk_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 466, 28, 28)
-}
-
-pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
-    Rect::new(
-        modal.x + 20,
-        modal.y + 532 + index as i32 * 28,
-        modal.w.saturating_sub(40),
-        26,
-    )
-}
-
-pub(crate) fn scroll_minus_rect(modal: Rect) -> Rect {
-    let right = modal.x + modal.w as i32 - 20;
-    Rect::new(right - 158, modal.y + 840, 28, 28)
-}
-
-pub(crate) fn scroll_value_rect(modal: Rect) -> Rect {
-    let minus = scroll_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 840, 86, 28)
-}
-
-pub(crate) fn scroll_plus_rect(modal: Rect) -> Rect {
-    let value = scroll_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 840, 28, 28)
-}
-
-pub(crate) fn repeat_minus_rect(modal: Rect) -> Rect {
-    let right = modal.x + modal.w as i32 - 20;
-    Rect::new(right - 158, modal.y + 908, 28, 28)
-}
-
-pub(crate) fn repeat_value_rect(modal: Rect) -> Rect {
-    let minus = repeat_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 908, 86, 28)
-}
-
-pub(crate) fn repeat_plus_rect(modal: Rect) -> Rect {
-    let value = repeat_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 908, 28, 28)
-}
-
-pub(crate) fn window_bar_button_rect(modal: Rect, index: usize) -> Rect {
-    let inner = modal.w.saturating_sub(40) as i32;
-    let gap = 10;
-    let width = ((inner - gap) / 2).max(0);
-    Rect::new(
-        modal.x + 20 + (index as i32) * (width + gap),
-        modal.y + 980,
-        width as u32,
-        32,
-    )
-}
-
-pub(crate) fn titlebar_row_rect(modal: Rect, index: usize) -> Rect {
-    Rect::new(
-        modal.x + 20,
-        modal.y + 1064 + index as i32 * 36,
-        modal.w.saturating_sub(40),
-        30,
-    )
-}
-
-pub(crate) fn titlebar_toggle_rect(modal: Rect, index: usize) -> Rect {
-    let row = titlebar_row_rect(modal, index);
-    Rect::new(row.x + row.w as i32 - 12 - 76, row.y + 4, 76, 22)
-}
-
-pub(crate) fn titlebar_left_rect(modal: Rect, index: usize) -> Rect {
-    let toggle = titlebar_toggle_rect(modal, index);
-    Rect::new(toggle.x - 70, toggle.y, 30, 22)
-}
-
-pub(crate) fn titlebar_right_rect(modal: Rect, index: usize) -> Rect {
-    let toggle = titlebar_toggle_rect(modal, index);
-    Rect::new(toggle.x - 36, toggle.y, 30, 22)
-}
-
-pub(crate) fn font_control_rect(modal: Rect) -> Rect {
-    Rect::new(modal.x + 20, modal.y + 278, modal.w.saturating_sub(40), 32)
-}
-
 pub(crate) fn font_popup_rect(
-    layout: &Layout,
+    _layout: &Layout,
     modal: Rect,
     scroll: i32,
     option_count: usize,
 ) -> Rect {
-    let control = font_control_rect(modal);
-    let anchor_y = control.y - scroll;
-    let row_h = 28;
-    let pad = 6;
-    let search_h = 28;
-    let list_h = option_count.max(1) as i32 * row_h;
-    let height = pad + search_h + 4 + list_h + pad;
-    let width = control.w as i32;
-    let below = anchor_y + control.h as i32 + 4;
-    let above = anchor_y - 4 - height;
-    let y = if below + height <= layout.height - 8 {
-        below
-    } else if above >= 8 {
-        above
-    } else {
-        below.min(layout.height - height - 8).max(8)
-    };
-    Rect::new(control.x, y, width.max(0) as u32, height.max(0) as u32)
+    let control = appearance::font_control_rect(modal);
+    let list_h = option_count.max(1) as i32 * 28;
+    let height = 6 + 28 + 4 + list_h + 6;
+    let anchor = control.y - scroll + control.h as i32 + 4;
+    let y = popup_y(modal, anchor, height);
+    Rect::new(control.x, y, control.w, height as u32)
 }
 
 pub(crate) fn font_popup_search_rect(popup: Rect) -> Rect {
@@ -326,10 +240,20 @@ pub(crate) fn overlay_rect(layout: &Layout, settings: Option<&SettingsModal>) ->
     let settings = settings?;
     let modal = modal_rect(layout);
     if settings.font_dropdown_open {
-        let popup = font_popup_rect(layout, modal, settings.scroll, FontChoice::ALL.len());
+        let popup = font_popup_rect(
+            layout,
+            modal,
+            settings.section_scroll[SettingsSection::Appearance.index()],
+            FontChoice::ALL.len(),
+        );
         Some(modal.union(popup))
     } else if settings.icon_dropdown_open {
-        let popup = icon_popup_rect(layout, modal, settings.scroll, icon_option_count(settings));
+        let popup = icon_popup_rect(
+            layout,
+            modal,
+            settings.section_scroll[SettingsSection::Appearance.index()],
+            icon_option_count(settings),
+        );
         Some(modal.union(popup))
     } else {
         Some(modal)
@@ -344,19 +268,6 @@ pub(crate) fn filtered_fonts(search: &str) -> Vec<FontChoice> {
         .collect()
 }
 
-pub(crate) fn default_button_rect(modal: Rect) -> Rect {
-    Rect::new(modal.x + 20, modal.y + modal.h as i32 - 18 - 30, 154, 30)
-}
-
-pub(crate) fn done_rect(modal: Rect) -> Rect {
-    Rect::new(
-        modal.x + modal.w as i32 - 20 - 96,
-        modal.y + modal.h as i32 - 18 - 30,
-        96,
-        30,
-    )
-}
-
 impl Files {
     pub(crate) fn open_settings(&mut self, app: &mut App) {
         self.vim.cancel();
@@ -369,8 +280,9 @@ impl Files {
         self.default_apps = DefaultApps::load();
         let icon_packs = crate::icon_commands::installed().unwrap_or_default();
         self.settings = Some(SettingsModal {
+            section: SettingsSection::Appearance,
+            section_scroll: [0; 5],
             theme_scroll,
-            scroll: 0,
             font_dropdown_open: false,
             font_search: String::new(),
             icon_dropdown_open: false,
@@ -520,7 +432,7 @@ impl Files {
             self.error = Some(format!("Could not save view mode: {error}"));
             self.notice = None;
         }
-        if let Err(error) = view::save_zoom_preference(self.grid_zoom) {
+        if let Err(error) = crate::view::save_zoom_preference(self.grid_zoom) {
             self.error = Some(format!("Could not save icon size: {error}"));
             self.notice = None;
         }
@@ -539,24 +451,38 @@ impl Files {
             return;
         };
         let rect = modal_rect(&self.layout);
-        #[cfg(not(windows))]
-        if rect.contains(x, y) && default_button_rect(rect).contains(x, y) {
-            self.set_as_default(app);
-            return;
-        }
         if !rect.contains(x, y) || close_rect(rect).contains(x, y) || done_rect(rect).contains(x, y)
         {
             self.close_settings(app);
             return;
         }
-        let content_y = y + modal.scroll as f64;
+        #[cfg(not(windows))]
+        if default_button_rect(rect).contains(x, y) {
+            self.set_as_default(app);
+            return;
+        }
+        for (index, section) in SettingsSection::ALL.into_iter().enumerate() {
+            if nav_item_rect(rect, index).contains(x, y) {
+                if section != modal.section {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.section = section;
+                        current.close_dropdowns();
+                    }
+                    self.sync_overlay(app);
+                    app.request_overlay_repaint();
+                }
+                return;
+            }
+        }
+        let scroll = modal.scroll();
+        let content_y = y + scroll as f64;
         let hit = |r: Rect| r.contains(x, content_y);
         if modal.font_dropdown_open {
             let popup = font_popup_rect(
                 &self.layout,
                 rect,
-                modal.scroll,
-                crate::font::FontChoice::ALL.len(),
+                modal.section_scroll[SettingsSection::Appearance.index()],
+                FontChoice::ALL.len(),
             );
             if font_popup_search_rect(popup).contains(x, y) {
                 return;
@@ -573,7 +499,7 @@ impl Files {
                     return;
                 }
             }
-            if hit(font_control_rect(rect)) {
+            if font_control_rect(rect).contains(x, content_y) {
                 if let Some(current) = self.settings.as_mut() {
                     current.font_dropdown_open = false;
                     current.font_search.clear();
@@ -593,7 +519,12 @@ impl Files {
         if modal.icon_dropdown_open {
             let total = icon_option_count(&modal);
             let visible = total.min(ICON_POPUP_ROWS);
-            let popup = icon_popup_rect(&self.layout, rect, modal.scroll, total);
+            let popup = icon_popup_rect(
+                &self.layout,
+                rect,
+                modal.section_scroll[SettingsSection::Appearance.index()],
+                total,
+            );
             for row in 0..visible {
                 if icon_popup_option_rect(popup, row).contains(x, y) {
                     let choice = modal.icon_list_offset + row;
@@ -630,168 +561,164 @@ impl Files {
             app.request_overlay_repaint();
             return;
         }
-        if theme_list_rect(rect).contains(x, content_y) {
-            if let Some(row) = (0..THEME_ROWS).find(|row| hit(theme_row_rect(rect, *row))) {
-                if let Some(theme) = Theme::at(modal.theme_scroll + row) {
-                    self.apply_theme(app, theme);
-                }
-            }
-            return;
-        }
-        for index in 0..2 {
-            if hit(view_button_rect(rect, index)) {
-                let mode = if index == 0 {
-                    ViewMode::List
-                } else {
-                    ViewMode::Grid
-                };
-                self.apply_view_mode(app, mode);
-                return;
-            }
-        }
-        if hit(view_button_rect(rect, 2)) {
-            let enabled = !self.vim.enabled;
-            match crate::vim::config::save(enabled) {
-                Ok(()) => {
-                    self.vim.enabled = enabled;
-                    self.vim.mode = crate::vim::Mode::Normal;
-                    self.vim.command = None;
-                    self.vim.cancel();
-                    self.error = None;
-                    self.notice = Some(if enabled {
-                        "Vim hybrid enabled".into()
-                    } else {
-                        "Vim disabled".into()
-                    });
-                    app.request_repaint(self.layout.status);
-                }
-                Err(error) => {
-                    self.error = Some(format!("Could not save Vim mode: {error}"));
-                    self.notice = None;
-                    app.request_repaint(self.layout.status);
-                }
-            }
-            app.request_overlay_repaint();
-            return;
-        }
-        for (index, quality) in ThumbnailQuality::ALL.into_iter().enumerate() {
-            if hit(thumb_button_rect(rect, index)) {
-                self.cycle_thumbnail_quality(app, quality);
-                return;
-            }
-        }
-        if hit(disk_toggle_rect(rect)) {
-            self.toggle_thumbnail_disk_cache(app);
-            return;
-        }
-        if hit(disk_minus_rect(rect)) {
-            self.adjust_thumbnail_disk_bytes(app, false);
-            return;
-        }
-        if hit(disk_plus_rect(rect)) {
-            self.adjust_thumbnail_disk_bytes(app, true);
-            return;
-        }
-        for index in 0..CATEGORIES.len() {
-            if hit(app_row_rect(rect, index)) {
-                match self.default_apps.cycle(index) {
-                    Ok(name) => {
-                        self.error = None;
-                        self.notice = Some(format!("Default app: {name}"));
+        match modal.section {
+            SettingsSection::Appearance => {
+                if theme_list_rect(rect).contains(x, content_y) {
+                    if let Some(row) = (0..THEME_ROWS).find(|row| hit(theme_row_rect(rect, *row))) {
+                        if let Some(theme) = Theme::at(modal.theme_scroll + row) {
+                            self.apply_theme(app, theme);
+                        }
                     }
-                    Err(error) => {
-                        self.error = Some(error);
-                        self.notice = None;
+                    return;
+                }
+                if hit(font_control_rect(rect)) {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.font_dropdown_open = true;
+                        current.font_search.clear();
+                    }
+                    self.sync_overlay(app);
+                    app.request_overlay_repaint();
+                } else if hit(icon_control_rect(rect)) {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.icon_dropdown_open = true;
+                        let total = 1 + current.icon_packs.len();
+                        let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
+                        let selected = icon_selected_index(current);
+                        current.icon_list_offset =
+                            selected.saturating_sub(ICON_POPUP_ROWS / 2).min(max_offset);
+                    }
+                    self.sync_overlay(app);
+                    app.request_overlay_repaint();
+                }
+            }
+            SettingsSection::View => {
+                for index in 0..2 {
+                    if hit(view_button_rect(rect, index)) {
+                        let mode = if index == 0 {
+                            ViewMode::List
+                        } else {
+                            ViewMode::Grid
+                        };
+                        self.apply_view_mode(app, mode);
+                        return;
                     }
                 }
-                app.request_repaint(self.layout.status);
-                app.request_overlay_repaint();
-                return;
-            }
-        }
-        if hit(app_row_rect(rect, CATEGORIES.len())) {
-            match self.default_apps.cycle_terminal() {
-                Ok(name) => {
-                    self.error = None;
-                    self.notice = Some(format!("Terminal: {name}"));
+                if hit(view_button_rect(rect, 2)) {
+                    let enabled = !self.vim.enabled;
+                    match crate::vim::config::save(enabled) {
+                        Ok(()) => {
+                            self.vim.enabled = enabled;
+                            self.vim.mode = crate::vim::Mode::Normal;
+                            self.vim.command = None;
+                            self.vim.cancel();
+                            self.error = None;
+                            self.notice = Some(if enabled {
+                                "Vim hybrid enabled".into()
+                            } else {
+                                "Vim disabled".into()
+                            });
+                            app.request_repaint(self.layout.status);
+                        }
+                        Err(error) => {
+                            self.error = Some(format!("Could not save Vim mode: {error}"));
+                            self.notice = None;
+                            app.request_repaint(self.layout.status);
+                        }
+                    }
+                    app.request_overlay_repaint();
+                } else if hit(scroll_minus_rect(rect)) {
+                    self.adjust_scroll_speed(app, -(crate::scroll::STEP as i32));
+                } else if hit(scroll_plus_rect(rect)) {
+                    self.adjust_scroll_speed(app, crate::scroll::STEP as i32);
+                } else if hit(repeat_minus_rect(rect)) {
+                    self.adjust_key_repeat(app, -1);
+                } else if hit(repeat_plus_rect(rect)) {
+                    self.adjust_key_repeat(app, 1);
                 }
-                Err(error) => {
-                    self.error = Some(error);
-                    self.notice = None;
+            }
+            SettingsSection::Thumbnails => {
+                for (index, quality) in ThumbnailQuality::ALL.into_iter().enumerate() {
+                    if hit(thumb_button_rect(rect, index)) {
+                        self.cycle_thumbnail_quality(app, quality);
+                        return;
+                    }
+                }
+                if hit(disk_toggle_rect(rect)) {
+                    self.toggle_thumbnail_disk_cache(app);
+                } else if hit(disk_minus_rect(rect)) {
+                    self.adjust_thumbnail_disk_bytes(app, false);
+                } else if hit(disk_plus_rect(rect)) {
+                    self.adjust_thumbnail_disk_bytes(app, true);
                 }
             }
-            app.request_repaint(self.layout.status);
-            app.request_overlay_repaint();
-            return;
-        }
-        if hit(scroll_minus_rect(rect)) {
-            self.adjust_scroll_speed(app, -(crate::scroll::STEP as i32));
-            return;
-        }
-        if hit(scroll_plus_rect(rect)) {
-            self.adjust_scroll_speed(app, crate::scroll::STEP as i32);
-            return;
-        }
-        if hit(repeat_minus_rect(rect)) {
-            self.adjust_key_repeat(app, -1);
-            return;
-        }
-        if hit(repeat_plus_rect(rect)) {
-            self.adjust_key_repeat(app, 1);
-            return;
-        }
-        for (index, bar) in crate::window_bar::WindowBar::ALL.into_iter().enumerate() {
-            if hit(window_bar_button_rect(rect, index)) {
-                self.apply_window_bar(app, bar);
-                return;
-            }
-        }
-        #[cfg(not(windows))]
-        for (index, mode) in crate::resize_mode::ALL.into_iter().enumerate() {
-            if hit(crate::resize_mode::button_rect(rect, index)) {
-                self.apply_resize_mode(app, mode);
-                return;
-            }
-        }
-        for (index, action) in crate::titlebar::TitlebarAction::ALL.into_iter().enumerate() {
-            if hit(titlebar_toggle_rect(rect, index)) {
-                self.titlebar.toggle(action);
-                self.commit_titlebar(app);
-                return;
-            }
-            if hit(titlebar_left_rect(rect, index)) {
-                if self.titlebar.move_left(action) {
-                    self.commit_titlebar(app);
+            SettingsSection::Apps => {
+                for index in 0..CATEGORIES.len() {
+                    if hit(app_row_rect(rect, index)) {
+                        match self.default_apps.cycle(index) {
+                            Ok(name) => {
+                                self.error = None;
+                                self.notice = Some(format!("Default app: {name}"));
+                            }
+                            Err(error) => {
+                                self.error = Some(error);
+                                self.notice = None;
+                            }
+                        }
+                        app.request_repaint(self.layout.status);
+                        app.request_overlay_repaint();
+                        return;
+                    }
                 }
-                return;
-            }
-            if hit(titlebar_right_rect(rect, index)) {
-                if self.titlebar.move_right(action) {
-                    self.commit_titlebar(app);
+                if hit(app_row_rect(rect, CATEGORIES.len())) {
+                    match self.default_apps.cycle_terminal() {
+                        Ok(name) => {
+                            self.error = None;
+                            self.notice = Some(format!("Terminal: {name}"));
+                        }
+                        Err(error) => {
+                            self.error = Some(error);
+                            self.notice = None;
+                        }
+                    }
+                    app.request_repaint(self.layout.status);
+                    app.request_overlay_repaint();
                 }
-                return;
             }
-        }
-        if hit(font_control_rect(rect)) {
-            if let Some(current) = self.settings.as_mut() {
-                current.font_dropdown_open = true;
-                current.font_search.clear();
+            SettingsSection::Window => {
+                for (index, bar) in crate::window_bar::WindowBar::ALL.into_iter().enumerate() {
+                    if hit(window_bar_button_rect(rect, index)) {
+                        self.apply_window_bar(app, bar);
+                        return;
+                    }
+                }
+                #[cfg(not(windows))]
+                for (index, mode) in crate::resize_mode::ALL.into_iter().enumerate() {
+                    if hit(crate::resize_mode::button_rect(rect, index)) {
+                        self.apply_resize_mode(app, mode);
+                        return;
+                    }
+                }
+                for (index, action) in crate::titlebar::TitlebarAction::ALL.into_iter().enumerate()
+                {
+                    if hit(titlebar_toggle_rect(rect, index)) {
+                        self.titlebar.toggle(action);
+                        self.commit_titlebar(app);
+                        return;
+                    }
+                    if hit(titlebar_left_rect(rect, index)) {
+                        if self.titlebar.move_left(action) {
+                            self.commit_titlebar(app);
+                        }
+                        return;
+                    }
+                    if hit(titlebar_right_rect(rect, index)) {
+                        if self.titlebar.move_right(action) {
+                            self.commit_titlebar(app);
+                        }
+                        return;
+                    }
+                }
             }
-            self.sync_overlay(app);
-            app.request_overlay_repaint();
-            return;
-        }
-        if hit(icon_control_rect(rect)) {
-            if let Some(current) = self.settings.as_mut() {
-                current.icon_dropdown_open = true;
-                let total = 1 + current.icon_packs.len();
-                let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
-                let selected = icon_selected_index(current);
-                current.icon_list_offset =
-                    selected.saturating_sub(ICON_POPUP_ROWS / 2).min(max_offset);
-            }
-            self.sync_overlay(app);
-            app.request_overlay_repaint();
         }
     }
 
@@ -882,29 +809,31 @@ impl Files {
             return;
         }
         let rect = modal_rect(&self.layout);
-        let max_page = max_scroll(rect, false);
+        let max_page = max_scroll(rect, modal.section);
         if code == 104 || code == 109 {
             let delta = if code == 104 { -80 } else { 80 };
-            let next = (modal.scroll + delta).clamp(0, max_page);
-            if next != modal.scroll {
+            let next = (modal.scroll() + delta).clamp(0, max_page);
+            if next != modal.scroll() {
                 if let Some(current) = self.settings.as_mut() {
-                    current.scroll = next;
+                    *current.scroll_mut() = next;
                 }
                 app.request_overlay_repaint();
             }
             return;
         }
-        let max_scroll = Theme::count().saturating_sub(THEME_ROWS);
-        let next = match code {
-            103 => modal.theme_scroll.saturating_sub(1),
-            108 => modal.theme_scroll.saturating_add(1).min(max_scroll),
-            _ => return,
-        };
-        if next != modal.theme_scroll {
-            if let Some(current) = self.settings.as_mut() {
-                current.theme_scroll = next;
+        if modal.section == SettingsSection::Appearance {
+            let max_theme = Theme::count().saturating_sub(THEME_ROWS);
+            let next = match code {
+                103 => modal.theme_scroll.saturating_sub(1),
+                108 => modal.theme_scroll.saturating_add(1).min(max_theme),
+                _ => return,
+            };
+            if next != modal.theme_scroll {
+                if let Some(current) = self.settings.as_mut() {
+                    current.theme_scroll = next;
+                }
+                app.request_overlay_repaint();
             }
-            app.request_overlay_repaint();
         }
     }
 
@@ -922,9 +851,10 @@ impl Files {
         if !rect.contains(x, y) {
             return true;
         }
+        let appearance_scroll = modal.section_scroll[SettingsSection::Appearance.index()];
         if modal.icon_dropdown_open {
             let total = icon_option_count(&modal);
-            let popup = icon_popup_rect(&self.layout, rect, modal.scroll, total);
+            let popup = icon_popup_rect(&self.layout, rect, appearance_scroll, total);
             if popup.contains(x, y) {
                 let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
                 let next = if dy > 0.0 {
@@ -943,28 +873,27 @@ impl Files {
                 return true;
             }
         }
-        let theme_max = Theme::count().saturating_sub(THEME_ROWS);
-        if theme_max > 0 && theme_list_rect(rect).contains(x, y + modal.scroll as f64) {
-            let next = if dy > 0.0 {
-                modal.theme_scroll.saturating_add(1).min(theme_max)
-            } else if dy < 0.0 {
-                modal.theme_scroll.saturating_sub(1)
-            } else {
-                modal.theme_scroll
-            };
-            if next != modal.theme_scroll {
-                if let Some(current) = self.settings.as_mut() {
-                    current.theme_scroll = next;
+        if modal.section == SettingsSection::Appearance {
+            let theme_max = Theme::count().saturating_sub(THEME_ROWS);
+            if theme_max > 0 && theme_list_rect(rect).contains(x, y + appearance_scroll as f64) {
+                let next = if dy > 0.0 {
+                    modal.theme_scroll.saturating_add(1).min(theme_max)
+                } else if dy < 0.0 {
+                    modal.theme_scroll.saturating_sub(1)
+                } else {
+                    modal.theme_scroll
+                };
+                if next != modal.theme_scroll {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.theme_scroll = next;
+                    }
+                    app.request_overlay_repaint();
                 }
-                app.request_overlay_repaint();
+                return true;
             }
-            return true;
         }
-        let max_page = max_scroll(rect, modal.font_dropdown_open);
-        if max_page > 0 {
-            let delta = (dy * self.scroll_speed as f64).round() as i32;
-            self.scroll_settings_by(app, delta);
-        }
+        let delta = (dy * self.scroll_speed as f64).round() as i32;
+        self.scroll_settings_by(app, delta);
         true
     }
 
@@ -973,13 +902,56 @@ impl Files {
             return;
         };
         let rect = modal_rect(&self.layout);
-        let max_page = max_scroll(rect, modal.font_dropdown_open);
-        let next = (modal.scroll + delta).clamp(0, max_page);
-        if next != modal.scroll {
+        let max_page = max_scroll(rect, modal.section);
+        let next = (modal.scroll() + delta).clamp(0, max_page);
+        if next != modal.scroll() {
             if let Some(current) = self.settings.as_mut() {
-                current.scroll = next;
+                *current.scroll_mut() = next;
             }
             app.request_overlay_repaint();
         }
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn controls_stay_inside_the_right_content_column() {
+        let layout = Layout::new(760, 720, 0);
+        let modal = modal_rect(&layout);
+        let clip = content_clip_rect(modal);
+        let list = view_button_rect(modal, 0);
+        let grid = view_button_rect(modal, 1);
+        let vim = view_button_rect(modal, 2);
+        assert!(list.x + (list.w as i32) < grid.x);
+        assert!(grid.x + (grid.w as i32) < vim.x);
+        assert!(vim.x + vim.w as i32 <= clip.x + clip.w as i32);
+        assert!(clip.x > modal.x && clip.y > modal.y);
+    }
+
+    #[test]
+    fn sections_have_navigation_and_independent_scroll() {
+        let layout = Layout::new(760, 720, 0);
+        let modal = modal_rect(&layout);
+        for (index, section) in SettingsSection::ALL.into_iter().enumerate() {
+            let nav = nav_item_rect(modal, index);
+            assert!(nav.x >= modal.x);
+            assert!(nav.y + nav.h as i32 <= modal.y + modal.h as i32);
+            assert_eq!(SettingsSection::ALL[index], section);
+        }
+        assert_eq!(SettingsSection::default(), SettingsSection::Appearance);
+    }
+
+    #[test]
+    fn icon_pack_dropdown_fits_inside_modal() {
+        let layout = Layout::new(760, 720, 0);
+        let modal = modal_rect(&layout);
+        let control = icon_control_rect(modal);
+        assert!(control.y + control.h as i32 <= modal.y + modal.h as i32);
+        let popup = icon_popup_rect(&layout, modal, 0, 12);
+        assert!(popup.y >= modal.y);
+        assert!(popup.y + popup.h as i32 <= done_rect(modal).y);
     }
 }

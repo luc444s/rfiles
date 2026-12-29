@@ -41,7 +41,9 @@ fn preference_path() -> Option<PathBuf> {
 
 #[cfg(not(windows))]
 fn read(path: &std::path::Path) -> Option<ResizeMode> {
-    fs::read_to_string(path).ok().and_then(|value| parse(&value))
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|value| parse(&value))
 }
 
 #[cfg(not(windows))]
@@ -68,21 +70,47 @@ pub(crate) fn configured() -> ResizeMode {
 
 #[cfg(not(windows))]
 pub(crate) fn button_rect(modal: Rect, index: usize) -> Rect {
-    let gap = 8;
-    let width = ((modal.w.saturating_sub(40) as i32 - gap * 3) / 4).max(0);
-    Rect::new(modal.x + 20 + index as i32 * (width + gap), modal.y + 1250, width as u32, 32)
+    crate::settings::window::resize_button_rect(modal, index)
 }
 
 #[cfg(not(windows))]
 pub(crate) fn draw(p: &mut Painter<'_, '_>, modal: Rect, fonts: &Fonts, selected: ResizeMode) {
-    p.fill(modal.x + 20, modal.y + 1210, modal.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, modal.x + 24, modal.y + 1232, "WINDOW RESIZE", TEXT);
+    p.fill(
+        crate::settings::content_x(modal),
+        crate::settings::window::resize_separator_y(modal),
+        crate::settings::content_w(modal),
+        1,
+        BORDER,
+    );
+    p.text(
+        &fonts.small,
+        crate::settings::content_x(modal) + 4,
+        crate::settings::window::resize_label_y(modal),
+        "WINDOW RESIZE",
+        TEXT,
+    );
     for (index, mode) in ALL.into_iter().enumerate() {
         let rect = button_rect(modal, index);
         let active = mode == selected;
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, if active { SELECT } else { FIELD });
+        p.rounded(
+            rect.x,
+            rect.y,
+            rect.w as i32,
+            rect.h as i32,
+            0,
+            if active { SELECT } else { FIELD },
+        );
         if active {
-            p.rounded_border(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, 1, ACCENT, SELECT);
+            p.rounded_border(
+                rect.x,
+                rect.y,
+                rect.w as i32,
+                rect.h as i32,
+                0,
+                1,
+                ACCENT,
+                SELECT,
+            );
         }
         let label = match mode {
             ResizeMode::None => "None",
@@ -91,7 +119,13 @@ pub(crate) fn draw(p: &mut Painter<'_, '_>, modal: Rect, fonts: &Fonts, selected
             ResizeMode::Live => "Live",
         };
         let width = p.text_width(&fonts.small, label);
-        p.text(&fonts.small, rect.x + (rect.w as i32 - width) / 2, rect.y + 21, label, TEXT);
+        p.text(
+            &fonts.small,
+            rect.x + (rect.w as i32 - width) / 2,
+            rect.y + 21,
+            label,
+            TEXT,
+        );
     }
 }
 
