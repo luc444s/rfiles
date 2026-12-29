@@ -1,11 +1,5 @@
-//! Compile the bundled SVG file icons to scale-independent geometry.
-//!
-//! rustc --edition 2021 -O tools/compile_svg.rs -o /tmp/opencode/compile_svg
-//! /tmp/opencode/compile_svg assets/icons/files src/file_icon_data.rs
-//! No system SVG libraries or runtime SVG parser are needed.
-#[path = "../src/svg.rs"]
-#[allow(dead_code)]
-mod svg;
+//! Compile the supported SVG subset into the existing static IconOp output.
+use crate::svg;
 
 use std::{env, error::Error, fmt::Write as _, fs, path::Path};
 
@@ -55,7 +49,7 @@ fn path_op(edges: &[(f32, f32, f32, f32)], fill: bool, width: f32, color: &str) 
     )
 }
 
-fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
+pub fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
     let mut ops = String::new();
     let mut count = 0;
     let mut group_fill: Option<&str> = None;
@@ -142,7 +136,7 @@ fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
     Ok((ops, count))
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+pub fn compile_directory() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let directory = args.next().unwrap_or_else(|| "assets/icons/files".into());
     let output = args

@@ -1,5 +1,6 @@
 use rgui_core::{Color, Rect};
 pub mod font;
+pub mod icon;
 mod retained;
 
 pub use retained::{paint_decoration, RetainedText};

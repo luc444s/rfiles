@@ -1,30 +1,6 @@
 //! Compiled SVG icon geometry shared by file and folder icon sets.
 use crate::paint::Painter;
-use rgui_core::Color;
-
-#[derive(Clone, Copy)]
-pub(crate) enum IconOp {
-    Rect {
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        r: f32,
-        color: Color,
-    },
-    Circle {
-        x: f32,
-        y: f32,
-        r: f32,
-        color: Color,
-    },
-    Path {
-        edges: &'static [(f32, f32, f32, f32)],
-        fill: bool,
-        width: f32,
-        color: Color,
-    },
-}
+pub(crate) type IconOp = rgui_draw::icon::IconOp<'static>;
 
 pub(crate) fn draw_geometry(
     p: &mut Painter<'_, '_>,

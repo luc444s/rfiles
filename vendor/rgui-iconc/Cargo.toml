@@ -1,0 +1,12 @@
+[package]
+name = "rfiles-rgui-iconc"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "rgui_iconc"
+
+[[bin]]
+name = "rgui-iconc"
+path = "src/main.rs"

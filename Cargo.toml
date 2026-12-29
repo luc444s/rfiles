@@ -11,6 +11,7 @@ rsearch = { git = "https://github.com/luc444s/rsearch" }
 libc = "0.2"
 rgui-core = { package = "rfiles-rgui-core", path = "vendor/rgui-core" }
 rgui-draw = { package = "rfiles-rgui-draw", path = "vendor/rgui-draw" }
+rgui-iconc = { package = "rfiles-rgui-iconc", path = "vendor/rgui-iconc" }
 rgui-wayland = { package = "rfiles-rgui-wayland", path = "vendor/rgui-wayland", optional = true }
 rgui-x11 = { package = "rfiles-rgui-x11", path = "vendor/rgui-x11", optional = true }
 rgui-win32 = { package = "rfiles-rgui-win32", path = "vendor/rgui-win32", optional = true }

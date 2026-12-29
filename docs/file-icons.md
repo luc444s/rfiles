@@ -5,7 +5,7 @@ Los iconos de carpeta y navegación son independientes de esta colección.
 Los archivos genéricos usan `file-generic` y los de texto `file-txt`;
 las imágenes conservan su icono anterior porque esta colección no incluye uno.
 
-`tools/compile_svg.rs` transforma rutas (incluidas curvas), rectángulos,
+`rgui-iconc` (vendorizado desde rGUI) transforma rutas (incluidas curvas), rectángulos,
 círculos, colores y transparencias en comandos geométricos Rust de
 `src/file_icon_data.rs`. El renderer rellena polígonos por filas y dibuja
 trazos y primitivas al tamaño y escala físicos solicitados: **no se incluyen
@@ -15,10 +15,8 @@ SVG en tiempo de ejecución ni para regenerar el archivo.
 Regeneración:
 
 ```sh
-rustc --edition 2021 -O tools/compile_svg.rs -o /tmp/opencode/compile_svg
-/tmp/opencode/compile_svg assets/icons/files src/file_icon_data.rs
-rustc --edition 2021 --test tools/compile_svg.rs -o /tmp/opencode/compile_svg_tests
-/tmp/opencode/compile_svg_tests
+cargo run --manifest-path vendor/rgui-iconc/Cargo.toml -- assets/icons/files src/file_icon_data.rs
+cargo test --manifest-path vendor/rgui-iconc/Cargo.toml
 cargo test --locked
 cargo build --release --locked
 ```
