@@ -45,21 +45,25 @@ impl Painter<'_, '_> {
         if edges.is_empty() {
             return;
         }
-        let (mut left, mut top, mut right, mut bottom) =
-            (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        let (mut left, mut top, mut right, mut bottom) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for &(ax, ay, bx, by) in edges {
             left = left.min(ax).min(bx);
             top = top.min(ay).min(by);
             right = right.max(ax).max(bx);
             bottom = bottom.max(ay).max(by);
         }
-        let pad = if fill { 1.0 / self.scale as f32 } else { stroke * unit / 2.0 + 1.0 };
+        let pad = if fill {
+            1.0 / self.scale as f32
+        } else {
+            stroke * unit / 2.0 + 1.0
+        };
         let min_x = x + left * unit - pad;
         let min_y = y + top * unit - pad;
         let max_x = x + right * unit + pad;
         let max_y = y + bottom * unit + pad;
         if !self.intersects(
-            min_x.floor() as i32, min_y.floor() as i32,
+            min_x.floor() as i32,
+            min_y.floor() as i32,
             (max_x - min_x).ceil() as i32 + 1,
             (max_y - min_y).ceil() as i32 + 1,
         ) {
@@ -92,7 +96,11 @@ impl Painter<'_, '_> {
             }
             let distance = nearest.sqrt() * unit;
             if fill {
-                if inside { -distance } else { distance }
+                if inside {
+                    -distance
+                } else {
+                    distance
+                }
             } else {
                 distance - stroke * unit / 2.0
             }
@@ -121,8 +129,7 @@ impl Painter<'_, '_> {
             let mut len = 0;
             for &(ax, ay, bx, by) in edges {
                 if (ay > source_y) != (by > source_y) {
-                    crossings[len] =
-                        x + (ax + (source_y - ay) * (bx - ax) / (by - ay)) * unit;
+                    crossings[len] = x + (ax + (source_y - ay) * (bx - ax) / (by - ay)) * unit;
                     len += 1;
                 }
             }
@@ -138,10 +145,8 @@ impl Painter<'_, '_> {
                 let start = left.ceil().max(0.0) as i32;
                 let end = right.floor().min(limit_x as f32) as i32;
                 if start < end {
-                    self.canvas.fill(
-                        Rect::new(start, py, (end - start) as u32, 1),
-                        color,
-                    );
+                    self.canvas
+                        .fill(Rect::new(start, py, (end - start) as u32, 1), color);
                 }
                 for (index, edge) in [first, last - 1].into_iter().enumerate() {
                     if (index == 1 && edge == first) || (edge >= start && edge < end) {
@@ -207,8 +212,12 @@ impl Painter<'_, '_> {
             return;
         }
         let s = self.scale;
-        self.canvas
-            .circle(self.sx(x), self.sy(y), d as u32 * s, self.palette.resolve(color));
+        self.canvas.circle(
+            self.sx(x),
+            self.sy(y),
+            d as u32 * s,
+            self.palette.resolve(color),
+        );
     }
     pub(crate) fn border_rect(&mut self, x: i32, y: i32, w: i32, h: i32, t: i32, color: Color) {
         self.fill(x, y, w, t, color);
@@ -240,19 +249,32 @@ impl Painter<'_, '_> {
             inside,
         );
     }
-    pub(crate) fn text(&mut self, font: &Strike<'_>, x: i32, baseline: i32, text: &str, color: Color) {
+    pub(crate) fn text(
+        &mut self,
+        font: &Strike<'_>,
+        x: i32,
+        baseline: i32,
+        text: &str,
+        color: Color,
+    ) {
         if text.is_empty() {
             return;
         }
         let sx = self.sx(x);
         let sy = self.sy(baseline);
-        self.canvas
-            .draw_text(&strike_copy(font), text, sx, sy, self.palette.resolve(color));
+        self.canvas.draw_text(
+            &strike_copy(font),
+            text,
+            sx,
+            sy,
+            self.palette.resolve(color),
+        );
     }
     fn text_on_accent(&mut self, font: &Strike<'_>, x: i32, baseline: i32, text: &str) {
         let sx = self.sx(x);
         let sy = self.sy(baseline);
-        self.canvas.draw_text(&strike_copy(font), text, sx, sy, self.palette.on_accent);
+        self.canvas
+            .draw_text(&strike_copy(font), text, sx, sy, self.palette.on_accent);
     }
     pub(crate) fn text_width(&self, font: &Strike<'_>, text: &str) -> i32 {
         font.measure(text).0.div_ceil(self.scale) as i32
@@ -338,7 +360,11 @@ impl Painter<'_, '_> {
             let is_hi = indices.get(hi) == Some(&char_pos);
             if is_hi != run_highlight && byte_pos > run_start {
                 let run = &prefix[run_start..byte_pos];
-                let ink = if run_highlight { highlight_color } else { color };
+                let ink = if run_highlight {
+                    highlight_color
+                } else {
+                    color
+                };
                 self.text(font, cursor, baseline, run, ink);
                 cursor += self.text_width(font, run);
                 run_start = byte_pos;
@@ -347,7 +373,11 @@ impl Painter<'_, '_> {
         }
         if run_start < prefix.len() {
             let run = &prefix[run_start..];
-            let ink = if run_highlight { highlight_color } else { color };
+            let ink = if run_highlight {
+                highlight_color
+            } else {
+                color
+            };
             self.text(font, cursor, baseline, run, ink);
             cursor += self.text_width(font, run);
         }
@@ -408,14 +438,7 @@ fn draw_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, entry: &Entry) {
             return;
         }
     }
-    draw_icon_flags(
-        p,
-        x,
-        y,
-        entry.is_dir,
-        entry.is_symlink,
-        entry.broken,
-    );
+    draw_icon_flags(p, x, y, entry.is_dir, entry.is_symlink, entry.broken);
 }
 
 const ICON_ARROW_LEFT: &str = include_str!("../assets/icons/arrow-left.svg");
@@ -449,12 +472,8 @@ fn paint_sdf<F: Fn(f32, f32) -> f32>(
     let ry = region.y as f32;
     let px0 = ((min_x - rx) * scale).floor().max(0.0) as i32;
     let py0 = ((min_y - ry) * scale).floor().max(0.0) as i32;
-    let px1 = ((max_x - rx) * scale)
-        .ceil()
-        .min(region.w as f32 * scale) as i32;
-    let py1 = ((max_y - ry) * scale)
-        .ceil()
-        .min(region.h as f32 * scale) as i32;
+    let px1 = ((max_x - rx) * scale).ceil().min(region.w as f32 * scale) as i32;
+    let py1 = ((max_y - ry) * scale).ceil().min(region.h as f32 * scale) as i32;
     if px1 <= px0 || py1 <= py0 {
         return;
     }
@@ -641,9 +660,18 @@ mod geometric_icon_tests {
     fn renders_every_compiled_file_icon() {
         use crate::file_icons::FileIconKind as Kind;
         let kinds = [
-            Kind::Archive, Kind::Code, Kind::Config, Kind::Doc,
-            Kind::Docx, Kind::Generic, Kind::Pdf, Kind::Ppt,
-            Kind::Pptx, Kind::Txt, Kind::Xls, Kind::Xlsx,
+            Kind::Archive,
+            Kind::Code,
+            Kind::Config,
+            Kind::Doc,
+            Kind::Docx,
+            Kind::Generic,
+            Kind::Pdf,
+            Kind::Ppt,
+            Kind::Pptx,
+            Kind::Txt,
+            Kind::Xls,
+            Kind::Xlsx,
         ];
         let mut bytes = vec![0; 320 * 276 * 4];
         let mut canvas = Canvas::new(&mut bytes, 320, 276).unwrap();
@@ -676,14 +704,28 @@ fn draw_x(p: &mut Painter<'_, '_>, cx: f32, cy: f32, size: f32, color: Color) {
     draw_svg_icon(p, ICON_X, cx, cy, size, 2.0, color);
 }
 
-fn flat_triangle_up(p: &mut Painter<'_, '_>, cx: i32, top: i32, width: i32, height: i32, color: Color) {
+fn flat_triangle_up(
+    p: &mut Painter<'_, '_>,
+    cx: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+    color: Color,
+) {
     for row in 0..height.max(1) {
         let w = ((width as f32) * (row as f32 + 1.0) / height.max(1) as f32).round() as i32;
         p.fill(cx - w / 2, top + row, w.max(1), 1, color);
     }
 }
 
-fn flat_triangle_right(p: &mut Painter<'_, '_>, left: i32, top: i32, width: i32, height: i32, color: Color) {
+fn flat_triangle_right(
+    p: &mut Painter<'_, '_>,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+    color: Color,
+) {
     for row in 0..height.max(1) {
         let distance = (row - height / 2).abs();
         let w = width - distance;
@@ -795,9 +837,7 @@ fn draw_flat_settings_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, color: Color
 
 fn subtle_border(p: &Painter<'_, '_>) -> Color {
     let border = p.palette.border;
-    let lift = |value: u8| -> u8 {
-        (u16::from(value) + (255 - u16::from(value)) / 10) as u8
-    };
+    let lift = |value: u8| -> u8 { (u16::from(value) + (255 - u16::from(value)) / 10) as u8 };
     Color::rgb(lift(border.r), lift(border.g), lift(border.b))
 }
 
@@ -881,8 +921,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
             (l.forward_rect(), !state.forward.is_empty(), 1),
             (
                 l.up_rect(),
-                !state.this_pc_view()
-                    && state.current.as_ref().and_then(|p| p.parent()).is_some(),
+                !state.this_pc_view() && state.current.as_ref().and_then(|p| p.parent()).is_some(),
                 2,
             ),
             (l.refresh_rect(), true, 3),
@@ -900,14 +939,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         if p.intersects(path.x, path.y, path.w as i32, path.h as i32) {
             let path_bg = LIST_BG;
             let subtle = subtle_border(&p);
-            p.rounded(
-                path.x,
-                path.y,
-                path.w as i32,
-                path.h as i32,
-                0,
-                path_bg,
-            );
+            p.rounded(path.x, path.y, path.w as i32, path.h as i32, 0, path_bg);
             p.rounded_border(
                 path.x,
                 path.y,
@@ -932,12 +964,24 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                 }
                 let mut stack = StackString::new();
                 let _ = write!(&mut stack, "{}|", &state.edit_text[cutoff..]);
-                p.text(&fonts.title, path.x + 10, path.y + path.h as i32 / 2 + 6, stack.as_str(), TEXT);
+                p.text(
+                    &fonts.title,
+                    path.x + 10,
+                    path.y + path.h as i32 / 2 + 6,
+                    stack.as_str(),
+                    TEXT,
+                );
             } else if state.this_pc_view() {
                 let icon_x = path.x + 10;
                 state.path_hits.clear();
                 draw_side_icon(&mut p, icon_x, path.y + 10, PlaceKind::ThisPc);
-                p.text(&fonts.body, icon_x + 24, path.y + path.h as i32 / 2 + 5, "This PC", TEXT);
+                p.text(
+                    &fonts.body,
+                    icon_x + 24,
+                    path.y + path.h as i32 / 2 + 5,
+                    "This PC",
+                    TEXT,
+                );
             } else {
                 let icon_x = path.x + 10;
                 let separator = 18;
@@ -948,10 +992,9 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                     .unwrap_or_else(|| std::path::Path::new(&state.current_display));
                 let trail = breadcrumb_trail(path_ref, &state.places);
                 state.path_hits.clear();
-                state.path_hits.push((
-                    Rect::new(icon_x - 4, path.y, 28, path.h),
-                    this_pc_path(),
-                ));
+                state
+                    .path_hits
+                    .push((Rect::new(icon_x - 4, path.y, 28, path.h), this_pc_path()));
                 draw_side_icon(&mut p, icon_x, path.y + 10, PlaceKind::ThisPc);
                 let trail_start = icon_x + 30;
                 let max_w = (right - trail_start).max(0);
@@ -959,8 +1002,8 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                     .iter()
                     .map(|(label, _)| p.text_width(&fonts.body, label))
                     .collect();
-                let total = widths.iter().sum::<i32>()
-                    + separator * trail.len().saturating_sub(1) as i32;
+                let total =
+                    widths.iter().sum::<i32>() + separator * trail.len().saturating_sub(1) as i32;
                 let mut shown: Vec<(String, PathBuf)> = trail.clone();
                 if total > max_w && trail.len() > 1 {
                     let mut tail = Vec::new();
@@ -1052,14 +1095,7 @@ fn draw_file_scrollbar(state: &Files, p: &mut Painter<'_, '_>) {
         FIELD,
     );
     let thumb = geo.thumb_rect(state.scroll);
-    p.rounded(
-        thumb.x,
-        thumb.y,
-        thumb.w as i32,
-        thumb.h as i32,
-        0,
-        ACCENT,
-    );
+    p.rounded(thumb.x, thumb.y, thumb.w as i32, thumb.h as i32, 0, ACCENT);
     let ink = p.palette.on_accent;
     let cx = thumb.x + thumb.w as i32 / 2;
     let cy = thumb.y + thumb.h as i32 / 2;
@@ -1071,24 +1107,44 @@ fn draw_file_scrollbar(state: &Files, p: &mut Painter<'_, '_>) {
 }
 
 fn draw_tabs(state: &Files, p: &mut Painter<'_, '_>, layout: &Layout, fonts: &Fonts) {
-    if layout.top.h == 0 { return; }
+    if layout.top.h == 0 {
+        return;
+    }
     let start = layout.tab_start(state.active_tab, state.tabs.len());
     let end = (start + layout.tab_capacity()).min(state.tabs.len());
     for index in start..end {
         let rect = layout.tab_rect(index, state.active_tab, state.tabs.len());
-        if rect.w == 0 { continue; }
+        if rect.w == 0 {
+            continue;
+        }
         let active = index == state.active_tab;
         let subtle = subtle_border(p);
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0,
-            if active { LIST_BG } else { FIELD });
+        p.rounded(
+            rect.x,
+            rect.y,
+            rect.w as i32,
+            rect.h as i32,
+            0,
+            if active { LIST_BG } else { FIELD },
+        );
         p.fill(rect.x, rect.y + 4, 1, (rect.h as i32 - 8).max(1), subtle);
         if active {
-            p.fill(rect.x + 5, rect.y + rect.h as i32 - 1,
-                (rect.w as i32 - 10).max(0), 2, LIST_BG);
+            p.fill(
+                rect.x + 5,
+                rect.y + rect.h as i32 - 1,
+                (rect.w as i32 - 10).max(0),
+                2,
+                LIST_BG,
+            );
         }
-        p.text_fit(&fonts.small, rect.x + 12, rect.y + 19,
-            &state.tab_title(index), rect.w as i32 - 48,
-            if active { TEXT } else { MUTED });
+        p.text_fit(
+            &fonts.small,
+            rect.x + 12,
+            rect.y + 19,
+            &state.tab_title(index),
+            rect.w as i32 - 48,
+            if active { TEXT } else { MUTED },
+        );
         draw_x(
             p,
             rect.x as f32 + rect.w as f32 - 18.0,
@@ -1171,31 +1227,25 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
                 p.text(&fonts.body, text_x, baseline, stack.as_str(), TEXT);
             }
         } else {
-            p.text_fit(
-                &fonts.small,
-                text_x,
-                baseline,
-                "Search",
-                max_w,
-                MUTED,
-            );
+            p.text_fit(&fonts.small, text_x, baseline, "Search", max_w, MUTED);
         }
     }
-
 }
 
-fn paint_ghost(
-    state: &Files,
-    p: &mut Painter<'_, '_>,
-    fonts: &Fonts,
-    ghost: &GhostIcon,
-) {
+fn paint_ghost(state: &Files, p: &mut Painter<'_, '_>, fonts: &Fonts, ghost: &GhostIcon) {
     let _ = state;
     let r = ghost.rect;
     let w = r.w as i32;
     let h = r.h as i32;
     p.rounded(r.x, r.y, w, h, 0, ACCENT);
-    p.rounded(r.x + 1, r.y + 1, (w - 2).max(0), (h - 2).max(0), 0, Color::rgb(252, 252, 253));
+    p.rounded(
+        r.x + 1,
+        r.y + 1,
+        (w - 2).max(0),
+        (h - 2).max(0),
+        0,
+        Color::rgb(252, 252, 253),
+    );
     let ix = r.x + 8;
     let iy = r.y + 8;
     if ghost.multiple {
@@ -1212,14 +1262,7 @@ fn paint_ghost(
         p.fill(ix + 5, iy + 5, 4, 1, PAPER_EDGE);
         p.fill(ix + 5, iy + 8, 4, 1, PAPER_EDGE);
     }
-    p.text_fit(
-        &fonts.small,
-        r.x + 30,
-        r.y + 21,
-        &ghost.label,
-        w - 38,
-        TEXT,
-    );
+    p.text_fit(&fonts.small, r.x + 30, r.y + 21, &ghost.label, w - 38, TEXT);
 }
 
 fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
@@ -1318,9 +1361,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         let mut shown = 0usize;
         for (index, (_, name)) in apps.iter().enumerate() {
             let row_y = list.y + index as i32 * APP_CHOOSER_ROW_H - *scroll;
-            if row_y + APP_CHOOSER_ROW_H <= list.y
-                || row_y >= list.y + list.h as i32
-            {
+            if row_y + APP_CHOOSER_ROW_H <= list.y || row_y >= list.y + list.h as i32 {
                 continue;
             }
             shown += 1;
@@ -1353,14 +1394,15 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
             p.rounded(r.x + r.w as i32 - 18, thumb_y, 3, thumb_h, 0, ACCENT);
         }
         let _ = shown;
-        p.rounded(cancel.x, cancel.y, cancel.w as i32, cancel.h as i32, 0, FIELD);
-        p.text(
-            &fonts.body,
-            cancel.x + 26,
-            cancel.y + 19,
-            "Cancel",
-            TEXT,
+        p.rounded(
+            cancel.x,
+            cancel.y,
+            cancel.w as i32,
+            cancel.h as i32,
+            0,
+            FIELD,
         );
+        p.text(&fonts.body, cancel.x + 26, cancel.y + 19, "Cancel", TEXT);
         return;
     }
     let is_props = matches!(dialog.kind, DialogKind::Properties);
@@ -1456,7 +1498,12 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         DialogKind::Input { action, .. } => *action,
     };
     let aw = p.text_width(&fonts.body, action);
-    p.text_on_accent(&fonts.body, ok.x + (ok.w as i32 - aw) / 2, ok.y + 19, action);
+    p.text_on_accent(
+        &fonts.body,
+        ok.x + (ok.w as i32 - aw) / 2,
+        ok.y + 19,
+        action,
+    );
 }
 
 fn draw_close(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout) {
@@ -1513,7 +1560,11 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                 item.w as i32,
                 item.h as i32,
                 0,
-                if selected || drop { SELECT } else { Color::rgb(244, 247, 252) },
+                if selected || drop {
+                    SELECT
+                } else {
+                    Color::rgb(244, 247, 252)
+                },
             );
         }
         if drop || focused {
@@ -1525,7 +1576,11 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                 0,
                 1,
                 ACCENT,
-                if selected || drop { SELECT } else { Color::rgb(244, 247, 252) },
+                if selected || drop {
+                    SELECT
+                } else {
+                    Color::rgb(244, 247, 252)
+                },
             );
         }
         let indent = if place.kind.is_home_child() || place.kind == PlaceKind::Partition {
@@ -1579,7 +1634,13 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
         settings.y + 6,
         if active { ACCENT } else { MUTED },
     );
-    p.text(&fonts.body, settings.x + 32, settings.y + 19, "Settings", TEXT);
+    p.text(
+        &fonts.body,
+        settings.x + 32,
+        settings.y + 19,
+        "Settings",
+        TEXT,
+    );
 }
 
 fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
@@ -1592,7 +1653,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     p.rounded(r.x, r.y, r.w as i32, r.h as i32, 0, surface);
     p.text(&fonts.title, r.x + 24, r.y + 32, "Settings", TEXT);
     #[cfg(not(windows))]
-    p.text(&fonts.small, r.x + 24, r.y + 51, "Scroll down for Window Resize", MUTED);
+    p.text(
+        &fonts.small,
+        r.x + 24,
+        r.y + 51,
+        "Scroll down for Window Resize",
+        MUTED,
+    );
     let close = settings::close_rect(r);
     p.rounded(close.x, close.y, close.w as i32, close.h as i32, 0, FIELD);
     draw_x(
@@ -1656,7 +1723,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             TEXT,
         );
     }
-    p.fill(r.x + 20, r.y + 246, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.fill(
+        r.x + 20,
+        r.y + 246,
+        r.w.saturating_sub(40) as i32,
+        1,
+        BORDER,
+    );
     draw_svg_icon(
         p,
         ICON_TYPE,
@@ -1675,8 +1748,16 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         control.h as i32,
         0,
         1,
-        if modal.font_dropdown_open { ACCENT } else { BORDER },
-        if modal.font_dropdown_open { SELECT } else { FIELD },
+        if modal.font_dropdown_open {
+            ACCENT
+        } else {
+            BORDER
+        },
+        if modal.font_dropdown_open {
+            SELECT
+        } else {
+            FIELD
+        },
     );
     p.text_fit(
         &fonts.body,
@@ -1695,7 +1776,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         2.0,
         TEXT,
     );
-    p.fill(r.x + 20, r.y + 326, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.fill(
+        r.x + 20,
+        r.y + 326,
+        r.w.saturating_sub(40) as i32,
+        1,
+        BORDER,
+    );
     p.text(&fonts.small, r.x + 24, r.y + 346, "VIEW & KEYBOARD", TEXT);
     for (index, mode) in [ViewMode::List, ViewMode::Grid].into_iter().enumerate() {
         let rect = settings::view_button_rect(r, index);
@@ -1761,7 +1848,11 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             SELECT,
         );
     }
-    let vim_label = if state.vim.enabled { "Vim ON" } else { "Vim OFF" };
+    let vim_label = if state.vim.enabled {
+        "Vim ON"
+    } else {
+        "Vim OFF"
+    };
     let vim_width = p.text_width(&fonts.body, vim_label);
     p.text(
         &fonts.body,
@@ -1770,7 +1861,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         vim_label,
         TEXT,
     );
-    p.fill(r.x + 20, r.y + 396, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.fill(
+        r.x + 20,
+        r.y + 396,
+        r.w.saturating_sub(40) as i32,
+        1,
+        BORDER,
+    );
     let config = state.thumbnails.config();
     p.text(&fonts.small, r.x + 24, r.y + 415, "THUMBNAILS", TEXT);
     for (index, quality) in crate::rthumb::config::ThumbnailQuality::ALL
@@ -1832,14 +1929,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             SELECT,
         );
     }
-    let disk_label = if disk_on { "Disk cache: On" } else { "Disk cache: Off" };
-    p.text(
-        &fonts.small,
-        toggle.x + 12,
-        toggle.y + 18,
-        disk_label,
-        TEXT,
-    );
+    let disk_label = if disk_on {
+        "Disk cache: On"
+    } else {
+        "Disk cache: Off"
+    };
+    p.text(&fonts.small, toggle.x + 12, toggle.y + 18, disk_label, TEXT);
     let minus = settings::disk_minus_rect(r);
     let plus = settings::disk_plus_rect(r);
     let value = settings::disk_value_rect(r);
@@ -1859,7 +1954,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         stack.as_str(),
         if disk_on { TEXT } else { MUTED },
     );
-    p.fill(r.x + 20, r.y + 504, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.fill(
+        r.x + 20,
+        r.y + 504,
+        r.w.saturating_sub(40) as i32,
+        1,
+        BORDER,
+    );
     p.text(&fonts.small, r.x + 24, r.y + 523, "DEFAULT APPS", TEXT);
     p.text_fit_right(
         &fonts.small,
@@ -1900,7 +2001,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             },
         );
     }
-    p.fill(r.x + 20, r.y + 808, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.fill(
+        r.x + 20,
+        r.y + 808,
+        r.w.saturating_sub(40) as i32,
+        1,
+        BORDER,
+    );
     p.text(&fonts.small, r.x + 24, r.y + 828, "SCROLL SPEED", TEXT);
     p.text_fit_right(
         &fonts.small,
@@ -1916,7 +2023,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     for rect in [speed_minus, speed_plus] {
         p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
     }
-    p.text(&fonts.body, speed_minus.x + 10, speed_minus.y + 19, "-", TEXT);
+    p.text(
+        &fonts.body,
+        speed_minus.x + 10,
+        speed_minus.y + 19,
+        "-",
+        TEXT,
+    );
     p.text(&fonts.body, speed_plus.x + 9, speed_plus.y + 19, "+", TEXT);
     let mut speed_text = StackString::new();
     let _ = write!(&mut speed_text, "{} px", state.scroll_speed);
@@ -1928,7 +2041,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         speed_text.as_str(),
         TEXT,
     );
-    p.fill(r.x + 20, r.y + 876, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.fill(
+        r.x + 20,
+        r.y + 876,
+        r.w.saturating_sub(40) as i32,
+        1,
+        BORDER,
+    );
     p.text(&fonts.small, r.x + 24, r.y + 896, "KEY REPEAT", TEXT);
     p.text_fit_right(
         &fonts.small,
@@ -1944,8 +2063,20 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     for rect in [repeat_minus, repeat_plus] {
         p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
     }
-    p.text(&fonts.body, repeat_minus.x + 10, repeat_minus.y + 19, "-", TEXT);
-    p.text(&fonts.body, repeat_plus.x + 9, repeat_plus.y + 19, "+", TEXT);
+    p.text(
+        &fonts.body,
+        repeat_minus.x + 10,
+        repeat_minus.y + 19,
+        "-",
+        TEXT,
+    );
+    p.text(
+        &fonts.body,
+        repeat_plus.x + 9,
+        repeat_plus.y + 19,
+        "+",
+        TEXT,
+    );
     let mut repeat_text = StackString::new();
     let _ = write!(&mut repeat_text, "{} /s", state.key_repeat_rate);
     let repeat_w = p.text_width(&fonts.small, repeat_text.as_str());
@@ -1958,7 +2089,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     );
 
     {
-        p.fill(r.x + 20, r.y + 948, r.w.saturating_sub(40) as i32, 1, BORDER);
+        p.fill(
+            r.x + 20,
+            r.y + 948,
+            r.w.saturating_sub(40) as i32,
+            1,
+            BORDER,
+        );
         p.text(&fonts.small, r.x + 24, r.y + 968, "WINDOW BAR", TEXT);
         p.text_fit_right(
             &fonts.small,
@@ -2001,7 +2138,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 TEXT,
             );
         }
-        p.fill(r.x + 20, r.y + 1032, r.w.saturating_sub(40) as i32, 1, BORDER);
+        p.fill(
+            r.x + 20,
+            r.y + 1032,
+            r.w.saturating_sub(40) as i32,
+            1,
+            BORDER,
+        );
         p.text(&fonts.small, r.x + 24, r.y + 1052, "CUSTOM TITLEBAR", TEXT);
         p.text_fit_right(
             &fonts.small,
@@ -2014,13 +2157,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         for (index, action) in crate::titlebar::TitlebarAction::ALL.into_iter().enumerate() {
             let row = settings::titlebar_row_rect(r, index);
             p.rounded(row.x, row.y, row.w as i32, row.h as i32, 0, FIELD);
-            p.text(
-                &fonts.small,
-                row.x + 12,
-                row.y + 19,
-                action.label(),
-                TEXT,
-            );
+            p.text(&fonts.small, row.x + 12, row.y + 19, action.label(), TEXT);
             let toggle = settings::titlebar_toggle_rect(r, index);
             let enabled = state.titlebar.enabled(action);
             p.rounded(
@@ -2065,6 +2202,57 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
 
     #[cfg(not(windows))]
     crate::resize_mode::draw(p, r, fonts, state.resize_mode);
+    let section = settings::icon_section_y(r);
+    p.text(
+        &fonts.body,
+        r.x + 24,
+        section + 20,
+        "ICON PACKS (PREVIEW)",
+        TEXT,
+    );
+    let selected = crate::external_icons::current();
+    let native = settings::icon_native_rect(r);
+    p.rounded(
+        native.x,
+        native.y,
+        native.w as i32,
+        native.h as i32,
+        0,
+        if selected.is_none() { SELECT } else { FIELD },
+    );
+    p.text(&fonts.body, native.x + 10, native.y + 19, "Native", TEXT);
+    for row in 0..settings::ICON_ROWS {
+        if let Some(path) = modal.icon_packs.get(modal.icon_scroll + row) {
+            let rect = settings::icon_row_rect(r, row);
+            let active = selected
+                .as_ref()
+                .is_some_and(|current| *current == path.join("icons.rpack"));
+            p.rounded(
+                rect.x,
+                rect.y,
+                rect.w as i32,
+                rect.h as i32,
+                0,
+                if active { SELECT } else { FIELD },
+            );
+            if let Some(name) = path.file_name() {
+                p.text(
+                    &fonts.body,
+                    rect.x + 10,
+                    rect.y + 19,
+                    &name.to_string_lossy(),
+                    TEXT,
+                );
+            }
+        }
+    }
+    for (label, rect) in [
+        ("<", settings::icon_prev_rect(r)),
+        (">", settings::icon_next_rect(r)),
+    ] {
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
+        p.text(&fonts.body, rect.x + 26, rect.y + 19, label, TEXT);
+    }
     p.region.y = saved_region_y;
     p.canvas.clip(Rect::new(
         0,
@@ -2076,7 +2264,8 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     if max_page > 0 {
         let track_top = content_top + 6;
         let track_h = (content_bottom - content_top - 12).max(1);
-        let content_h = (settings::content_bottom(modal.font_dropdown_open) - settings::CONTENT_TOP).max(1);
+        let content_h =
+            (settings::content_bottom(modal.font_dropdown_open) - settings::CONTENT_TOP).max(1);
         let thumb_h = (track_h * track_h / (content_h + max_page)).clamp(24, track_h);
         let travel = (track_h - thumb_h).max(0);
         let thumb_y = track_top + (modal.scroll * travel / max_page.max(1));
@@ -2166,13 +2355,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
         let matches = settings::filtered_fonts(&modal.font_search);
         if matches.is_empty() {
-            p.text(
-                &fonts.small,
-                popup.x + 14,
-                search.y + 43,
-                "No fonts",
-                MUTED,
-            );
+            p.text(&fonts.small, popup.x + 14, search.y + 43, "No fonts", MUTED);
         }
         for (index, choice) in matches.into_iter().enumerate() {
             let row = settings::font_popup_option_rect(popup, index);
@@ -2244,9 +2427,27 @@ fn draw_grid_icon(
             PAPER,
         );
         let line = (size / 32).max(1);
-        p.fill(x + size * 10 / 32, top + size * 9 / 32, size * 12 / 32, line, PAPER_EDGE);
-        p.fill(x + size * 10 / 32, top + size * 14 / 32, size * 12 / 32, line, PAPER_EDGE);
-        p.fill(x + size * 10 / 32, top + size * 19 / 32, size * 8 / 32, line, PAPER_EDGE);
+        p.fill(
+            x + size * 10 / 32,
+            top + size * 9 / 32,
+            size * 12 / 32,
+            line,
+            PAPER_EDGE,
+        );
+        p.fill(
+            x + size * 10 / 32,
+            top + size * 14 / 32,
+            size * 12 / 32,
+            line,
+            PAPER_EDGE,
+        );
+        p.fill(
+            x + size * 10 / 32,
+            top + size * 19 / 32,
+            size * 8 / 32,
+            line,
+            PAPER_EDGE,
+        );
     }
     if is_symlink {
         let badge = (size * 12 / 32).max(10);
@@ -2273,7 +2474,6 @@ fn draw_grid_icon(
         );
     }
 }
-
 
 fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
     let viewport = l.list;
@@ -2331,18 +2531,9 @@ fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 let file_name = corpus.file_name(source);
                 let is_cut = state.clipboard.as_ref().is_some_and(|clip| {
                     clip.mode == ClipMode::Cut
-                        && clip
-                            .paths
-                            .iter()
-                            .any(|path| path.file_name() == file_name)
+                        && clip.paths.iter().any(|path| path.file_name() == file_name)
                 });
-                (
-                    display,
-                    corpus.is_dir(source),
-                    false,
-                    false,
-                    is_cut,
-                )
+                (display, corpus.is_dir(source), false, false, is_cut)
             } else {
                 let Some(entry) = state.entries.get(index) else {
                     continue;
@@ -2416,14 +2607,7 @@ fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         }
         if !drew_thumb {
             draw_grid_icon(
-                p,
-                icon_cx,
-                icon_top,
-                icon_size,
-                display,
-                is_dir,
-                is_symlink,
-                broken,
+                p, icon_cx, icon_top, icon_size, display, is_dir, is_symlink, broken,
             );
         }
         if let Some((text, cursor, anchor)) = state.inline_edit_at(index) {
@@ -2488,16 +2672,7 @@ fn draw_inline_textbox(
         return;
     }
     let field_bg = p.palette.surface;
-    p.rounded_border(
-        x,
-        y,
-        w,
-        h,
-        0,
-        1,
-        ACCENT,
-        field_bg,
-    );
+    p.rounded_border(x, y, w, h, 0, 1, ACCENT, field_bg);
     let max_w = (w - 10).max(0);
     let caret_w = 1;
     let (first, last) =
@@ -2684,8 +2859,9 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
         let Some(drive) = state.drives.get(index - visible_folders) else {
             continue;
         };
-        let drive_icon =
-            ((view::THIS_PC_BASE_DRIVE_ICON as f32) * scale).round().max(24.0) as i32;
+        let drive_icon = ((view::THIS_PC_BASE_DRIVE_ICON as f32) * scale)
+            .round()
+            .max(24.0) as i32;
         let icon_x = cell.x + margin;
         let icon_center_h = (44.0 * scale).round() as i32;
         let icon_y = cell.y + ((cell.h as i32 - icon_center_h) / 2).max(0);
@@ -2695,23 +2871,9 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
         let title_y = cell.y + (28.0 * scale).round() as i32;
         let bar_y = cell.y + (42.0 * scale).round() as i32;
         let bar_h = ((7.0 * scale).round() as i32).max(4);
-        p.text_fit(
-            &fonts.body,
-            text_x,
-            title_y,
-            &drive.label,
-            text_w,
-            TEXT,
-        );
+        p.text_fit(&fonts.body, text_x, title_y, &drive.label, text_w, TEXT);
         let bar_w = text_w;
-        p.rounded(
-            text_x,
-            bar_y,
-            bar_w,
-            bar_h,
-            0,
-            p.palette.border,
-        );
+        p.rounded(text_x, bar_y, bar_w, bar_h, 0, p.palette.border);
         if drive.available && drive.total > 0 {
             let ratio = drive.used_fraction().clamp(0.0, 1.0);
             let fill_w = (bar_w as f32 * ratio).round() as i32;
@@ -2721,14 +2883,7 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                 } else {
                     p.palette.accent
                 };
-                p.rounded(
-                    text_x,
-                    bar_y,
-                    fill_w.max(bar_h).min(bar_w),
-                    bar_h,
-                    0,
-                    fill,
-                );
+                p.rounded(text_x, bar_y, fill_w.max(bar_h).min(bar_w), bar_h, 0, fill);
             }
         }
         let mut detail = StackString::new();
@@ -2968,10 +3123,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
             let file_name = corpus.file_name(source);
             let is_cut = state.clipboard.as_ref().is_some_and(|clip| {
                 clip.mode == ClipMode::Cut
-                    && clip
-                        .paths
-                        .iter()
-                        .any(|path| path.file_name() == file_name)
+                    && clip.paths.iter().any(|path| path.file_name() == file_name)
             });
             let kind = (!is_dir)
                 .then(|| crate::file_icons::kind_for_name(display))
@@ -2982,7 +3134,14 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 draw_icon_flags(p, l.rows.x + 12, y + 6, is_dir, false, false);
             }
             if let Some((text, cursor, anchor)) = &inline {
-                let rect = view::inline_edit_rect(l, ViewMode::List, index, state.scroll, state.grid_zoom, 0);
+                let rect = view::inline_edit_rect(
+                    l,
+                    ViewMode::List,
+                    index,
+                    state.scroll,
+                    state.grid_zoom,
+                    0,
+                );
                 draw_inline_textbox(
                     p,
                     &fonts.body,
@@ -3029,7 +3188,14 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
             });
             draw_icon(p, l.rows.x + 12, y + 6, entry);
             if let Some((text, cursor, anchor)) = &inline {
-                let rect = view::inline_edit_rect(l, ViewMode::List, index, state.scroll, state.grid_zoom, 0);
+                let rect = view::inline_edit_rect(
+                    l,
+                    ViewMode::List,
+                    index,
+                    state.scroll,
+                    state.grid_zoom,
+                    0,
+                );
                 draw_inline_textbox(
                     p,
                     &fonts.body,
@@ -3110,7 +3276,14 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
     if let Some(command) = state.vim.command.as_deref() {
         let mut text = StackString::new();
         let _ = write!(&mut text, ":{command}");
-        p.text_fit(&fonts.status, l.status.x + 10, baseline, text.as_str(), l.width - 20, TEXT);
+        p.text_fit(
+            &fonts.status,
+            l.status.x + 10,
+            baseline,
+            text.as_str(),
+            l.width - 20,
+            TEXT,
+        );
         return;
     }
     if state.vim.enabled && state.picker.is_none() {
@@ -3127,7 +3300,13 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         }
         let _ = write!(&mut status, " {}", state.vim.pending_label());
         let width = p.text_width(&fonts.status, status.as_str());
-        p.text(&fonts.status, l.width - width - 10, baseline, status.as_str(), TEXT);
+        p.text(
+            &fonts.status,
+            l.width - width - 10,
+            baseline,
+            status.as_str(),
+            TEXT,
+        );
     }
     if let Some(picker) = &state.picker {
         let cancel = l.picker_cancel_rect();
@@ -3203,7 +3382,11 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
                 }
             } else if selected == 1 {
                 if let Some(index) = state.selected.iter().next().copied() {
-                    let _ = write!(&mut text, "Selected: {}", state.view_display(index).unwrap_or(""));
+                    let _ = write!(
+                        &mut text,
+                        "Selected: {}",
+                        state.view_display(index).unwrap_or("")
+                    );
                 }
             } else {
                 let _ = write!(&mut text, "{selected} files selected");
@@ -3240,7 +3423,14 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             "Cancel",
             TEXT,
         );
-        p.rounded(accept.x, accept.y, accept.w as i32, accept.h as i32, 0, ACCENT);
+        p.rounded(
+            accept.x,
+            accept.y,
+            accept.w as i32,
+            accept.h as i32,
+            0,
+            ACCENT,
+        );
         let (label, _) = p.fit(&fonts.body, &picker.accept_label, accept.w as i32 - 16);
         let label_w = p.text_width(&fonts.body, label);
         p.text_on_accent(
@@ -3335,7 +3525,13 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         return;
     }
     if state.loading {
-        p.text(&fonts.status, l.status.x + 10, baseline, "Loading...", MUTED);
+        p.text(
+            &fonts.status,
+            l.status.x + 10,
+            baseline,
+            "Loading...",
+            MUTED,
+        );
         return;
     }
     if let Some(notice) = &state.notice {

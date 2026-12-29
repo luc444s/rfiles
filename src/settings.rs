@@ -1,16 +1,16 @@
 //! Real centered Settings modal: themes, view, thumbnails and default apps.
 use crate::default_apps::{DefaultApps, CATEGORIES};
 use crate::font::FontChoice;
+use crate::gui::App;
 use crate::rthumb::ThumbnailQuality;
 use crate::state::{Files, Layout};
 use crate::theme::Theme;
 use crate::view::{self, ViewMode};
 use rgui_core::Rect;
-use crate::gui::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 62;
-pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 1206 } else { 1310 };
+pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 1410 } else { 1510 };
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
@@ -18,6 +18,45 @@ pub(crate) struct SettingsModal {
     pub(crate) scroll: i32,
     pub(crate) font_dropdown_open: bool,
     pub(crate) font_search: String,
+    pub(crate) icon_scroll: usize,
+    pub(crate) icon_packs: std::sync::Arc<Vec<std::path::PathBuf>>,
+}
+
+pub(crate) const ICON_ROWS: usize = 3;
+
+pub(crate) fn icon_section_y(modal: Rect) -> i32 {
+    modal.y + if cfg!(windows) { 1206 } else { 1306 }
+}
+
+pub(crate) fn icon_native_rect(modal: Rect) -> Rect {
+    Rect::new(
+        modal.x + 20,
+        icon_section_y(modal) + 30,
+        modal.w.saturating_sub(40),
+        28,
+    )
+}
+
+pub(crate) fn icon_row_rect(modal: Rect, index: usize) -> Rect {
+    Rect::new(
+        modal.x + 20,
+        icon_section_y(modal) + 62 + index as i32 * 30,
+        modal.w.saturating_sub(40),
+        28,
+    )
+}
+
+pub(crate) fn icon_prev_rect(modal: Rect) -> Rect {
+    Rect::new(modal.x + 20, icon_section_y(modal) + 154, 64, 28)
+}
+
+pub(crate) fn icon_next_rect(modal: Rect) -> Rect {
+    Rect::new(
+        modal.x + modal.w as i32 - 84,
+        icon_section_y(modal) + 154,
+        64,
+        28,
+    )
 }
 
 pub(crate) fn modal_rect(layout: &Layout) -> Rect {
@@ -85,6 +124,22 @@ mod vim_settings_tests {
         assert!(grid.x + (grid.w as i32) < vim.x);
         assert!(vim.x + vim.w as i32 <= modal.x + modal.w as i32 - 20);
         assert!(vim.y + (vim.h as i32) < thumb_button_rect(modal, 0).y);
+    }
+
+    #[test]
+    fn icon_pack_rows_fit_inside_scrolled_content() {
+        let modal = modal_rect(&Layout::new(760, 720, 0));
+        let section = icon_section_y(modal);
+        #[cfg(not(windows))]
+        assert!(
+            section
+                > crate::resize_mode::button_rect(modal, 0).y
+                    + crate::resize_mode::button_rect(modal, 0).h as i32
+        );
+        let last = icon_next_rect(modal);
+        assert!(last.y + last.h as i32 <= modal.y + CONTENT_BOTTOM);
+        let row = icon_row_rect(modal, 0);
+        assert!(row.y >= icon_native_rect(modal).y + icon_native_rect(modal).h as i32);
     }
 }
 
@@ -195,12 +250,7 @@ pub(crate) fn titlebar_right_rect(modal: Rect, index: usize) -> Rect {
 }
 
 pub(crate) fn font_control_rect(modal: Rect) -> Rect {
-    Rect::new(
-        modal.x + 20,
-        modal.y + 278,
-        modal.w.saturating_sub(40),
-        32,
-    )
+    Rect::new(modal.x + 20, modal.y + 278, modal.w.saturating_sub(40), 32)
 }
 
 pub(crate) fn font_popup_rect(
@@ -230,12 +280,7 @@ pub(crate) fn font_popup_rect(
 }
 
 pub(crate) fn font_popup_search_rect(popup: Rect) -> Rect {
-    Rect::new(
-        popup.x + 6,
-        popup.y + 6,
-        popup.w.saturating_sub(12),
-        28,
-    )
+    Rect::new(popup.x + 6, popup.y + 6, popup.w.saturating_sub(12), 28)
 }
 
 pub(crate) fn font_popup_option_rect(popup: Rect, index: usize) -> Rect {
@@ -267,12 +312,7 @@ pub(crate) fn filtered_fonts(search: &str) -> Vec<FontChoice> {
 }
 
 pub(crate) fn default_button_rect(modal: Rect) -> Rect {
-    Rect::new(
-        modal.x + 20,
-        modal.y + modal.h as i32 - 18 - 30,
-        154,
-        30,
-    )
+    Rect::new(modal.x + 20, modal.y + modal.h as i32 - 18 - 30, 154, 30)
 }
 
 pub(crate) fn done_rect(modal: Rect) -> Rect {
@@ -294,11 +334,14 @@ impl Files {
             .unwrap_or(0);
         let theme_scroll = current_index.saturating_sub(THEME_ROWS - 1);
         self.default_apps = DefaultApps::load();
+        let icon_packs = crate::icon_commands::installed().unwrap_or_default();
         self.settings = Some(SettingsModal {
             theme_scroll,
             scroll: 0,
             font_dropdown_open: false,
             font_search: String::new(),
+            icon_scroll: 0,
+            icon_packs: std::sync::Arc::new(icon_packs),
         });
         self.sync_overlay(app);
         app.request_repaint(self.layout.sidebar);
@@ -352,11 +395,10 @@ impl Files {
     }
 
     fn adjust_key_repeat(&mut self, app: &mut App, delta: i32) {
-        let next = (self.key_repeat_rate as i32 + delta)
-            .clamp(
-                crate::key_repeat::MIN_RATE as i32,
-                crate::key_repeat::MAX_RATE as i32,
-            ) as u32;
+        let next = (self.key_repeat_rate as i32 + delta).clamp(
+            crate::key_repeat::MIN_RATE as i32,
+            crate::key_repeat::MAX_RATE as i32,
+        ) as u32;
         if next == self.key_repeat_rate {
             return;
         }
@@ -515,9 +557,7 @@ impl Files {
             return;
         }
         if theme_list_rect(rect).contains(x, content_y) {
-            if let Some(row) =
-                (0..THEME_ROWS).find(|row| hit(theme_row_rect(rect, *row)))
-            {
+            if let Some(row) = (0..THEME_ROWS).find(|row| hit(theme_row_rect(rect, *row))) {
                 if let Some(theme) = Theme::at(modal.theme_scroll + row) {
                     self.apply_theme(app, theme);
                 }
@@ -667,6 +707,45 @@ impl Files {
             app.request_overlay_repaint();
             return;
         }
+        if hit(icon_native_rect(rect)) {
+            crate::external_icons::reset();
+            self.status_notice(app, "Icon pack: Native");
+            app.request_repaint(self.layout.list);
+            app.request_repaint(self.layout.sidebar);
+            app.request_overlay_repaint();
+            return;
+        }
+        for row in 0..ICON_ROWS {
+            if hit(icon_row_rect(rect, row)) {
+                if let Some(path) = modal.icon_packs.get(modal.icon_scroll + row) {
+                    match crate::external_icons::select(&path.join("icons.rpack")) {
+                        Ok(()) => self.status_notice(
+                            app,
+                            &format!(
+                                "Icon pack: {}",
+                                path.file_name().unwrap_or_default().to_string_lossy()
+                            ),
+                        ),
+                        Err(error) => self.status_notice(app, &format!("icons: {error}")),
+                    }
+                    app.request_repaint(self.layout.list);
+                    app.request_repaint(self.layout.sidebar);
+                    app.request_overlay_repaint();
+                }
+                return;
+            }
+        }
+        if hit(icon_prev_rect(rect)) || hit(icon_next_rect(rect)) {
+            let next = if hit(icon_prev_rect(rect)) {
+                modal.icon_scroll.saturating_sub(ICON_ROWS)
+            } else {
+                (modal.icon_scroll + ICON_ROWS).min(modal.icon_packs.len().saturating_sub(1))
+            };
+            if let Some(current) = self.settings.as_mut() {
+                current.icon_scroll = next;
+            }
+            app.request_overlay_repaint();
+        }
     }
 
     pub(crate) fn handle_settings_key(
@@ -691,9 +770,7 @@ impl Files {
                     app.request_overlay_repaint();
                 }
                 28 | 96 => {
-                    if let Some(choice) =
-                        filtered_fonts(&modal.font_search).into_iter().next()
-                    {
+                    if let Some(choice) = filtered_fonts(&modal.font_search).into_iter().next() {
                         self.apply_font_choice(app, choice);
                     }
                     if let Some(current) = self.settings.as_mut() {

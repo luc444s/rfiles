@@ -21,6 +21,8 @@ los límites desde la geometría. Desde el intérprete Vim existente se admiten
 `:icons reload`, `:icons remove NOMBRE` y `:icons reset`; el cambio se
 aplica inmediatamente. La eliminación se niega si el directorio contiene
 archivos inesperados.
-La instalación exige el CLI `rgui-iconc install` y una licencia explícita;
-no hay selector en Settings ni `:icons install` todavía. No presentar
+Settings muestra los paquetes instalados al abrirse y permite elegir
+**Native** o uno de ellos; la lista se pagina de tres en tres. La instalación
+exige el CLI `rgui-iconc install/import` y una licencia explícita;
+no hay `:icons install` todavía. No presentar
 esta vista previa como compatibilidad completa con temas FreeDesktop.

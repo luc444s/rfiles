@@ -2,7 +2,7 @@
 use crate::{external_icons, gui::App, state::Files, vim::commands};
 use rgui_icons::IconPack;
 
-fn installed() -> Result<Vec<std::path::PathBuf>, String> {
+pub(crate) fn installed() -> Result<Vec<std::path::PathBuf>, String> {
     let root = rgui_iconc::install::default_pack_dir().map_err(|error| error.to_string())?;
     rgui_iconc::install::installed_at(&root).map_err(|error| error.to_string())
 }
