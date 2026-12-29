@@ -143,16 +143,19 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
                 ..
             } => {
                 let mods = state.modifiers;
+                let locked = state.locked_modifiers;
                 state.keys.push(KeyEvent {
                     code: key,
                     pressed: key_state == wl_keyboard::KeyState::Pressed,
                     ctrl: mods & 4 != 0,
                     shift: mods & 1 != 0,
                     alt: mods & 8 != 0,
+                    caps: locked & 2 != 0,
                 });
             }
-            wl_keyboard::Event::Modifiers { mods_depressed, .. } => {
+            wl_keyboard::Event::Modifiers { mods_depressed, mods_locked, .. } => {
                 state.modifiers = mods_depressed;
+                state.locked_modifiers = mods_locked;
             }
             _ => {}
         }
@@ -647,6 +650,7 @@ impl App {
                         ctrl: key.ctrl,
                         shift: key.shift,
                         alt: key.alt,
+                        caps: key.caps,
                     },
                     &mut self,
                 );

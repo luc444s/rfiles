@@ -409,7 +409,7 @@ impl Files {
             }
             _ => {}
         }
-        if let Some(ch) = crate::files::evdev_char(code, shift) {
+        if let Some(ch) = self.text_char(code, shift) {
             self.search.query.push(ch);
             self.search_query_changed(app);
         }

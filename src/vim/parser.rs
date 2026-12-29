@@ -153,7 +153,7 @@ impl Vim {
             (Pending::None, 19, true) => Some(Action::Redo),
             (Pending::None, 32, true) => Some(Action::Trash),
             (Pending::None, 53, false) => Some(Action::Search),
-            (Pending::None, 39, true) => Some(Action::Command),
+            (Pending::None, 39, true) | (Pending::None, 52, true) => Some(Action::Command),
             (Pending::None, 47, false) => Some(Action::Visual),
             (Pending::None, 47, true) => Some(Action::VisualLine),
             (Pending::None, 57, false) => Some(Action::ToggleSelection),
@@ -208,6 +208,7 @@ mod tests {
     fn command_and_visual_prefixes() {
         let mut v = parser();
         assert_eq!(v.feed(39, false, true, false), Some(Action::Command));
+        assert_eq!(v.feed(52, false, true, false), Some(Action::Command));
         assert_eq!(v.feed(47, false, false, false), Some(Action::Visual));
         v.mode = Mode::Visual;
         assert_eq!(v.feed(36, false, false, false), Some(Action::Move(36, 1)));

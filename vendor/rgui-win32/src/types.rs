@@ -24,6 +24,7 @@ pub(super) struct KeyEvent {
     pub(super) ctrl: bool,
     pub(super) shift: bool,
     pub(super) alt: bool,
+    pub(super) caps: bool,
 }
 
 /// User input delivered by `App::run_state`. Key codes are Linux evdev codes.
@@ -98,6 +99,7 @@ pub enum InputEvent {
         ctrl: bool,
         shift: bool,
         alt: bool,
+        caps: bool,
     },
     Resize {
         width: u32,

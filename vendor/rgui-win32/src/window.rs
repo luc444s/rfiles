@@ -23,6 +23,9 @@ fn mods() -> u32 {
     if unsafe { GetKeyState(VK_MENU) } < 0 {
         m |= 8;
     }
+    if (unsafe { GetKeyState(VK_CAPITAL) } & 1) != 0 {
+        m |= 2;
+    }
     m
 }
 
@@ -387,6 +390,7 @@ pub(crate) unsafe extern "system" fn wnd_proc(
                 ctrl: state & 4 != 0,
                 shift: state & 1 != 0,
                 alt: state & 8 != 0,
+                caps: state & 2 != 0,
             });
             0
         }

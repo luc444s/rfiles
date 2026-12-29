@@ -514,6 +514,19 @@ pub(crate) fn page_step(layout: &Layout, mode: ViewMode, zoom: usize) -> i32 {
     }
 }
 
+pub(crate) fn half_page_step(layout: &Layout, mode: ViewMode, zoom: usize) -> i32 {
+    let page = page_step(layout, mode, zoom);
+    let viewport = viewport(layout, mode);
+    let cols = match mode {
+        ViewMode::List => 1,
+        ViewMode::Grid => grid_columns(viewport, zoom) as i32,
+        ViewMode::ThisPc => this_pc_columns(viewport, zoom) as i32,
+    }
+    .max(1);
+    let rows = (page / cols).max(1);
+    (rows / 2).max(1) * cols
+}
+
 pub(crate) fn grid_move(
     layout: &Layout,
     mode: ViewMode,

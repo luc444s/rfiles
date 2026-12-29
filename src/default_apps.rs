@@ -41,6 +41,8 @@ struct DesktopApp {
     id: String,
     name: String,
     mime_types: Vec<String>,
+    categories: Vec<String>,
+    exec: String,
     no_display: bool,
     path: PathBuf,
 }
@@ -49,6 +51,7 @@ struct DesktopApp {
 pub(crate) struct DefaultApps {
     entries: Vec<DesktopApp>,
     defaults: HashMap<String, Vec<String>>,
+    terminal_id: Option<String>,
     write_target: Option<PathBuf>,
 }
 
@@ -133,6 +136,8 @@ fn parse_desktop(path: &Path) -> Option<(DesktopApp, bool)> {
     let mut name = String::new();
     let mut kind = String::new();
     let mut mime_types = Vec::new();
+    let mut categories = Vec::new();
+    let mut exec = String::new();
     let mut no_display = false;
     let mut hidden = false;
     for line in text.lines() {
@@ -158,6 +163,15 @@ fn parse_desktop(path: &Path) -> Option<(DesktopApp, bool)> {
                     .map(str::to_string)
                     .collect();
             }
+            "Categories" => {
+                categories = value
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|category| !category.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
+            "Exec" => exec = value.trim().to_string(),
             "NoDisplay" => no_display = value.trim().eq_ignore_ascii_case("true"),
             "Hidden" => hidden = value.trim().eq_ignore_ascii_case("true"),
             _ => {}
@@ -170,6 +184,8 @@ fn parse_desktop(path: &Path) -> Option<(DesktopApp, bool)> {
                 id,
                 name: String::new(),
                 mime_types: Vec::new(),
+                categories: Vec::new(),
+                exec: String::new(),
                 no_display: true,
                 path: path.to_path_buf(),
             },
@@ -184,6 +200,8 @@ fn parse_desktop(path: &Path) -> Option<(DesktopApp, bool)> {
             id,
             name,
             mime_types,
+            categories,
+            exec,
             no_display,
             path: path.to_path_buf(),
         },
@@ -368,6 +386,35 @@ fn write_defaults(
     Ok(())
 }
 
+fn terminal_preference_path() -> Option<PathBuf> {
+    let config = config_home();
+    config.is_absolute().then(|| config.join("rfiles").join("terminal"))
+}
+
+fn write_terminal_preference(id: &str) -> io::Result<()> {
+    let path = terminal_preference_path().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "XDG_CONFIG_HOME is required")
+    })?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let temporary = path.with_extension(format!("tmp.{}", std::process::id()));
+    fs::write(&temporary, format!("{id}\n"))?;
+    if let Err(error) = fs::rename(&temporary, &path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn terminal_eligible(app: &DesktopApp) -> bool {
+    !app.no_display
+        && app.categories.iter().any(|category| category == "TerminalEmulator")
+        && !app.exec.contains(" --server")
+        && !app.exec.contains(" --client")
+        && !app.name.trim().is_empty()
+}
+
 fn guess_mime(path: &Path) -> String {
     if path.is_dir() {
         return "inode/directory".into();
@@ -423,9 +470,15 @@ impl DefaultApps {
         for path in default_file_paths() {
             parse_default_file(&path, &mut defaults);
         }
+        let terminal_id = terminal_preference_path()
+            .and_then(|path| fs::read_to_string(path).ok())
+            .map(|text| text.trim().to_string())
+            .filter(|id| !id.is_empty())
+            .filter(|id| entries.iter().any(|app| app.id == *id && terminal_eligible(app)));
         Self {
             entries,
             defaults,
+            terminal_id,
             write_target: Some(writable_target()),
         }
     }
@@ -573,5 +626,75 @@ impl DefaultApps {
         }
         self.write_target = Some(target);
         Ok(self.app_name(&next_id))
+    }
+
+    fn terminal_choices(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|app| terminal_eligible(app))
+            .map(|app| app.id.clone())
+            .collect();
+        ids.sort_by(|a, b| {
+            self.app_name(a)
+                .to_ascii_lowercase()
+                .cmp(&self.app_name(b).to_ascii_lowercase())
+                .then_with(|| a.cmp(b))
+        });
+        ids.dedup();
+        ids
+    }
+
+    pub(crate) fn terminal_label(&self) -> String {
+        self.terminal_id
+            .as_deref()
+            .map(|id| self.app_name(id))
+            .unwrap_or_else(|| "Not set".into())
+    }
+
+    pub(crate) fn has_terminal_choices(&self) -> bool {
+        !self.terminal_choices().is_empty()
+    }
+
+    pub(crate) fn cycle_terminal(&mut self) -> Result<String, String> {
+        let choices = self.terminal_choices();
+        if choices.is_empty() {
+            return Err("No terminal applications available".into());
+        }
+        let next = self
+            .terminal_id
+            .as_deref()
+            .and_then(|id| choices.iter().position(|choice| choice == id))
+            .map(|position| (position + 1) % choices.len())
+            .unwrap_or(0);
+        let next_id = choices[next].clone();
+        write_terminal_preference(&next_id)
+            .map_err(|error| format!("Could not save terminal preference: {error}"))?;
+        self.terminal_id = Some(next_id.clone());
+        Ok(self.app_name(&next_id))
+    }
+
+    pub(crate) fn launch_terminal(&self, cwd: &Path) -> Result<String, String> {
+        if let Some(app) = self
+            .terminal_id
+            .as_deref()
+            .and_then(|id| self.entries.iter().find(|app| app.id == id))
+        {
+            let mut command = Command::new("gio");
+            command.arg("launch").arg(&app.path).current_dir(cwd);
+            command
+                .spawn()
+                .map_err(|error| format!("Cannot launch {}: {error}", app.name))?;
+            return Ok(app.name.clone());
+        }
+        #[cfg(windows)]
+        let program = std::env::var_os("TERMINAL").unwrap_or_else(|| "wt.exe".into());
+        #[cfg(not(windows))]
+        let program = std::env::var_os("TERMINAL").unwrap_or_else(|| "x-terminal-emulator".into());
+        Command::new(program)
+            .current_dir(cwd)
+            .spawn()
+            .map_err(|error| format!("Cannot launch terminal: {error}"))?;
+        Ok("Terminal".into())
     }
 }

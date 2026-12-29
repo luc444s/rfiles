@@ -12,6 +12,22 @@ pub(super) fn new_folder(dir: &Path, name: &str) -> Result<String, (PathBuf, Str
     Ok(format!("Created folder {name}"))
 }
 
+pub(super) fn new_file(dir: &Path, name: &str) -> Result<String, (PathBuf, String)> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('\0') || name.ends_with('/') {
+        return Err((dir.join(name), "invalid file name".into()));
+    }
+    let target = dir.join(name);
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err((target, "a file or folder with that name already exists".into()));
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&target)
+        .map_err(|error| (target.clone(), error.to_string()))?;
+    Ok(format!("Created file {name}"))
+}
+
 pub(super) fn rename_path(from: &Path, to: &Path) -> Result<String, (PathBuf, String)> {
     match rename_no_replace(from, to) {
         Ok(()) => Ok("Renamed".into()),
@@ -39,6 +55,12 @@ pub fn spawn_task(
                 let path = dir.join(&name);
                 let result = new_folder(&dir, &name);
                 let undo = result.as_ref().ok().map(|_| UndoOp::NewFolder { path });
+                (result, undo)
+            }
+            Task::NewFile { dir, name } => {
+                let path = dir.join(&name);
+                let result = new_file(&dir, &name);
+                let undo = result.as_ref().ok().map(|_| UndoOp::NewFile { path });
                 (result, undo)
             }
             Task::Rename { from, to } => {

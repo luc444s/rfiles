@@ -70,13 +70,13 @@ pub(crate) fn configured() -> ResizeMode {
 pub(crate) fn button_rect(modal: Rect, index: usize) -> Rect {
     let gap = 8;
     let width = ((modal.w.saturating_sub(40) as i32 - gap * 3) / 4).max(0);
-    Rect::new(modal.x + 20 + index as i32 * (width + gap), modal.y + 1214, width as u32, 32)
+    Rect::new(modal.x + 20 + index as i32 * (width + gap), modal.y + 1250, width as u32, 32)
 }
 
 #[cfg(not(windows))]
 pub(crate) fn draw(p: &mut Painter<'_, '_>, modal: Rect, fonts: &Fonts, selected: ResizeMode) {
-    p.fill(modal.x + 20, modal.y + 1174, modal.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, modal.x + 24, modal.y + 1196, "WINDOW RESIZE", TEXT);
+    p.fill(modal.x + 20, modal.y + 1210, modal.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, modal.x + 24, modal.y + 1232, "WINDOW RESIZE", TEXT);
     for (index, mode) in ALL.into_iter().enumerate() {
         let rect = button_rect(modal, index);
         let active = mode == selected;

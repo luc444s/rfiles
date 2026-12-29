@@ -263,11 +263,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         font_choice,
         key_repeat_rate: key_repeat::load_preference(),
         scroll_speed: scroll::load_preference(),
+        caps_lock: false,
         #[cfg(not(windows))]
         resize_mode,
         held_key: None,
         scale,
         places,
+        sidebar_focus: None,
         drives: Vec::new(),
         this_pc_folders_expanded: true,
         this_pc_drives_expanded: true,
@@ -402,7 +404,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ctrl,
                 shift,
                 alt,
-            } => state.handle_key_event(app, code, pressed, ctrl, shift, alt),
+                caps,
+            } => state.handle_key_event(app, code, pressed, ctrl, shift, alt, caps),
             InputEvent::Resize { width, height } => state.handle_resize(app, width, height),
         },
         |state, app| {

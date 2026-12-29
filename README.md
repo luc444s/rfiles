@@ -20,7 +20,7 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
   `Ctrl` to copy, multi-selection support.
 - Wayland drag-and-drop (`wl_data_device`) with `text/uri-list` both as source
   and destination; copy/move negotiation between windows and applications.
-- Shared cross-window clipboard (`Ctrl+C/X/V`), new window (`Ctrl+N`),
+- Shared cross-window clipboard (`Ctrl+C/X/V`), sidebar keyboard focus (`Ctrl+N`),
   in-window folder tabs (`Ctrl+T`, `Ctrl+W`, `Ctrl+Tab`),
   undo/redo history (`Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z`) and keyboard
   shortcuts documented in `docs/shortcuts.md`.
@@ -37,6 +37,7 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
   symlink-safe disk cache. See [thumbnails](docs/thumbnails.md) for
   architecture, decoder limits, benchmarks and dependency costs; no thumbnails
   are generated in List view or recursive search.
+- [Vim hybrid mode](docs/vim-mode.md): modal hjkl navigation, visual selection, `:` commands and default terminal.
 - [Touch input](docs/touch.md): tap controls, long-press for the context menu,
   scroll the file list, and drag selected files with a finger.
 - Browser file picker integration: acts as the

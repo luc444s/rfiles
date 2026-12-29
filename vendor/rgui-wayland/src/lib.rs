@@ -65,6 +65,7 @@ struct KeyEvent {
     ctrl: bool,
     shift: bool,
     alt: bool,
+    caps: bool,
 }
 #[derive(Clone)]
 enum TouchEvent {
@@ -154,6 +155,7 @@ pub enum InputEvent {
         ctrl: bool,
         shift: bool,
         alt: bool,
+        caps: bool,
     },
     Resize {
         width: u32,
@@ -177,6 +179,7 @@ struct State {
     touch_contact: Option<(i32, wl_surface::WlSurface)>,
     touch_events: Vec<TouchEvent>,
     modifiers: u32,
+    locked_modifiers: u32,
     keys: Vec<KeyEvent>,
     scrolls: Vec<f64>,
     releases: Vec<(f64, f64)>,

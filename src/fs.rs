@@ -51,6 +51,10 @@ pub enum Task {
         dir: PathBuf,
         name: String,
     },
+    NewFile {
+        dir: PathBuf,
+        name: String,
+    },
     Rename {
         from: PathBuf,
         to: PathBuf,
@@ -97,6 +101,9 @@ pub struct TrashEntry {
 #[derive(Clone)]
 pub enum UndoOp {
     NewFolder {
+        path: PathBuf,
+    },
+    NewFile {
         path: PathBuf,
     },
     Rename {

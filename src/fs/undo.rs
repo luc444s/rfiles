@@ -59,6 +59,15 @@ impl UndoOp {
                 fs::remove_dir(path).map_err(|error| (path.clone(), error.to_string()))?;
                 Ok("Undid New Folder".into())
             }
+            UndoOp::NewFile { path } => {
+                let meta = fs::symlink_metadata(path)
+                    .map_err(|_| (path.clone(), "file no longer exists".into()))?;
+                if !meta.is_file() || meta.len() != 0 {
+                    return Err((path.clone(), "file is not empty".into()));
+                }
+                fs::remove_file(path).map_err(|error| (path.clone(), error.to_string()))?;
+                Ok("Undid New File".into())
+            }
             UndoOp::Rename { from, to } => {
                 rename_path(to, from)?;
                 Ok("Undid Rename".into())
@@ -115,6 +124,17 @@ impl UndoOp {
                 }
                 fs::create_dir(path).map_err(|error| (path.clone(), error.to_string()))?;
                 Ok("Redid New Folder".into())
+            }
+            UndoOp::NewFile { path } => {
+                if fs::symlink_metadata(path).is_ok() {
+                    return Err((path.clone(), "destination already exists".into()));
+                }
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(path)
+                    .map_err(|error| (path.clone(), error.to_string()))?;
+                Ok("Redid New File".into())
             }
             UndoOp::Rename { from, to } => {
                 rename_path(from, to)?;

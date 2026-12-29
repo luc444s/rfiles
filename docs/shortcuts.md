@@ -11,7 +11,7 @@ Estado: implementados en rfiles v1.3. Lista mínima, sin edición inline.
 | `Ctrl+H` | Mostrar u ocultar archivos ocultos |
 | `Ctrl+A` | Seleccionar todo |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copiar / cortar / pegar con el portapapeles interno |
-| `Ctrl+N` | Abrir una nueva ventana de rfiles en la carpeta actual |
+| `Ctrl+N` | Enfocar el sidebar de lugares (flechas para moverte, `Enter`/`Espacio` para abrir, `Izquierda`/`Derecha` para plegar/desplegar, `Esc` para volver al listado) |
 | `Ctrl+T` | Abrir una pestaña en la carpeta actual |
 | `Ctrl+W` | Cerrar la pestaña activa (si es la última, cerrar la ventana) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Pestaña siguiente / anterior |

@@ -121,6 +121,7 @@ impl App {
                     ctrl: state & 4 != 0,
                     shift: state & 1 != 0,
                     alt: state & 8 != 0,
+                    caps: state & 2 != 0,
                 });
             }
             XCB_CLIENT_MESSAGE => {

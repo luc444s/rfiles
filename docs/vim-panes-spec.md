@@ -15,15 +15,18 @@ teclas. Los movimientos no recorren de nuevo el directorio.
 Estado comprobable en esta entrega: parser de `gg`, `G`, `N G`, `N j/k`,
 `yy`, `dd`, `N yy/dd`, `p`, `h`, `j`, `k`, `l` (en lista abre,
 en cuadrícula se desplaza), `Enter`, `Backspace`, `r`, `u`,
-`gl`, `gi`, `gt`, `gT`, `N gt`, `g.`, `/`, `v`, `V`, `Space`
-y Escape. `V` todavía usa selección consecutiva, no filas completas.
+`gl`, `gi`, `gt`, `gT`, `N gt`, `g.`, `/`, `v`, `V`, `Space`,
+`Ctrl+D`, `Ctrl+U` y Escape. `G`, `gg`, `N G`, `Ctrl+D` y `Ctrl+U`
+extienden la selección en modo visual. `V` todavía usa selección
+consecutiva, no filas completas.
 La barra `:` interpreta `cd`, `home`, `root`, `pwd`, `refresh`, `reload`,
-`mkdir`, `rename`, `copy`, `move`, `trash`, `open`, `properties`,
+`mkdir`, `touch`, `rename`, `copy`, `move`, `trash`, `open`, `properties`,
 `tabnew`, `tabclose`, `tabonly`, `tabnext`, `tabprevious`, `tabfirst`,
 `tablast`, `set vim|novim|list|grid|hidden|nohidden` y `terminal`.
-`terminal` solo lanza el programa configurado en `TERMINAL` (o el
-terminal predeterminado de la plataforma) tras un comando explícito;
-no crea procesos de fondo para el modo Vim. El editor de comandos
+`terminal` lanza el emulador elegido en **Settings → Default Apps →
+Terminal** (guardado en `~/.config/rfiles/terminal`), con fallback a
+`TERMINAL` o al terminal predeterminado de la plataforma, tras un
+comando explícito; no crea procesos de fondo para el modo Vim. El editor de comandos
 hereda la tabla de teclas evdev existente y todavía no admite entrada
 Unicode arbitraria ni autocompletado.
 Las operaciones
@@ -43,8 +46,8 @@ no se reserva como prefijo hasta existir paneles reales.
    o pestaña, cancelar prefijos; preservar el foco del editor existente.
    Ya hay un indicador pequeño en la barra de estado para modo, conteo y
    secuencia pendiente; ampliar su cobertura sin activar atajos inexistentes.
-2. **Movimientos y selecciones.** Añadir `0/$/^`, desplazamiento de
-   página, H/M/L, z*, saltos f/F y búsquedas locales sobre `entries`
+2. **Movimientos y selecciones.** Añadir `0/$/^`, H/M/L, z*, saltos f/F
+y búsquedas locales sobre `entries`
    (`Arc<Vec<Entry>>`). Identificar selecciones persistentes por ruta al
    recibir actualizaciones asíncronas, no únicamente por índice; VISUAL
    BLOCK debe recalcular columnas con `view::grid_columns` tras resize.

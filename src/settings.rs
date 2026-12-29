@@ -10,7 +10,7 @@ use crate::gui::App;
 
 pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const CONTENT_TOP: i32 = 62;
-pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 1170 } else { 1274 };
+pub(crate) const CONTENT_BOTTOM: i32 = if cfg!(windows) { 1206 } else { 1310 };
 
 #[derive(Clone, Default)]
 pub(crate) struct SettingsModal {
@@ -130,32 +130,32 @@ pub(crate) fn app_row_rect(modal: Rect, index: usize) -> Rect {
 
 pub(crate) fn scroll_minus_rect(modal: Rect) -> Rect {
     let right = modal.x + modal.w as i32 - 20;
-    Rect::new(right - 158, modal.y + 804, 28, 28)
+    Rect::new(right - 158, modal.y + 840, 28, 28)
 }
 
 pub(crate) fn scroll_value_rect(modal: Rect) -> Rect {
     let minus = scroll_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 804, 86, 28)
+    Rect::new(minus.x + 36, modal.y + 840, 86, 28)
 }
 
 pub(crate) fn scroll_plus_rect(modal: Rect) -> Rect {
     let value = scroll_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 804, 28, 28)
+    Rect::new(value.x + 94, modal.y + 840, 28, 28)
 }
 
 pub(crate) fn repeat_minus_rect(modal: Rect) -> Rect {
     let right = modal.x + modal.w as i32 - 20;
-    Rect::new(right - 158, modal.y + 872, 28, 28)
+    Rect::new(right - 158, modal.y + 908, 28, 28)
 }
 
 pub(crate) fn repeat_value_rect(modal: Rect) -> Rect {
     let minus = repeat_minus_rect(modal);
-    Rect::new(minus.x + 36, modal.y + 872, 86, 28)
+    Rect::new(minus.x + 36, modal.y + 908, 86, 28)
 }
 
 pub(crate) fn repeat_plus_rect(modal: Rect) -> Rect {
     let value = repeat_value_rect(modal);
-    Rect::new(value.x + 94, modal.y + 872, 28, 28)
+    Rect::new(value.x + 94, modal.y + 908, 28, 28)
 }
 
 pub(crate) fn window_bar_button_rect(modal: Rect, index: usize) -> Rect {
@@ -164,7 +164,7 @@ pub(crate) fn window_bar_button_rect(modal: Rect, index: usize) -> Rect {
     let width = ((inner - gap) / 2).max(0);
     Rect::new(
         modal.x + 20 + (index as i32) * (width + gap),
-        modal.y + 944,
+        modal.y + 980,
         width as u32,
         32,
     )
@@ -173,7 +173,7 @@ pub(crate) fn window_bar_button_rect(modal: Rect, index: usize) -> Rect {
 pub(crate) fn titlebar_row_rect(modal: Rect, index: usize) -> Rect {
     Rect::new(
         modal.x + 20,
-        modal.y + 1028 + index as i32 * 36,
+        modal.y + 1064 + index as i32 * 36,
         modal.w.saturating_sub(40),
         30,
     )
@@ -595,6 +595,21 @@ impl Files {
                 return;
             }
         }
+        if hit(app_row_rect(rect, CATEGORIES.len())) {
+            match self.default_apps.cycle_terminal() {
+                Ok(name) => {
+                    self.error = None;
+                    self.notice = Some(format!("Terminal: {name}"));
+                }
+                Err(error) => {
+                    self.error = Some(error);
+                    self.notice = None;
+                }
+            }
+            app.request_repaint(self.layout.status);
+            app.request_overlay_repaint();
+            return;
+        }
         if hit(scroll_minus_rect(rect)) {
             self.adjust_scroll_speed(app, -(crate::scroll::STEP as i32));
             return;
@@ -701,7 +716,7 @@ impl Files {
                     app.request_overlay_repaint();
                 }
                 _ if !ctrl && !alt => {
-                    if let Some(ch) = crate::files::evdev_char(code, shift) {
+                    if let Some(ch) = self.text_char(code, shift) {
                         if let Some(current) = self.settings.as_mut() {
                             current.font_search.push(ch);
                         }

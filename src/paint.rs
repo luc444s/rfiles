@@ -1504,10 +1504,18 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                     .is_some_and(|path| path == &place.path)
         };
         let drop = state.drop_highlight() == Some(DropTarget::Place(i));
-        if selected || drop {
-            p.rounded(item.x, item.y, item.w as i32, item.h as i32, 7, SELECT);
+        let focused = state.sidebar_focus == Some(i);
+        if selected || drop || focused {
+            p.rounded(
+                item.x,
+                item.y,
+                item.w as i32,
+                item.h as i32,
+                7,
+                if selected || drop { SELECT } else { Color::rgb(244, 247, 252) },
+            );
         }
-        if drop {
+        if drop || focused {
             p.rounded_border(
                 item.x,
                 item.y,
@@ -1516,7 +1524,7 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                 7,
                 1,
                 ACCENT,
-                SELECT,
+                if selected || drop { SELECT } else { Color::rgb(244, 247, 252) },
             );
         }
         let indent = if place.kind.is_home_child() || place.kind == PlaceKind::Partition {
@@ -1860,18 +1868,24 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         180,
         MUTED,
     );
-    for index in 0..crate::default_apps::CATEGORIES.len() {
+    let app_rows = crate::default_apps::CATEGORIES.len() + 1;
+    for index in 0..app_rows {
         let row = settings::app_row_rect(r, index);
         p.rounded(row.x, row.y, row.w as i32, row.h as i32, 7, FIELD);
-        p.text(
-            &fonts.small,
-            row.x + 10,
-            row.y + 18,
-            crate::default_apps::CATEGORIES[index].label,
-            TEXT,
-        );
-        let app = state.default_apps.default_label(index);
-        let has_choices = state.default_apps.has_choices(index);
+        let (label, app, has_choices) = if index < crate::default_apps::CATEGORIES.len() {
+            (
+                crate::default_apps::CATEGORIES[index].label,
+                state.default_apps.default_label(index),
+                state.default_apps.has_choices(index),
+            )
+        } else {
+            (
+                "Terminal",
+                state.default_apps.terminal_label(),
+                state.default_apps.has_terminal_choices(),
+            )
+        };
+        p.text(&fonts.small, row.x + 10, row.y + 18, label, TEXT);
         p.text_fit_right(
             &fonts.body,
             row.x + row.w as i32 - 12,
@@ -1885,12 +1899,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             },
         );
     }
-    p.fill(r.x + 20, r.y + 772, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 792, "SCROLL SPEED", TEXT);
+    p.fill(r.x + 20, r.y + 808, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 828, "SCROLL SPEED", TEXT);
     p.text_fit_right(
         &fonts.small,
         r.x + r.w as i32 - 24,
-        r.y + 792,
+        r.y + 828,
         "Pixels moved per wheel notch",
         300,
         MUTED,
@@ -1913,12 +1927,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         speed_text.as_str(),
         TEXT,
     );
-    p.fill(r.x + 20, r.y + 840, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 860, "KEY REPEAT", TEXT);
+    p.fill(r.x + 20, r.y + 876, r.w.saturating_sub(40) as i32, 1, BORDER);
+    p.text(&fonts.small, r.x + 24, r.y + 896, "KEY REPEAT", TEXT);
     p.text_fit_right(
         &fonts.small,
         r.x + r.w as i32 - 24,
-        r.y + 860,
+        r.y + 896,
         "Actions per second while holding a key",
         300,
         MUTED,
@@ -1943,12 +1957,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     );
 
     {
-        p.fill(r.x + 20, r.y + 912, r.w.saturating_sub(40) as i32, 1, BORDER);
-        p.text(&fonts.small, r.x + 24, r.y + 932, "WINDOW BAR", TEXT);
+        p.fill(r.x + 20, r.y + 948, r.w.saturating_sub(40) as i32, 1, BORDER);
+        p.text(&fonts.small, r.x + 24, r.y + 968, "WINDOW BAR", TEXT);
         p.text_fit_right(
             &fonts.small,
             r.x + r.w as i32 - 24,
-            r.y + 932,
+            r.y + 968,
             "Native titlebar or custom frameless bar",
             300,
             MUTED,
@@ -1986,12 +2000,12 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 TEXT,
             );
         }
-        p.fill(r.x + 20, r.y + 996, r.w.saturating_sub(40) as i32, 1, BORDER);
-        p.text(&fonts.small, r.x + 24, r.y + 1016, "CUSTOM TITLEBAR", TEXT);
+        p.fill(r.x + 20, r.y + 1032, r.w.saturating_sub(40) as i32, 1, BORDER);
+        p.text(&fonts.small, r.x + 24, r.y + 1052, "CUSTOM TITLEBAR", TEXT);
         p.text_fit_right(
             &fonts.small,
             r.x + r.w as i32 - 24,
-            r.y + 1016,
+            r.y + 1052,
             "Add, remove or reorder controls",
             300,
             MUTED,
@@ -3092,11 +3106,11 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
     {
         return;
     }
-    let baseline = l.status.y + 17;
+    let baseline = l.status.y + (l.status.h as i32 - 9).max(17);
     if let Some(command) = state.vim.command.as_deref() {
         let mut text = StackString::new();
         let _ = write!(&mut text, ":{command}");
-        p.text_fit(&fonts.small, l.status.x + 10, baseline, text.as_str(), l.width - 20, ACCENT);
+        p.text_fit(&fonts.status, l.status.x + 10, baseline, text.as_str(), l.width - 20, TEXT);
         return;
     }
     if state.vim.enabled && state.picker.is_none() {
@@ -3112,8 +3126,8 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             let _ = write!(&mut status, " {count}");
         }
         let _ = write!(&mut status, " {}", state.vim.pending_label());
-        let width = p.text_width(&fonts.small, status.as_str());
-        p.text(&fonts.small, l.width - width - 10, baseline, status.as_str(), ACCENT);
+        let width = p.text_width(&fonts.status, status.as_str());
+        p.text(&fonts.status, l.width - width - 10, baseline, status.as_str(), TEXT);
     }
     if let Some(picker) = &state.picker {
         let cancel = l.picker_cancel_rect();
@@ -3238,19 +3252,19 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
     }
     if let Some(hint) = state.drag_hint() {
         p.text_fit(
-            &fonts.small,
+            &fonts.status,
             l.status.x + 10,
             baseline,
             &hint,
             l.width - 20,
-            ACCENT,
+            TEXT,
         );
         return;
     }
     if state.search.open {
         if let Some(error) = &state.search.error {
             p.text_fit(
-                &fonts.small,
+                &fonts.status,
                 l.status.x + 10,
                 baseline,
                 error,
@@ -3265,7 +3279,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             let mut text = StackString::new();
             let _ = write!(&mut text, "{count} {word}  |  Type to search recursively");
             p.text(
-                &fonts.small,
+                &fonts.status,
                 l.status.x + 10,
                 baseline,
                 text.as_str(),
@@ -3275,7 +3289,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         }
         if state.search.searching {
             p.text(
-                &fonts.small,
+                &fonts.status,
                 l.status.x + 10,
                 baseline,
                 "Searching...",
@@ -3293,7 +3307,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             let _ = write!(&mut text, "{count} {word}  |  {selected} selected");
         }
         p.text(
-            &fonts.small,
+            &fonts.status,
             l.status.x + 10,
             baseline,
             text.as_str(),
@@ -3301,8 +3315,8 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         );
         if state.show_hidden {
             let hint = "Hidden files shown";
-            let w = p.text_width(&fonts.small, hint);
-            p.text(&fonts.small, l.width - w - 10, baseline, hint, MUTED);
+            let w = p.text_width(&fonts.status, hint);
+            p.text(&fonts.status, l.width - w - 10, baseline, hint, MUTED);
         }
         return;
     }
@@ -3310,7 +3324,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
     if let Some(error) = &state.error {
         let _ = write!(&mut text, "{error}");
         p.text_fit(
-            &fonts.small,
+            &fonts.status,
             l.status.x + 10,
             baseline,
             text.as_str(),
@@ -3320,17 +3334,17 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         return;
     }
     if state.loading {
-        p.text(&fonts.small, l.status.x + 10, baseline, "Loading...", MUTED);
+        p.text(&fonts.status, l.status.x + 10, baseline, "Loading...", MUTED);
         return;
     }
     if let Some(notice) = &state.notice {
         p.text_fit(
-            &fonts.small,
+            &fonts.status,
             l.status.x + 10,
             baseline,
             notice,
             l.width - 20,
-            ACCENT,
+            TEXT,
         );
         return;
     }
@@ -3348,7 +3362,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             let _ = write!(&mut text, "  |  {selected} selected");
         }
         p.text(
-            &fonts.small,
+            &fonts.status,
             l.status.x + 10,
             baseline,
             text.as_str(),
@@ -3364,7 +3378,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         let _ = write!(&mut text, "{count} {item_word}  |  {selected} selected");
     }
     p.text(
-        &fonts.small,
+        &fonts.status,
         l.status.x + 10,
         baseline,
         text.as_str(),
@@ -3372,7 +3386,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
     );
     if state.show_hidden {
         let hint = "Hidden files shown";
-        let w = p.text_width(&fonts.small, hint);
-        p.text(&fonts.small, l.width - w - 10, baseline, hint, MUTED);
+        let w = p.text_width(&fonts.status, hint);
+        p.text(&fonts.status, l.width - w - 10, baseline, hint, MUTED);
     }
 }

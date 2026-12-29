@@ -121,6 +121,7 @@ impl App {
                         ctrl: key.ctrl,
                         shift: key.shift,
                         alt: key.alt,
+                        caps: key.caps,
                     },
                     &mut self,
                 );

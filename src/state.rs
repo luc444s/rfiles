@@ -93,7 +93,7 @@ pub(crate) const TAB_W: i32 = 152;
 pub(crate) const TAB_GAP: i32 = 6;
 pub(crate) const TAB_X: i32 = 10;
 pub(crate) const MAX_TABS: usize = 12;
-pub(crate) const STATUS_H: i32 = 24;
+pub(crate) const STATUS_H: i32 = 30;
 pub(crate) const SIDE_W: i32 = 212;
 pub(crate) const HEADER_H: i32 = 30;
 pub(crate) const ROW_H: i32 = 28;
@@ -856,6 +856,7 @@ pub(crate) struct Fonts {
     pub(crate) small: Strike<'static>,
     pub(crate) body: Strike<'static>,
     pub(crate) title: Strike<'static>,
+    pub(crate) status: Strike<'static>,
 }
 
 #[derive(Clone, Copy)]
@@ -869,11 +870,13 @@ pub(crate) struct Files {
     pub(crate) font_choice: crate::font::FontChoice,
     pub(crate) key_repeat_rate: u32,
     pub(crate) scroll_speed: u32,
+    pub(crate) caps_lock: bool,
     #[cfg(not(windows))]
     pub(crate) resize_mode: crate::gui::ResizeMode,
     pub(crate) held_key: Option<HeldKey>,
     pub(crate) scale: u32,
     pub(crate) places: Vec<Place>,
+    pub(crate) sidebar_focus: Option<usize>,
     pub(crate) drives: Vec<fs::DriveInfo>,
     pub(crate) this_pc_folders_expanded: bool,
     pub(crate) this_pc_drives_expanded: bool,

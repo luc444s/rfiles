@@ -1769,7 +1769,7 @@ impl Files {
                 }
             }
             _ if !ctrl && !alt => {
-                if let Some(ch) = evdev_char(code, shift) {
+                if let Some(ch) = self.text_char(code, shift) {
                     if let Some(edit) = self.inline_edit.as_mut() {
                         inline_insert_char(edit, ch);
                     }
@@ -2570,7 +2570,7 @@ impl Files {
                 self.sync_overlay(app);
             }
             _ if !ctrl && !alt => {
-                if let Some(ch) = evdev_char(code, shift) {
+                if let Some(ch) = self.text_char(code, shift) {
                     if let Some(dialog) = self.dialog.as_mut() {
                         dialog.text.push(ch);
                     }
@@ -2592,6 +2592,9 @@ impl Files {
         self.drag = None;
         self.clear_ghost(app);
         self.cancel_marquee(app);
+        if self.sidebar_focus.take().is_some() {
+            app.request_repaint(self.layout.sidebar);
+        }
         if self.settings.is_some() {
             self.handle_settings_click(app, x, y);
             return;
@@ -2802,6 +2805,162 @@ impl Files {
             self.selection_changed(app);
         }
     }
+    pub(crate) fn text_char(&self, code: u32, shift: bool) -> Option<char> {
+        evdev_char(code, shift, self.caps_lock)
+    }
+    fn current_place_index(&self) -> Option<usize> {
+        if self.this_pc_view() {
+            self.places.iter().position(|place| place.kind == crate::fs::PlaceKind::ThisPc)
+        } else {
+            let current = self.current.as_ref()?;
+            self.places.iter().position(|place| &place.path == current)
+        }
+    }
+    fn ensure_sidebar_focus_visible(&mut self, app: &mut App, index: usize) {
+        let rows = self.layout.sidebar_visible_rows().max(1);
+        let scroll_row = (self.layout.sidebar_scroll / 32).max(0);
+        let index = index as i32;
+        let next = if index < scroll_row {
+            index * 32
+        } else if index >= scroll_row + rows {
+            (index - rows + 1) * 32
+        } else {
+            self.layout.sidebar_scroll
+        };
+        let max = self.layout.sidebar_max_scroll(self.places.len());
+        let next = next.clamp(0, max);
+        if next != self.layout.sidebar_scroll {
+            self.layout.sidebar_scroll = next;
+            app.request_repaint(self.layout.sidebar);
+        }
+    }
+    fn focus_sidebar(&mut self, app: &mut App) {
+        if self.places.is_empty() || self.layout.sidebar.w == 0 {
+            return;
+        }
+        let index = self
+            .current_place_index()
+            .unwrap_or(0)
+            .min(self.places.len() - 1);
+        self.sidebar_focus = Some(index);
+        self.ensure_sidebar_focus_visible(app, index);
+        app.request_repaint(self.layout.sidebar);
+    }
+    fn handle_sidebar_key(
+        &mut self,
+        app: &mut App,
+        code: u32,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+    ) -> bool {
+        let Some(focus) = self.sidebar_focus else {
+            return false;
+        };
+        if self.places.is_empty() {
+            self.sidebar_focus = None;
+            app.request_repaint(self.layout.sidebar);
+            return false;
+        }
+        let len = self.places.len();
+        let focus = focus.min(len - 1);
+        let page = self.layout.sidebar_visible_rows().max(1) as usize;
+        let up = code == 103 || (self.vim.enabled && !ctrl && !shift && !alt && code == 37);
+        let down = code == 108 || (self.vim.enabled && !ctrl && !shift && !alt && code == 36);
+        if !ctrl && !alt && !shift {
+            match code {
+                1 => {
+                    self.sidebar_focus = None;
+                    app.request_repaint(self.layout.sidebar);
+                    return true;
+                }
+                _ if up => {
+                    let next = focus.saturating_sub(1);
+                    self.sidebar_focus = Some(next);
+                    self.ensure_sidebar_focus_visible(app, next);
+                    app.request_repaint(self.layout.sidebar);
+                    return true;
+                }
+                _ if down => {
+                    let next = (focus + 1).min(len - 1);
+                    self.sidebar_focus = Some(next);
+                    self.ensure_sidebar_focus_visible(app, next);
+                    app.request_repaint(self.layout.sidebar);
+                    return true;
+                }
+                104 => {
+                    let next = focus.saturating_sub(page);
+                    self.sidebar_focus = Some(next);
+                    self.ensure_sidebar_focus_visible(app, next);
+                    app.request_repaint(self.layout.sidebar);
+                    return true;
+                }
+                109 => {
+                    let next = (focus + page).min(len - 1);
+                    self.sidebar_focus = Some(next);
+                    self.ensure_sidebar_focus_visible(app, next);
+                    app.request_repaint(self.layout.sidebar);
+                    return true;
+                }
+                102 => {
+                    self.sidebar_focus = Some(0);
+                    self.ensure_sidebar_focus_visible(app, 0);
+                    app.request_repaint(self.layout.sidebar);
+                    return true;
+                }
+                107 => {
+                    let next = len - 1;
+                    self.sidebar_focus = Some(next);
+                    self.ensure_sidebar_focus_visible(app, next);
+                    app.request_repaint(self.layout.sidebar);
+                    return true;
+                }
+                105 | 106 => {
+                    let kind = self.places[focus].kind;
+                    let expanded = match kind {
+                        crate::fs::PlaceKind::Home if !self.home_children.is_empty() => {
+                            Some(self.home_expanded)
+                        }
+                        crate::fs::PlaceKind::ThisPc if !self.partitions.is_empty() => {
+                            Some(self.disks_expanded)
+                        }
+                        _ => None,
+                    };
+                    if let Some(expanded) = expanded {
+                        if (code == 105 && expanded) || (code == 106 && !expanded) {
+                            match kind {
+                                crate::fs::PlaceKind::Home => self.toggle_home(app),
+                                crate::fs::PlaceKind::ThisPc => self.toggle_disks(app),
+                                _ => {}
+                            }
+                            let next = focus.min(self.places.len().saturating_sub(1));
+                            self.sidebar_focus = Some(next);
+                            self.ensure_sidebar_focus_visible(app, next);
+                            app.request_repaint(self.layout.sidebar);
+                        }
+                    }
+                    return true;
+                }
+                28 | 96 | 57 => {
+                    let place = self.places[focus].clone();
+                    self.sidebar_focus = None;
+                    app.request_repaint(self.layout.sidebar);
+                    let path = if place.kind == crate::fs::PlaceKind::ThisPc {
+                        this_pc_path()
+                    } else {
+                        place.path
+                    };
+                    self.navigate(app, path, Action::Normal);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        // Any other key returns focus to the file list and keeps its shortcut.
+        self.sidebar_focus = None;
+        app.request_repaint(self.layout.sidebar);
+        false
+    }
     pub(crate) fn handle_key_event(
         &mut self,
         app: &mut App,
@@ -2810,7 +2969,9 @@ impl Files {
         ctrl: bool,
         shift: bool,
         alt: bool,
+        caps: bool,
     ) {
+        self.caps_lock = caps;
         if pressed {
             self.handle_key(app, code, ctrl, shift, alt);
             if self.key_repeatable(code, ctrl) {
@@ -2965,15 +3126,34 @@ impl Files {
             self.handle_edit_key(app, code, ctrl, shift, alt);
             return;
         }
+        if ctrl && !shift && !alt && code == 49 && self.picker.is_none() {
+            self.focus_sidebar(app);
+            return;
+        }
+        if self.sidebar_focus.is_some() && self.handle_sidebar_key(app, code, ctrl, shift, alt) {
+            return;
+        }
         if self.vim.enabled && self.picker.is_none() {
-            if let Some(motion) = crate::vim::horizontal_arrow_motion(code, ctrl, shift, alt) {
+            if ctrl && !shift && !alt && (code == 22 || code == 32) {
                 self.vim.cancel();
-                self.handle_vim_action(app, crate::vim::Action::Move(motion, 1));
+                let mode = self.active_view_mode();
+                let step = view::half_page_step(&self.layout, mode, self.grid_zoom);
+                let len = self.view_len();
+                if len > 0 {
+                    let last = len.saturating_sub(1) as i32;
+                    let current = self.cursor.unwrap_or(0) as i32;
+                    let next = if code == 22 {
+                        current.saturating_sub(step)
+                    } else {
+                        current.saturating_add(step)
+                    }
+                    .clamp(0, last);
+                    let extend = self.vim.mode != crate::vim::Mode::Normal;
+                    self.move_cursor(next, extend, app);
+                }
                 app.request_repaint(self.layout.status);
                 return;
             }
-        }
-        if self.vim.enabled && self.picker.is_none() {
             // Classic shortcuts remain available in the hybrid profile.
             let classic = crate::vim::conventional_key(code, ctrl, alt);
             if classic || ctrl || alt {
@@ -3033,10 +3213,6 @@ impl Files {
             self.new_folder_dialog(app); // Ctrl+Shift+N
             return;
         }
-        if ctrl && !shift && code == 49 && !alt {
-            self.open_new_window(app); // Ctrl+N
-            return;
-        }
         if ctrl && code == 44 && !alt {
             self.apply_history(
                 app,
@@ -3092,6 +3268,9 @@ impl Files {
         let page = view::page_step(&self.layout, mode, self.grid_zoom);
         let current = self.cursor.unwrap_or(0) as i32;
         let last = self.view_len().saturating_sub(1) as i32;
+        // Classic movement must still extend an active Vim visual range.
+        let extend = shift
+            || (self.vim.enabled && self.vim.mode != crate::vim::Mode::Normal);
         match code {
             1 => {
                 if !self.selected.is_empty() {
@@ -3116,17 +3295,17 @@ impl Files {
                     self.view_len(),
                     self.grid_zoom,
                 ) {
-                    self.move_cursor(next as i32, shift, app);
+                    self.move_cursor(next as i32, extend, app);
                 }
             }
-            103 => self.move_cursor(current.saturating_sub(1), shift, app),
-            108 => self.move_cursor(current.saturating_add(1), shift, app),
-            105 => self.move_cursor(current.saturating_sub(1), shift, app),
-            106 => self.move_cursor(current.saturating_add(1), shift, app),
-            104 => self.move_cursor(current.saturating_sub(page), shift, app),
-            109 => self.move_cursor(current.saturating_add(page), shift, app),
-            102 => self.move_cursor(0, shift, app),
-            107 => self.move_cursor(last, shift, app),
+            103 => self.move_cursor(current.saturating_sub(1), extend, app),
+            108 => self.move_cursor(current.saturating_add(1), extend, app),
+            105 => self.move_cursor(current.saturating_sub(1), extend, app),
+            106 => self.move_cursor(current.saturating_add(1), extend, app),
+            104 => self.move_cursor(current.saturating_sub(page), extend, app),
+            109 => self.move_cursor(current.saturating_add(page), extend, app),
+            102 => self.move_cursor(0, extend, app),
+            107 => self.move_cursor(last, extend, app),
             57 => {
                 if let Some(index) = self.cursor {
                     self.toggle(index);
@@ -3165,8 +3344,16 @@ impl Files {
                 }
             }
             V::First => self.move_cursor(0, self.vim.mode != crate::vim::Mode::Normal, app),
-            V::Last(Some(n)) => self.move_cursor(n.saturating_sub(1).min(i32::MAX as usize) as i32, false, app),
-            V::Last(None) => self.move_cursor(self.view_len().saturating_sub(1).min(i32::MAX as usize) as i32, false, app),
+            V::Last(Some(n)) => self.move_cursor(
+                n.saturating_sub(1).min(i32::MAX as usize) as i32,
+                self.vim.mode != crate::vim::Mode::Normal,
+                app,
+            ),
+            V::Last(None) => self.move_cursor(
+                self.view_len().saturating_sub(1).min(i32::MAX as usize) as i32,
+                self.vim.mode != crate::vim::Mode::Normal,
+                app,
+            ),
             V::Parent => self.go_up(app),
             V::Open => {
                 if let Some(index) = self.cursor { self.open_entry(app, index); }
@@ -3250,7 +3437,7 @@ impl Files {
                 self.vim.command = Some(self.vim.history.get(index).cloned().unwrap_or_default());
             }
             _ if !ctrl && !alt => {
-                if let Some(ch) = evdev_char(code, shift) {
+                if let Some(ch) = self.text_char(code, shift) {
                     if let Some(command) = &mut self.vim.command {
                         if command.len() < 4096 { command.push(ch); }
                     }
@@ -3260,33 +3447,91 @@ impl Files {
         }
         app.request_repaint(self.layout.status);
     }
+    fn command_dir(&self) -> Option<PathBuf> {
+        let current = self.current.as_ref()?;
+        if is_this_pc_path(current) {
+            return None;
+        }
+        Some(normalize_command_path(current))
+    }
+    fn resolve_command_path(&self, arg: &str) -> Option<PathBuf> {
+        if arg.is_empty() {
+            return self.command_dir();
+        }
+        if arg == "~" {
+            return Some(crate::sys::home_dir());
+        }
+        if let Some(rest) = arg.strip_prefix("~/") {
+            return Some(normalize_command_path(&crate::sys::home_dir().join(rest)));
+        }
+        let path = PathBuf::from(arg);
+        if path.is_absolute() {
+            Some(normalize_command_path(&path))
+        } else {
+            Some(normalize_command_path(&self.command_dir()?.join(path)))
+        }
+    }
     fn execute_vim_command(&mut self, app: &mut App, command: &str) {
         let (verb, arg) = crate::vim::commands::parse(command);
         match verb {
             "cd" => {
-                if arg == "-" { self.go_back(app); }
-                else if arg == "~" || arg.is_empty() { self.navigate(app, crate::sys::home_dir(), Action::Normal); }
-                else {
-                    let path = PathBuf::from(arg);
-                    let path = if path.is_absolute() { path } else {
-                        self.current.as_deref().unwrap_or(Path::new(".")).join(path)
-                    };
-                    self.navigate(app, path, Action::Normal);
+                if arg == "-" {
+                    self.go_back(app);
+                } else if let Some(path) = self.resolve_command_path(arg) {
+                    if path.is_dir() {
+                        self.navigate(app, path, Action::Normal);
+                    } else {
+                        self.status_notice(app, &format!("cd: not a directory: {}", path.display()));
+                    }
+                } else {
+                    self.status_notice(app, "cd: no current directory");
                 }
             }
             "home" => self.navigate(app, crate::sys::home_dir(), Action::Normal),
             "root" => self.navigate(app, PathBuf::from(std::path::MAIN_SEPARATOR.to_string()), Action::Normal),
             "pwd" => {
-                let text = self.current.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+                let text = self
+                    .command_dir()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default();
                 self.status_notice(app, &text);
             }
             "refresh" | "reload" => self.refresh_path(app),
             "mkdir" => {
-                if arg.is_empty() || Path::new(arg).file_name().is_none_or(|name| name != arg)
+                if self.this_pc_view() {
+                    self.status_notice(app, "Cannot create folders in This PC");
+                } else if self.command_dir().is_none() {
+                    self.status_notice(app, "mkdir: no current directory");
+                } else if arg.is_empty() || Path::new(arg).file_name().is_none_or(|name| name != arg)
                     || matches!(arg, "." | "..") {
                     self.status_notice(app, "mkdir requires one folder name");
-                } else if let Some(dir) = self.current.clone() {
+                } else if let Some(dir) = self.command_dir() {
                     self.queue_task(app, fs::Task::NewFolder { dir, name: arg.to_owned() });
+                }
+            }
+            "touch" => {
+                if arg.is_empty()
+                    || arg.ends_with('/')
+                    || arg.contains('\0')
+                    || Path::new(arg).components().any(|part| {
+                        matches!(part, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))
+                    })
+                    || Path::new(arg).file_name().is_none()
+                    || matches!(arg, "." | "..")
+                {
+                    self.status_notice(app, "touch requires a file name");
+                } else if self.this_pc_view() {
+                    self.status_notice(app, "Cannot create files in This PC");
+                } else if let Some(dir) = self.command_dir() {
+                    self.queue_task(
+                        app,
+                        fs::Task::NewFile {
+                            dir,
+                            name: arg.to_owned(),
+                        },
+                    );
+                } else {
+                    self.status_notice(app, "touch: no current directory");
                 }
             }
             "rename" => {
@@ -3304,12 +3549,17 @@ impl Files {
                 }
             }
             "copy" | "move" => {
-                if arg.is_empty() { self.status_notice(app, "Destination required"); }
-                else {
-                    let dest = self.current.as_deref().unwrap_or(Path::new(".")).join(arg);
+                if arg.is_empty() {
+                    self.status_notice(app, "Destination required");
+                } else if let Some(dest) = self.resolve_command_path(arg) {
                     let paths = self.selected_paths();
-                    if paths.is_empty() { self.status_notice(app, "Nothing selected"); }
-                    else { self.complete_drop(app, paths, dest, verb == "move"); }
+                    if paths.is_empty() {
+                        self.status_notice(app, "Nothing selected");
+                    } else {
+                        self.complete_drop(app, paths, dest, verb == "move");
+                    }
+                } else {
+                    self.status_notice(app, &format!("{verb}: no current directory"));
                 }
             }
             "trash" => self.trash_selection(app),
@@ -3317,7 +3567,8 @@ impl Files {
                 if let Some(index) = self.cursor { self.open_entry(app, index); }
             }
             "properties" => {
-                if let Some(path) = self.selected_paths().first().cloned().or_else(|| self.current.clone()) {
+                let base = self.selected_paths().first().cloned().or_else(|| self.command_dir());
+                if let Some(path) = base {
                     self.prop_id = self.prop_id.wrapping_add(1).max(1);
                     if let Ok(wake) = self.wake_writer.try_clone() {
                         fs::spawn_properties(self.prop_sender.clone(), wake, self.prop_id, path);
@@ -3326,9 +3577,11 @@ impl Files {
                 }
             }
             "tabnew" => {
-                let path = if arg.is_empty() { self.current.clone().unwrap_or_else(crate::sys::home_dir) }
-                    else { self.current.as_deref().unwrap_or(Path::new(".")).join(arg) };
-                self.add_tab_at(app, path);
+                if let Some(path) = self.resolve_command_path(arg) {
+                    self.add_tab_at(app, path);
+                } else {
+                    self.status_notice(app, "tabnew: no current directory");
+                }
             }
             "tabclose" | "q" | "quit" => self.close_tab(app, self.active_tab),
             "tabonly" => {
@@ -3358,17 +3611,14 @@ impl Files {
                 _ => self.status_notice(app, "Unknown setting"),
             },
             "terminal" => {
-                #[cfg(windows)]
-                let program = std::env::var_os("TERMINAL").unwrap_or_else(|| "wt.exe".into());
-                #[cfg(not(windows))]
-                let program = std::env::var_os("TERMINAL").unwrap_or_else(|| "x-terminal-emulator".into());
-                let mut process = Command::new(program);
-                if let Some(dir) = self.current.as_deref().filter(|dir| dir.is_dir()) {
-                    process.current_dir(dir);
-                }
-                match process.spawn() {
+                self.default_apps = crate::default_apps::DefaultApps::load();
+                let cwd = self
+                    .command_dir()
+                    .filter(|dir| dir.is_dir())
+                    .unwrap_or_else(crate::sys::home_dir);
+                match self.default_apps.launch_terminal(&cwd) {
                     Ok(_) => self.status_notice(app, "Terminal opened"),
-                    Err(error) => self.status_notice(app, &format!("Cannot open terminal: {error}")),
+                    Err(error) => self.status_notice(app, &error),
                 }
             }
             _ => self.status_notice(app, "Unknown command"),
@@ -3444,7 +3694,7 @@ impl Files {
                 true
             }
             103 | 104 | 108 | 109 => false,
-            _ if !ctrl && !alt => evdev_char(code, shift).is_some_and(|ch| {
+            _ if !ctrl && !alt => self.text_char(code, shift).is_some_and(|ch| {
                 if let Some(picker) = self.picker.as_mut() {
                     inline_insert_char(&mut picker.name_edit, ch);
                 }
@@ -3473,7 +3723,7 @@ impl Files {
             }
             22 if ctrl => self.edit_text.clear(), // Ctrl+U
             _ if !ctrl && !alt => {
-                if let Some(ch) = evdev_char(code, shift) {
+                if let Some(ch) = self.text_char(code, shift) {
                     self.edit_text.push(ch);
                 }
             }
@@ -3691,7 +3941,27 @@ fn inline_move_word(edit: &mut InlineEdit, direction: isize, extend: bool) {
     inline_move_to(edit, pos as usize, extend);
 }
 
-pub(crate) fn evdev_char(code: u32, shift: bool) -> Option<char> {
+fn normalize_command_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !normalized.pop() && !path.is_absolute() {
+                    normalized.push("..");
+                }
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    if normalized.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        normalized
+    }
+}
+
+pub(crate) fn evdev_char(code: u32, shift: bool, caps: bool) -> Option<char> {
     let (plain, shifted) = match code {
         2 => ('1', '!'),
         3 => ('2', '@'),
@@ -3743,7 +4013,12 @@ pub(crate) fn evdev_char(code: u32, shift: bool) -> Option<char> {
         57 => (' ', ' '),
         _ => return None,
     };
-    Some(if shift { shifted } else { plain })
+    let use_shift = if plain.is_ascii_alphabetic() {
+        shift ^ caps
+    } else {
+        shift
+    };
+    Some(if use_shift { shifted } else { plain })
 }
 
 
@@ -3752,10 +4027,24 @@ mod tests {
     use super::*;
     #[test]
         fn evdev_text_mapping_supports_paths_and_shift() {
-        assert_eq!(evdev_char(53, false), Some('/'));
-        assert_eq!(evdev_char(53, true), Some('?'));
-        assert_eq!(evdev_char(20, true), Some('T'));
-        assert_eq!(evdev_char(43, false), Some('\\'));
-        assert_eq!(evdev_char(29, false), None);
+        assert_eq!(evdev_char(53, false, false), Some('/'));
+        assert_eq!(evdev_char(53, true, false), Some('?'));
+        assert_eq!(evdev_char(20, true, false), Some('T'));
+        assert_eq!(evdev_char(20, false, true), Some('T'));
+        assert_eq!(evdev_char(20, true, true), Some('t'));
+        assert_eq!(evdev_char(53, false, true), Some('/'));
+        assert_eq!(evdev_char(43, false, false), Some('\\'));
+        assert_eq!(evdev_char(29, false, false), None);
+    }
+    #[test]
+    fn command_paths_are_normalized_from_current_directory() {
+        assert_eq!(
+            normalize_command_path(Path::new("/home/user/docs/../projects/./rfiles")),
+            PathBuf::from("/home/user/projects/rfiles")
+        );
+        assert_eq!(
+            normalize_command_path(Path::new("/../..")),
+            PathBuf::from("/")
+        );
     }
 }

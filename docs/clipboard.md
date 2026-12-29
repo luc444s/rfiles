@@ -14,6 +14,6 @@ de un portapapeles Wayland del sistema.
 - Si el portapapeles está vacío o el archivo falta, se muestra
   `Clipboard is empty`.
 - El menú contextual (*Cut*/*Copy*/*Paste*) usa el mismo archivo compartido.
-- La ventana nueva se abre con `Ctrl+N` o *New Window* en el menú del fondo.
+- La ventana nueva se abre con *New Window* en el menú del fondo; `Ctrl+N` enfoca el sidebar de lugares.
 - El portapapeles no se sincroniza con aplicaciones externas todavía; para
   intercambio con otras apps se usa el drag-and-drop `text/uri-list`.

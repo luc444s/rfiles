@@ -112,8 +112,8 @@ fn compile_themes(out: &std::path::Path) {
 fn compile_font(out: &std::path::Path, name: &str, source: &str) {
     println!("cargo:rerun-if-changed={source}");
     let options = rgui_fontc::Options {
-        // Logical 12/14/16 at integer output scales 1 and 2.
-        sizes: vec![12, 14, 16, 24, 28, 32],
+        // Logical 12/13/14/16 at integer output scales 1 and 2.
+        sizes: vec![12, 13, 14, 16, 24, 26, 28, 32],
         chars: rgui_fontc::charset("latin").unwrap(),
         alpha: 4,
         replacement: '?',

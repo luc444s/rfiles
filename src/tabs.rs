@@ -53,6 +53,9 @@ impl Files {
     }
 
     fn prepare_tab_change(&mut self, app: &mut App) {
+        if self.sidebar_focus.take().is_some() {
+            app.request_repaint(self.layout.sidebar);
+        }
         self.vim.cancel();
         self.vim.command = None;
         self.vim.mode = crate::vim::Mode::Normal;

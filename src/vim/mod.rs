@@ -7,4 +7,4 @@ mod parser;
 
 pub(crate) use motion::destination;
 pub(crate) use parser::{Action, Mode, Vim};
-pub(crate) use keymap::{conventional_key, horizontal_arrow_motion};
+pub(crate) use keymap::conventional_key;
