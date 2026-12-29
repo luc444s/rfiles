@@ -1454,7 +1454,6 @@ fn draw_close(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout) {
         }
         let cx = rect.x + rect.w as i32 / 2;
         let cy = rect.y + rect.h as i32 / 2;
-        p.circle(cx - 14, cy - 14, 28, CLOSE_BG);
         match action {
             crate::titlebar::TitlebarAction::Minimize => {
                 p.fill(cx - 5, cy + 4, 10, 2, CLOSE_INK);
