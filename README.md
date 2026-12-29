@@ -29,7 +29,10 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux (Wayland an
   typed character starts a cancellable recursive scan in one short-lived worker
   thread, with match highlighting and result count. `Ctrl+P` opens a centered
   universal search modal across all drives with fuzzy matching, keyboard
-  navigation and direct open on click/Enter.
+  navigation and direct open inside rfiles on click/Enter. Results closest to
+  the home directory rank first; toggle locally with
+  `$XDG_CONFIG_HOME/rfiles/search_home_first` (`true` by default, `false`/`off`
+  to disable).
 - Internal drag-and-drop with ghost icon, drop onto folders or sidebar places,
   `Ctrl` to copy, multi-selection support.
 - Wayland drag-and-drop (`wl_data_device`) with `text/uri-list` both as source

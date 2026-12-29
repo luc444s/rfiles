@@ -1144,6 +1144,7 @@ pub(crate) struct Files {
     pub(crate) sort: SortKey,
     pub(crate) descending: bool,
     pub(crate) show_hidden: bool,
+    pub(crate) search_home_first: bool,
     pub(crate) selected: BTreeSet<usize>,
     pub(crate) anchor: Option<usize>,
     pub(crate) cursor: Option<usize>,

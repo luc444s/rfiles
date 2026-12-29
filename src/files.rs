@@ -2470,6 +2470,10 @@ impl Files {
             }
             return;
         }
+        if self.search.open && self.search.universal {
+            self.handle_universal_hover(app, x, y);
+            return;
+        }
         let mut open_submenu = None;
         let mut close_submenu = false;
         {
@@ -4034,6 +4038,10 @@ impl Files {
             return;
         }
         if self.menu.is_some() {
+            return;
+        }
+        if self.search.open && self.search.universal {
+            self.handle_universal_scroll(app, dy);
             return;
         }
         if self.layout.sidebar.contains(x, y) && !self.layout.settings_rect().contains(x, y) {

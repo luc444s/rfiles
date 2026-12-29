@@ -97,6 +97,19 @@ pub(crate) fn save_columns_preference(columns: ListColumns) -> io::Result<()> {
     write_preference("columns", &columns.encode())
 }
 
+/// Local ranking preference: closest-to-home matches first (enabled by default).
+pub(crate) fn load_search_home_first_preference() -> bool {
+    match preference_path("search_home_first")
+        .and_then(|path| fs::read_to_string(path).ok())
+    {
+        Some(text) => !matches!(
+            text.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "off" | "no"
+        ),
+        None => true,
+    }
+}
+
 fn preference_path(name: &str) -> Option<PathBuf> {
     let config = crate::sys::config_home().filter(|path| path.is_absolute())?;
     Some(config.join("rfiles").join(name))

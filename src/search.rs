@@ -8,7 +8,7 @@ use crate::view::{self, ViewMode};
 use crate::gui::App;
 use rgui_core::Rect;
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -171,20 +171,56 @@ impl Files {
         for ranked in &self.search.recursive.per_root {
             merged.extend_from_slice(ranked);
         }
-        let compare = |left: &rsearch::Ranked, right: &rsearch::Ranked| {
-            right
-                .score
-                .cmp(&left.score)
-                .then_with(|| left.index.cmp(&right.index))
-        };
         const TOP: usize = 512;
-        if merged.len() > TOP {
-            merged.select_nth_unstable_by(TOP, compare);
-            merged[..TOP].sort_unstable_by(compare);
-        } else {
-            merged.sort_unstable_by(compare);
+        if !self.search_home_first {
+            let compare = |left: &rsearch::Ranked, right: &rsearch::Ranked| {
+                right
+                    .score
+                    .cmp(&left.score)
+                    .then_with(|| left.index.cmp(&right.index))
+            };
+            if merged.len() > TOP {
+                merged.select_nth_unstable_by(TOP, compare);
+                merged[..TOP].sort_unstable_by(compare);
+            } else {
+                merged.sort_unstable_by(compare);
+            }
+            self.search.recursive.ranked = Arc::new(merged);
+            return;
         }
-        self.search.recursive.ranked = Arc::new(merged);
+        let home = crate::sys::home_dir();
+        let corpora = self.search.recursive.corpora.clone();
+        let mut keyed: Vec<((u8, u32), rsearch::Ranked)> = merged
+            .into_iter()
+            .map(|entry| {
+                let root_index = (entry.index >> 32) as usize;
+                let local = (entry.index & 0xffff_ffff) as usize;
+                let path = corpora
+                    .get(root_index)
+                    .and_then(|corpus| corpus.as_deref())
+                    .and_then(|corpus| corpus.path(local));
+                let closeness = path
+                    .as_deref()
+                    .map(|path| home_closeness(&home, path))
+                    .unwrap_or((u8::MAX, u32::MAX));
+                (closeness, entry)
+            })
+            .collect();
+        let compare = |left: &((u8, u32), rsearch::Ranked),
+                       right: &((u8, u32), rsearch::Ranked)| {
+            left.0
+                .cmp(&right.0)
+                .then_with(|| right.1.score.cmp(&left.1.score))
+                .then_with(|| left.1.index.cmp(&right.1.index))
+        };
+        if keyed.len() > TOP {
+            keyed.select_nth_unstable_by(TOP, compare);
+            keyed[..TOP].sort_unstable_by(compare);
+        } else {
+            keyed.sort_unstable_by(compare);
+        }
+        let ranked: Vec<rsearch::Ranked> = keyed.into_iter().map(|(_, entry)| entry).collect();
+        self.search.recursive.ranked = Arc::new(ranked);
     }
 
     fn schedule_recursive_search(&mut self, app: &mut App) {
@@ -702,6 +738,48 @@ impl Files {
         }
     }
 
+    pub(crate) fn handle_universal_hover(&mut self, app: &mut App, x: f64, y: f64) {
+        let modal = universal_rect(&self.layout);
+        if !modal.contains(x, y) {
+            return;
+        }
+        let rows = universal_rows_rect(modal);
+        if !rows.contains(x, y) {
+            return;
+        }
+        let offset = ((y as i32 - rows.y) / UNIVERSAL_ROW_H).max(0) as usize;
+        let row = self.search.universal_scroll + offset;
+        if row < self.search.recursive.ranked.len()
+            && self.search.universal_selected != row
+        {
+            self.search.universal_selected = row;
+            app.request_overlay_repaint();
+        }
+    }
+
+    pub(crate) fn handle_universal_scroll(&mut self, app: &mut App, dy: f64) {
+        let total = self.search.recursive.ranked.len();
+        let visible = self.universal_visible_rows();
+        let max_scroll = total.saturating_sub(visible);
+        let delta = if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 };
+        let next = if delta > 0 {
+            (self.search.universal_scroll + 1).min(max_scroll)
+        } else if delta < 0 {
+            self.search.universal_scroll.saturating_sub(1)
+        } else {
+            self.search.universal_scroll
+        };
+        if next != self.search.universal_scroll {
+            self.search.universal_scroll = next;
+            if self.search.universal_selected < next {
+                self.search.universal_selected = next;
+            } else if self.search.universal_selected >= next + visible {
+                self.search.universal_selected = next + visible - 1;
+            }
+            app.request_overlay_repaint();
+        }
+    }
+
     pub(crate) fn handle_universal_click(&mut self, app: &mut App, x: f64, y: f64) {
         let modal = universal_rect(&self.layout);
         if !modal.contains(x, y) {
@@ -762,6 +840,21 @@ impl Files {
     }
 }
 
+fn home_closeness(home: &Path, path: &Path) -> (u8, u32) {
+    if let Ok(relative) = path.strip_prefix(home) {
+        return (0, relative.components().count() as u32);
+    }
+    let home_components: Vec<_> = home.components().collect();
+    let path_components: Vec<_> = path.components().collect();
+    let common = home_components
+        .iter()
+        .zip(path_components.iter())
+        .take_while(|(left, right)| left == right)
+        .count();
+    let distance = home_components.len() + path_components.len() - common * 2;
+    (1, distance as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -781,5 +874,18 @@ mod tests {
             assert!(rows.x >= modal.x && rows.x + rows.w as i32 <= modal.x + modal.w as i32);
             assert!(rows.y + rows.h as i32 <= modal.y + modal.h as i32);
         }
+    }
+
+    #[test]
+    fn home_closeness_prioritizes_shallower_paths_under_home() {
+        let home = Path::new("/home/lucas");
+        let shallow = home_closeness(home, Path::new("/home/lucas/notes.txt"));
+        let deep = home_closeness(home, Path::new("/home/lucas/Projects/app/src/main.rs"));
+        let outside = home_closeness(home, Path::new("/etc/hosts"));
+        assert_eq!(shallow, (0, 1));
+        assert_eq!(deep, (0, 4));
+        assert_eq!(outside.0, 1);
+        assert!(shallow < deep);
+        assert!(deep < outside);
     }
 }

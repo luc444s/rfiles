@@ -331,6 +331,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sort: SortKey::Name,
         descending: false,
         show_hidden: false,
+        search_home_first: view::load_search_home_first_preference(),
         selected: BTreeSet::new(),
         anchor: None,
         cursor: None,
