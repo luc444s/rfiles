@@ -115,7 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("import") => {
             let source = args.next().ok_or(
-                "usage: rgui-iconc import DIR --license FILE [--license-id ID] [--theme NAME] [--size N] [--scale N]",
+                "usage: rgui-iconc import PATH --license FILE [--license-id ID] [--theme NAME] [--size N] [--scale N]",
             )?;
             let (mut theme, mut license, mut license_id) = (None, None, None);
             let (mut size, mut scale) = (48u32, 1u32);
@@ -130,7 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             let license = license.ok_or("import requires --license FILE")?;
-            let path = rgui_iconc::importer::import_directory(
+            let path = rgui_iconc::importer::import_path(
                 Path::new(&source),
                 theme.as_deref(),
                 Path::new(&license),
