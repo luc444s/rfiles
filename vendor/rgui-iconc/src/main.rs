@@ -57,6 +57,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("valid provisional RPACK: {} icons", pack.len());
             Ok(())
         }
+        Some("detect") => {
+            if args.next().is_some() {
+                return Err("usage: rgui-iconc detect".into());
+            }
+            for theme in
+                rgui_iconc::freedesktop::detect_in(&rgui_iconc::freedesktop::system_icon_roots())
+            {
+                println!("{}\t{}", theme.name, theme.path.display());
+            }
+            Ok(())
+        }
         _ => rgui_iconc::compile_directory(),
     }
 }

@@ -2,6 +2,8 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
+    fs,
+    path::{Path, PathBuf},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -57,6 +59,75 @@ pub struct ThemeIndex {
     pub hidden: bool,
     pub example: Option<String>,
     pub directories: Vec<IconDirectory>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DetectedTheme {
+    pub path: PathBuf,
+    pub name: String,
+    pub hidden: bool,
+}
+
+/// Enumerate only immediate theme directories, reading index.theme on demand.
+pub fn detect_in(roots: &[PathBuf]) -> Vec<DetectedTheme> {
+    let mut found = Vec::new();
+    let mut paths = BTreeSet::new();
+    for root in roots {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.take(4096).flatten() {
+            let path = entry.path();
+            if !path.is_dir() || !paths.insert(path.clone()) {
+                continue;
+            }
+            let index_path = path.join("index.theme");
+            let Ok(meta) = fs::metadata(&index_path) else {
+                continue;
+            };
+            if !meta.is_file() || meta.len() > 256 * 1024 {
+                continue;
+            }
+            let Ok(contents) = fs::read_to_string(index_path) else {
+                continue;
+            };
+            let Ok(theme) = ThemeIndex::parse(&contents) else {
+                continue;
+            };
+            found.push(DetectedTheme {
+                path,
+                name: theme.name,
+                hidden: theme.hidden,
+            });
+        }
+    }
+    found
+}
+
+/// FreeDesktop search roots; this does not enumerate them until `detect_in`.
+pub fn system_icon_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if let Some(home) = &home {
+        roots.push(home.join(".icons"));
+    }
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .filter(|value| Path::new(value).is_absolute())
+        .map(PathBuf::from)
+        .or_else(|| home.map(|home| home.join(".local/share")));
+    if let Some(data_home) = data_home {
+        roots.push(data_home.join("icons"));
+    }
+    let dirs = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    for path in std::env::split_paths(&dirs) {
+        if path.is_absolute() {
+            roots.push(path.join("icons"));
+        }
+    }
+    roots.push(PathBuf::from("/usr/share/pixmaps"));
+    roots
 }
 
 fn names(input: &str) -> Vec<String> {
@@ -199,6 +270,30 @@ impl ThemeIndex {
             .iter()
             .min_by_key(|entry| (u8::from(entry.scale != scale), entry.distance(size, scale)))
     }
+
+    /// Resolve only an SVG declared by this theme; never follow an alias
+    /// outside the theme root. Raster-only icons are left for fallbacks.
+    pub fn resolve_svg(&self, root: &Path, icon: &str, size: u32, scale: u32) -> Option<PathBuf> {
+        if icon.is_empty() || !safe_component(icon) || icon.contains('/') {
+            return None;
+        }
+        let root = root.canonicalize().ok()?;
+        let mut dirs: Vec<_> = self.directories.iter().collect();
+        dirs.sort_by_key(|entry| (u8::from(entry.scale != scale), entry.distance(size, scale)));
+        for directory in dirs {
+            let candidate = root.join(&directory.path).join(format!("{icon}.svg"));
+            let Ok(actual) = candidate.canonicalize() else {
+                continue;
+            };
+            if !actual.starts_with(&root) {
+                continue;
+            }
+            if fs::metadata(&actual).is_ok_and(|meta| meta.is_file() && meta.len() <= 256 * 1024) {
+                return Some(actual);
+            }
+        }
+        None
+    }
 }
 
 /// Order declared inheritance depth-first, finally hicolor; cycles terminate.
@@ -266,5 +361,47 @@ mod tests {
             })
         });
         assert_eq!(chain, ["one", "two", "hicolor"]);
+    }
+
+    #[test]
+    fn detection_looks_only_at_immediate_valid_theme_metadata() {
+        let root =
+            PathBuf::from("/tmp/opencode").join(format!("rgui-detect-test-{}", std::process::id()));
+        let theme = root.join("example");
+        fs::create_dir_all(&theme).unwrap();
+        fs::write(theme.join("index.theme"), SAMPLE).unwrap();
+        let found = detect_in(&[root.clone()]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "Demo");
+        fs::remove_file(theme.join("index.theme")).unwrap();
+        fs::remove_dir(theme).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn resolver_uses_declared_directory_and_rejects_escape() {
+        let root = PathBuf::from("/tmp/opencode")
+            .join(format!("rgui-resolve-test-{}", std::process::id()));
+        let declared = root.join("16x16/apps");
+        fs::create_dir_all(&declared).unwrap();
+        let icon = declared.join("folder.svg");
+        fs::write(&icon, "<svg></svg>").unwrap();
+        let theme = ThemeIndex::parse(SAMPLE).unwrap();
+        assert_eq!(
+            theme.resolve_svg(&root, "folder", 16, 1),
+            Some(icon.clone())
+        );
+        assert!(theme.resolve_svg(&root, "../folder", 16, 1).is_none());
+        #[cfg(unix)]
+        {
+            let alias = declared.join("outside.svg");
+            std::os::unix::fs::symlink("/etc/passwd", &alias).unwrap();
+            assert!(theme.resolve_svg(&root, "outside", 16, 1).is_none());
+            fs::remove_file(alias).unwrap();
+        }
+        fs::remove_file(icon).unwrap();
+        fs::remove_dir(declared).unwrap();
+        fs::remove_dir(root.join("16x16")).unwrap();
+        fs::remove_dir(root).unwrap();
     }
 }
