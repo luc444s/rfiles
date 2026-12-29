@@ -842,7 +842,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
             l.sidebar.y,
             l.sidebar.w as i32,
             l.sidebar.h as i32,
-            SIDE_BG,
+            LIST_BG,
         );
         p.fill(
             l.sidebar.x + l.sidebar.w as i32 - 1,
@@ -867,7 +867,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
             l.status.y,
             l.status.w as i32,
             l.status.h as i32,
-            STATUS_BG,
+            LIST_BG,
         );
         p.fill(0, l.status.y, l.width, 1, BORDER);
     }
