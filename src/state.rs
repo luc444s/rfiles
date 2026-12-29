@@ -1154,6 +1154,7 @@ pub(crate) struct Files {
     pub(crate) edit_text: String,
     pub(crate) inline_edit: Option<InlineEdit>,
     pub(crate) pending_inline_edit: Option<PathBuf>,
+    pub(crate) pending_select_path: Option<PathBuf>,
     pub(crate) error: Option<String>,
     pub(crate) notice: Option<String>,
     pub(crate) loading: bool,

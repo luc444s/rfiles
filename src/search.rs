@@ -689,17 +689,15 @@ impl Files {
         self.close_universal_search(app);
         if is_dir {
             self.navigate(app, path, Action::Normal);
+        } else if let Some(parent) = path.parent().map(|p| p.to_path_buf()) {
+            self.pending_select_path = Some(path);
+            self.navigate(app, parent, Action::Normal);
+            self.notice = Some(format!("Selected {name}"));
+            self.error = None;
+            app.request_repaint(self.layout.status);
         } else {
-            match crate::files::open_with_default(&path) {
-                Ok(()) => {
-                    self.error = None;
-                    self.notice = Some(format!("Opened {name}"));
-                }
-                Err(error) => {
-                    self.error = Some(format!("Cannot open {name}: {error}"));
-                    self.notice = None;
-                }
-            }
+            self.error = Some(format!("Cannot locate folder for {name}"));
+            self.notice = None;
             app.request_repaint(self.layout.status);
         }
     }

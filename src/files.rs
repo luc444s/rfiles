@@ -1209,6 +1209,16 @@ impl Files {
                 }
                 self.invalidate_thumbnails(true);
                 self.sync_thumbnails(app);
+                if let Some(target) = self.pending_select_path.take() {
+                    if let Some(row) = (0..self.view_len()).find(|row| {
+                        self.view_path(*row).as_deref() == Some(target.as_path())
+                    }) {
+                        self.select_single(row);
+                        self.ensure_visible(app, row);
+                        self.sync_thumbnails(app);
+                        self.selection_changed(app);
+                    }
+                }
                 if let Some(target) = self.pending_inline_edit.take() {
                     if let Some(row) = (0..self.view_len()).find(|row| {
                         self.view_path(*row).as_deref() == Some(target.as_path())

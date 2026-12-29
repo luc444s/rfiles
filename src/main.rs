@@ -341,6 +341,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         edit_text: String::new(),
         inline_edit: None,
         pending_inline_edit: None,
+        pending_select_path: None,
         error: None,
         notice: None,
         loading: false,
