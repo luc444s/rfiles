@@ -2283,6 +2283,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
     }
     let clip = settings::content_clip_rect(r);
+    p.fill(clip.x, clip.y, 1, clip.h as i32, BORDER);
     let scale = p.scale;
     let saved_region_y = p.region.y;
     p.canvas.clip(Rect::new(
