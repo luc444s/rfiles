@@ -1,13 +1,27 @@
+fn parse_hex_color(value: &str) -> Result<rgui_core::Color, Box<dyn std::error::Error>> {
+    let hex = value.strip_prefix('#').ok_or("color must be #rrggbb")?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("color must be #rrggbb".into());
+    }
+    let rgb = u32::from_str_radix(hex, 16)?;
+    Ok(rgui_core::Color::rgb(
+        (rgb >> 16) as u8,
+        (rgb >> 8) as u8,
+        rgb as u8,
+    ))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::{env, fs, path::Path};
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("compile") => {
             let directory = args.next().ok_or(
-                "usage: rgui-iconc compile DIR --license FILE [--license-id ID] [--title NAME] [--size N] [--scale N] -o OUT.rpack",
+                "usage: rgui-iconc compile DIR --license FILE [--license-id ID] [--title NAME] [--size N] [--scale N] [--current-color #rrggbb] -o OUT.rpack",
             )?;
             let (mut output, mut license, mut license_id, mut title) = (None, None, None, None);
             let (mut size, mut scale) = (48u16, 1u16);
+            let mut current_color = rgui_core::Color::rgb(0, 0, 0);
             while let Some(option) = args.next() {
                 match option.as_str() {
                     "-o" => output = Some(args.next().ok_or("missing output")?),
@@ -16,6 +30,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "--title" => title = Some(args.next().ok_or("missing title")?),
                     "--size" => size = args.next().ok_or("missing size")?.parse()?,
                     "--scale" => scale = args.next().ok_or("missing scale")?.parse()?,
+                    "--current-color" => {
+                        current_color =
+                            parse_hex_color(&args.next().ok_or("missing current color")?)?;
+                    }
                     _ => return Err(format!("unknown compile option: {option}").into()),
                 }
             }
@@ -47,6 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .ok_or("invalid icon name")?;
                 sources.push((name, fs::read_to_string(path)?));
             }
+            sources.sort_by(|left, right| left.0.cmp(right.0));
             let refs: Vec<_> = sources
                 .iter()
                 .map(|(name, svg)| (*name, svg.as_str()))
@@ -69,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .license_text(rgui_iconc::install::read_license_text(Path::new(&license))?);
             metadata.size = size;
             metadata.scale = scale;
-            let bytes = rgui_iconc::compile_pack_with(&refs, &[], &metadata)?;
+            let bytes = rgui_iconc::compile_pack_with_color(&refs, &[], &metadata, current_color)?;
             fs::write(Path::new(&output), bytes)?;
             eprintln!("RPACK v2 (beta) written with embedded viewBox, size and license");
             Ok(())

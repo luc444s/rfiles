@@ -19,17 +19,22 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
     let name_end = tag.find(char::is_whitespace).unwrap_or(tag.len());
     let name = &tag[..name_end];
     let allowed: &[&str] = match name {
-        "svg" => &["xmlns", "viewBox", "width", "height"],
-        "g" => &["fill"],
+        "svg" => &[
+            "xmlns", "viewBox", "width", "height", "version", "fill", "class",
+        ],
+        "g" => &["fill", "class"],
         "path" => &[
             "d",
             "fill",
             "fill-opacity",
+            "fill-rule",
             "stroke",
             "stroke-width",
             "stroke-linecap",
             "stroke-linejoin",
             "opacity",
+            "class",
+            "transform",
         ],
         "rect" => &[
             "x",
@@ -37,9 +42,13 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
             "width",
             "height",
             "rx",
+            "ry",
             "fill",
             "fill-opacity",
+            "fill-rule",
             "opacity",
+            "class",
+            "transform",
         ],
         "circle" => &[
             "cx",
@@ -47,10 +56,13 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
             "r",
             "fill",
             "fill-opacity",
+            "fill-rule",
             "stroke",
             "stroke-width",
             "stroke-dasharray",
             "opacity",
+            "class",
+            "transform",
         ],
         _ => return Err(format!("unsupported SVG element: {name}").into()),
     };
@@ -82,6 +94,7 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
                 | "width"
                 | "height"
                 | "rx"
+                | "ry"
                 | "cx"
                 | "cy"
                 | "r"
@@ -91,6 +104,9 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
         ) && !value.parse::<f32>().is_ok_and(f32::is_finite)
         {
             return Err(format!("invalid SVG numeric attribute: {key}").into());
+        }
+        if key == "fill-rule" && !matches!(value, "evenodd" | "nonzero") {
+            return Err("unsupported SVG fill-rule".into());
         }
         if key == "viewBox" {
             let values: Vec<f32> = value
@@ -112,10 +128,30 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
 }
 
 fn attr<'a>(tag: &'a str, key: &str) -> Option<&'a str> {
-    let pattern = format!("{key}=\"");
-    let from = tag.find(&pattern)? + pattern.len();
-    let to = from + tag[from..].find('"')?;
-    Some(&tag[from..to])
+    let mut from = 0;
+    while let Some(offset) = tag[from..].find(key) {
+        let start = from + offset;
+        let boundary = start == 0
+            || tag[..start]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace);
+        from = start + key.len();
+        if !boundary {
+            continue;
+        }
+        let rest = tag[from..].trim_start();
+        let Some(rest) = rest.strip_prefix('=') else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let Some(rest) = rest.strip_prefix('"') else {
+            continue;
+        };
+        let end = rest.find('"')?;
+        return Some(&rest[..end]);
+    }
+    None
 }
 
 fn number(tag: &str, name: &str, default: f32) -> f32 {
@@ -124,26 +160,191 @@ fn number(tag: &str, name: &str, default: f32) -> f32 {
         .unwrap_or(default)
 }
 
-fn color(tag: &str, group: Option<&str>, name: &str) -> Result<Option<Color>, Box<dyn Error>> {
+fn color(
+    tag: &str,
+    group: Option<&str>,
+    name: &str,
+    current_color: Color,
+) -> Result<Option<Color>, Box<dyn Error>> {
     let Some(hex) = attr(tag, name).or(group) else {
         return Ok(None);
     };
     if hex == "none" {
         return Ok(None);
     }
-    let hex = hex.strip_prefix('#').ok_or("unsupported color syntax")?;
-    if hex.len() != 6 {
-        return Err("only #rrggbb colors are supported".into());
-    }
-    let rgb = u32::from_str_radix(hex, 16)?;
     let opacity = number(tag, &format!("{name}-opacity"), 1.0) * number(tag, "opacity", 1.0);
     let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if hex.eq_ignore_ascii_case("currentColor") {
+        return Ok(Some(Color::rgba(
+            current_color.r,
+            current_color.g,
+            current_color.b,
+            alpha,
+        )));
+    }
+    let hex = hex.strip_prefix('#').ok_or("unsupported color syntax")?;
+    if hex.len() != 6 {
+        return Err("only #rrggbb colors or currentColor are supported".into());
+    }
+    let rgb = u32::from_str_radix(hex, 16)?;
     Ok(Some(Color::rgba(
         (rgb >> 16) as u8,
         (rgb >> 8) as u8,
         rgb as u8,
         alpha,
     )))
+}
+
+#[derive(Clone, Copy)]
+struct Affine {
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    e: f32,
+    f: f32,
+}
+
+impl Affine {
+    fn identity() -> Self {
+        Self {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: 0.0,
+            f: 0.0,
+        }
+    }
+    fn multiply(self, other: Self) -> Self {
+        Self {
+            a: self.a * other.a + self.c * other.b,
+            b: self.b * other.a + self.d * other.b,
+            c: self.a * other.c + self.c * other.d,
+            d: self.b * other.c + self.d * other.d,
+            e: self.a * other.e + self.c * other.f + self.e,
+            f: self.b * other.e + self.d * other.f + self.f,
+        }
+    }
+    fn point(self, x: f32, y: f32) -> (f32, f32) {
+        (
+            self.a * x + self.c * y + self.e,
+            self.b * x + self.d * y + self.f,
+        )
+    }
+    fn apply_edges(self, edges: &mut [(f32, f32, f32, f32)]) {
+        for edge in edges {
+            let (ax, ay) = self.point(edge.0, edge.1);
+            let (bx, by) = self.point(edge.2, edge.3);
+            *edge = (ax, ay, bx, by);
+        }
+    }
+    fn axis_aligned(self) -> bool {
+        const EPS: f32 = 1e-5;
+        (self.b.abs() < EPS && self.c.abs() < EPS) || (self.a.abs() < EPS && self.d.abs() < EPS)
+    }
+}
+
+fn parse_transform(tag: &str) -> Result<Option<Affine>, Box<dyn Error>> {
+    let Some(text) = attr(tag, "transform") else {
+        return Ok(None);
+    };
+    let mut transform = Affine::identity();
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let open = rest.find('(').ok_or("malformed SVG transform")?;
+        let name = rest[..open].trim();
+        let close = rest[open + 1..]
+            .find(')')
+            .ok_or("unterminated SVG transform")?;
+        let values: Vec<f32> = rest[open + 1..open + 1 + close]
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .filter(|part| !part.is_empty())
+            .map(|part| part.parse::<f32>())
+            .collect::<Result<_, _>>()?;
+        if !values.iter().all(|value| value.is_finite()) {
+            return Err("non-finite SVG transform".into());
+        }
+        let next = match (name, values.as_slice()) {
+            ("matrix", &[a, b, c, d, e, f]) => Affine { a, b, c, d, e, f },
+            ("translate", &[tx]) => Affine {
+                a: 1.0,
+                b: 0.0,
+                c: 0.0,
+                d: 1.0,
+                e: tx,
+                f: 0.0,
+            },
+            ("translate", &[tx, ty]) => Affine {
+                a: 1.0,
+                b: 0.0,
+                c: 0.0,
+                d: 1.0,
+                e: tx,
+                f: ty,
+            },
+            ("scale", &[sx]) => Affine {
+                a: sx,
+                b: 0.0,
+                c: 0.0,
+                d: sx,
+                e: 0.0,
+                f: 0.0,
+            },
+            ("scale", &[sx, sy]) => Affine {
+                a: sx,
+                b: 0.0,
+                c: 0.0,
+                d: sy,
+                e: 0.0,
+                f: 0.0,
+            },
+            ("rotate", &[degrees]) => {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                Affine {
+                    a: cos,
+                    b: sin,
+                    c: -sin,
+                    d: cos,
+                    e: 0.0,
+                    f: 0.0,
+                }
+            }
+            ("rotate", &[degrees, cx, cy]) => {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let rotation = Affine {
+                    a: cos,
+                    b: sin,
+                    c: -sin,
+                    d: cos,
+                    e: 0.0,
+                    f: 0.0,
+                };
+                let to_origin = Affine {
+                    a: 1.0,
+                    b: 0.0,
+                    c: 0.0,
+                    d: 1.0,
+                    e: -cx,
+                    f: -cy,
+                };
+                let back = Affine {
+                    a: 1.0,
+                    b: 0.0,
+                    c: 0.0,
+                    d: 1.0,
+                    e: cx,
+                    f: cy,
+                };
+                back.multiply(rotation).multiply(to_origin)
+            }
+            _ => return Err("unsupported SVG transform".into()),
+        };
+        transform = transform.multiply(next);
+        rest = rest[open + 1 + close + 1..]
+            .trim_start_matches(|c: char| c == ',' || c.is_whitespace());
+    }
+    Ok(Some(transform))
 }
 
 fn color_source(color: Color) -> String {
@@ -155,8 +356,14 @@ fn color_source(color: Color) -> String {
 
 /// Compile once and borrow each native geometry operation for either output.
 /// On error the callback may have received earlier operations: discard them.
-pub fn compile_with(
+pub fn compile_with(source: &str, emit: impl FnMut(IconOp<'_>)) -> Result<usize, Box<dyn Error>> {
+    compile_with_color(source, Color::rgb(0, 0, 0), emit)
+}
+
+/// Compile with an explicit color for SVG `currentColor` fills/strokes.
+pub fn compile_with_color(
     source: &str,
+    current_color: Color,
     mut emit: impl FnMut(IconOp<'_>),
 ) -> Result<usize, Box<dyn Error>> {
     if source.len() > MAX_SVG_BYTES
@@ -169,7 +376,9 @@ pub fn compile_with(
     for chunk in source.split('<').skip(1) {
         let tag = chunk.split_once('>').ok_or("unclosed tag")?.0;
         validate_tag(tag)?;
-        if tag.starts_with("/g") {
+        if tag.starts_with("svg ") {
+            group_fill = attr(tag, "fill");
+        } else if tag.starts_with("/g") {
             group_fill = None;
         } else if tag.starts_with("g ") {
             group_fill = attr(tag, "fill");
@@ -186,7 +395,11 @@ pub fn compile_with(
             {
                 return Err("empty or unsupported SVG path".into());
             }
-            if let Some(fill) = color(tag, group_fill, "fill")? {
+            let transform = parse_transform(tag)?;
+            if let Some(transform) = transform {
+                transform.apply_edges(&mut edges);
+            }
+            if let Some(fill) = color(tag, group_fill, "fill", current_color)? {
                 emit(IconOp::Path {
                     edges: &edges,
                     fill: true,
@@ -195,7 +408,7 @@ pub fn compile_with(
                 });
                 count += 1;
             }
-            if let Some(stroke) = color(tag, None, "stroke")? {
+            if let Some(stroke) = color(tag, None, "stroke", current_color)? {
                 emit(IconOp::Path {
                     edges: &edges,
                     fill: false,
@@ -205,31 +418,105 @@ pub fn compile_with(
                 count += 1;
             }
         } else if tag.starts_with("rect ") {
-            if let Some(fill) = color(tag, group_fill, "fill")? {
-                emit(IconOp::Rect {
-                    x: number(tag, "x", 0.0),
-                    y: number(tag, "y", 0.0),
-                    w: number(tag, "width", 0.0),
-                    h: number(tag, "height", 0.0),
-                    r: number(tag, "rx", 0.0),
-                    color: fill,
-                });
+            let transform = parse_transform(tag)?;
+            if let Some(fill) = color(tag, group_fill, "fill", current_color)? {
+                let x = number(tag, "x", 0.0);
+                let y = number(tag, "y", 0.0);
+                let w = number(tag, "width", 0.0);
+                let h = number(tag, "height", 0.0);
+                let r = number(tag, "rx", 0.0);
+                match transform {
+                    None => emit(IconOp::Rect {
+                        x,
+                        y,
+                        w,
+                        h,
+                        r,
+                        color: fill,
+                    }),
+                    Some(transform) if transform.axis_aligned() => {
+                        let corners = [
+                            transform.point(x, y),
+                            transform.point(x + w, y),
+                            transform.point(x + w, y + h),
+                            transform.point(x, y + h),
+                        ];
+                        let min_x = corners.iter().map(|v| v.0).fold(f32::INFINITY, f32::min);
+                        let max_x = corners
+                            .iter()
+                            .map(|v| v.0)
+                            .fold(f32::NEG_INFINITY, f32::max);
+                        let min_y = corners.iter().map(|v| v.1).fold(f32::INFINITY, f32::min);
+                        let max_y = corners
+                            .iter()
+                            .map(|v| v.1)
+                            .fold(f32::NEG_INFINITY, f32::max);
+                        emit(IconOp::Rect {
+                            x: min_x,
+                            y: min_y,
+                            w: max_x - min_x,
+                            h: max_y - min_y,
+                            r,
+                            color: fill,
+                        });
+                    }
+                    Some(transform) => {
+                        let corners = [
+                            transform.point(x, y),
+                            transform.point(x + w, y),
+                            transform.point(x + w, y + h),
+                            transform.point(x, y + h),
+                        ];
+                        let edges = [
+                            (corners[0].0, corners[0].1, corners[1].0, corners[1].1),
+                            (corners[1].0, corners[1].1, corners[2].0, corners[2].1),
+                            (corners[2].0, corners[2].1, corners[3].0, corners[3].1),
+                            (corners[3].0, corners[3].1, corners[0].0, corners[0].1),
+                        ];
+                        emit(IconOp::Path {
+                            edges: &edges,
+                            fill: true,
+                            width: 0.0,
+                            color: fill,
+                        });
+                    }
+                }
                 count += 1;
             }
         } else if tag.starts_with("circle ") {
             let cx = number(tag, "cx", 0.0);
             let cy = number(tag, "cy", 0.0);
             let radius = number(tag, "r", 0.0);
-            if let Some(fill) = color(tag, group_fill, "fill")? {
-                emit(IconOp::Circle {
-                    x: cx,
-                    y: cy,
-                    r: radius,
-                    color: fill,
-                });
+            let transform = parse_transform(tag)?;
+            if let Some(fill) = color(tag, group_fill, "fill", current_color)? {
+                if let Some(transform) = transform {
+                    let mut edges = Vec::new();
+                    for i in 0..32 {
+                        let a = i as f32 * std::f32::consts::TAU / 32.0;
+                        let b = (i + 1) as f32 * std::f32::consts::TAU / 32.0;
+                        let (ax, ay) =
+                            transform.point(cx + radius * a.cos(), cy + radius * a.sin());
+                        let (bx, by) =
+                            transform.point(cx + radius * b.cos(), cy + radius * b.sin());
+                        edges.push((ax, ay, bx, by));
+                    }
+                    emit(IconOp::Path {
+                        edges: &edges,
+                        fill: true,
+                        width: 0.0,
+                        color: fill,
+                    });
+                } else {
+                    emit(IconOp::Circle {
+                        x: cx,
+                        y: cy,
+                        r: radius,
+                        color: fill,
+                    });
+                }
                 count += 1;
             }
-            if let Some(stroke) = color(tag, None, "stroke")? {
+            if let Some(stroke) = color(tag, None, "stroke", current_color)? {
                 let mut edges = Vec::new();
                 for i in 0..48 {
                     let a = i as f32 * std::f32::consts::TAU / 48.0;
@@ -248,6 +535,9 @@ pub fn compile_with(
                         let angle = (ay - cy).atan2(ax - cx).rem_euclid(std::f32::consts::TAU);
                         ((angle * radius) % 14.0) < 10.0
                     });
+                }
+                if let Some(transform) = transform {
+                    transform.apply_edges(&mut edges);
                 }
                 emit(IconOp::Path {
                     edges: &edges,
@@ -436,6 +726,29 @@ mod tests {
     }
 
     #[test]
+    fn compiles_current_color_class_fill_rule_and_rect_transform() {
+        let source = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-align-top" viewBox="0 0 16 16"><rect width="4" height="12" rx="1" transform="matrix(1 0 0 -1 6 15)"/><path fill-rule="evenodd" d="M0 0Q2 4 4 0T8 0Z"/></svg>"##;
+        let mut count = 0;
+        compile_with_color(source, Color::rgb(0x2e, 0x34, 0x36), |op| {
+            count += 1;
+            match op {
+                IconOp::Rect {
+                    x, y, w, h, color, ..
+                } => {
+                    assert_eq!((x, y, w, h), (6.0, 3.0, 4.0, 12.0));
+                    assert_eq!(color, Color::rgb(0x2e, 0x34, 0x36));
+                }
+                IconOp::Path { color, .. } => {
+                    assert_eq!(color, Color::rgb(0x2e, 0x34, 0x36));
+                }
+                _ => panic!("unexpected op"),
+            }
+        })
+        .unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
     fn refuses_unsupported_or_external_svg_instead_of_dropping_it() {
         for source in [
             r#"<svg><script>alert(1)</script><rect width="2" height="2"/></svg>"#,
@@ -443,7 +756,6 @@ mod tests {
             r#"<svg><rect transform="translate(3)" width="2" height="2"/></svg>"#,
             r#"<svg><rect width="2" height="2" style="fill:red"/></svg>"#,
             r#"<svg><rect width="2" height="2" fill="&entity;"/></svg>"#,
-            r##"<svg><path d="M0 0L1 1 T2 2" fill="#ffffff"/></svg>"##,
             r##"<svg><path d="M0 0L1" fill="#ffffff"/></svg>"##,
         ] {
             assert!(compile_file(source).is_err(), "{source}");

@@ -1,5 +1,6 @@
 //! Bounded RPACK v2 writer; shares the native SVG -> IconOp compiler.
-use crate::{compile_with, svg_view_box};
+use crate::{compile_with_color, svg_view_box};
+use rgui_core::Color;
 use rgui_draw::icon::IconOp;
 use rgui_icons::{
     ALIAS, GEOMETRY, HEADER, ICON, MAGIC, MAX_ALIASES, MAX_BYTES, MAX_EDGES, MAX_GEOMETRIES,
@@ -159,6 +160,16 @@ pub fn compile_pack_with(
     aliases: &[(&str, &str)],
     metadata: &PackMetadata,
 ) -> Result<Vec<u8>> {
+    compile_pack_with_color(sources, aliases, metadata, Color::rgb(0, 0, 0))
+}
+
+/// Like `compile_pack_with`, with an explicit color for SVG `currentColor`.
+pub fn compile_pack_with_color(
+    sources: &[(&str, &str)],
+    aliases: &[(&str, &str)],
+    metadata: &PackMetadata,
+    current_color: Color,
+) -> Result<Vec<u8>> {
     if sources.is_empty() || sources.len() > MAX_ICONS {
         return Err("invalid icon count".into());
     }
@@ -203,7 +214,7 @@ pub fn compile_pack_with(
             let mut bytes = Vec::new();
             let mut oversized = false;
             let mut extents = None;
-            let count = compile_with(svg, |op| {
+            let count = compile_with_color(svg, current_color, |op| {
                 if let IconOp::Path { edges, .. } = op {
                     if edges.len() > MAX_EDGES {
                         oversized = true;

@@ -270,6 +270,7 @@ pub fn parse_path_checked(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) 
     let mut current = (0.0f32, 0.0f32);
     let mut subpath = (0.0f32, 0.0f32);
     let mut last_cubic: Option<(f32, f32)> = None;
+    let mut last_quadratic: Option<(f32, f32)> = None;
     while let Some(byte) = reader.peek() {
         if byte.is_ascii_alphabetic() {
             command = Some(byte);
@@ -288,6 +289,9 @@ pub fn parse_path_checked(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) 
         let upper = cmd.to_ascii_uppercase();
         if upper != b'S' {
             last_cubic = None;
+        }
+        if upper != b'T' {
+            last_quadratic = None;
         }
         let base = current;
         let read_point = |reader: &mut Reader<'_>| -> Option<(f32, f32)> {
@@ -423,6 +427,29 @@ pub fn parse_path_checked(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) 
                     prev = point;
                 }
                 current = end;
+                last_quadratic = Some(control);
+            }
+            b'T' => {
+                let Some(end) = read_point(&mut reader) else {
+                    return false;
+                };
+                let control = last_quadratic.map_or(current, |control| {
+                    (2.0 * current.0 - control.0, 2.0 * current.1 - control.1)
+                });
+                let start = current;
+                let mut prev = start;
+                for step in 1..=12 {
+                    let t = step as f32 / 12.0;
+                    let u = 1.0 - t;
+                    let point = (
+                        u * u * start.0 + 2.0 * u * t * control.0 + t * t * end.0,
+                        u * u * start.1 + 2.0 * u * t * control.1 + t * t * end.1,
+                    );
+                    segments.push((prev.0, prev.1, point.0, point.1));
+                    prev = point;
+                }
+                current = end;
+                last_quadratic = Some(control);
             }
             b'A' => {
                 let Some(rx) = reader.number() else {
