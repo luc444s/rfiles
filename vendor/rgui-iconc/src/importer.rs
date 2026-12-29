@@ -69,6 +69,7 @@ pub fn import_directory(
     source: &Path,
     theme: Option<&str>,
     license: &Path,
+    license_id: Option<&str>,
     size: u32,
     scale: u32,
     target_root: &Path,
@@ -78,7 +79,22 @@ pub fn import_directory(
         .file_name()
         .and_then(|part| part.to_str())
         .ok_or("invalid theme name")?;
-    let bytes = compile_theme(&root, size, scale)?;
+    if name.len() > 128
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+    {
+        return Err("invalid installable theme name".into());
+    }
+    let license_text = install::read_license_text(license)?;
+    let license_id = license_id.map(str::to_owned).or_else(|| {
+        license
+            .file_name()
+            .and_then(|part| part.to_str())
+            .map(str::to_owned)
+    });
+    let license_id = license_id.ok_or("invalid license identifier")?;
+    let bytes = compile_theme(&root, size, scale, &license_id, &license_text)?;
     fs::create_dir_all(target_root)?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let pending = target_root.join(format!(".import-{}-{stamp}.rpack", std::process::id()));
@@ -132,17 +148,17 @@ mod tests {
             &root,
             Some("dark"),
             &license,
+            Some("CC0-1.0"),
             48,
             1,
             &root.join("installed"),
         )
         .unwrap();
-        assert_eq!(
-            rgui_icons::IconPack::open(installed.join("icons.rpack"))
-                .unwrap()
-                .len(),
-            1
-        );
+        let pack = rgui_icons::IconPack::open(installed.join("icons.rpack")).unwrap();
+        assert_eq!(pack.len(), 1);
+        assert_eq!(pack.title(), "Example");
+        assert_eq!(pack.license(), "CC0-1.0");
+        assert_eq!(pack.license_text(), Some("License for both variants"));
         assert!(!root.join("installed").join("light").exists());
         fs::remove_dir_all(root).unwrap();
     }

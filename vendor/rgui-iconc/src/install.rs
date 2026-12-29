@@ -92,6 +92,19 @@ fn publish(_: &Path, _: &Path) -> io::Result<()> {
     ))
 }
 
+/// Read a UTF-8 license file bounded to the format's embedded-text limit.
+pub fn read_license_text(path: &Path) -> Result<String> {
+    let meta = fs::metadata(path)?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > rgui_icons::MAX_TEXT as u64 {
+        return Err("missing or oversized license text".into());
+    }
+    let text = fs::read_to_string(path)?;
+    if text.contains('\0') {
+        return Err("license text contains NUL".into());
+    }
+    Ok(text)
+}
+
 /// Publish a verified pack with its original license in a private staging
 /// directory. Refuses an existing installation instead of replacing it.
 pub fn install_at(
@@ -103,8 +116,16 @@ pub fn install_at(
     if !valid_name(name) {
         return Err("invalid pack name".into());
     }
-    if IconPack::open(pack_file)?.is_empty() {
+    let pack = IconPack::open(pack_file)?;
+    if pack.is_empty() {
         return Err("empty icon pack".into());
+    }
+    if pack.license() == "Unspecified"
+        || pack
+            .license_text()
+            .is_none_or(|text| text.trim().is_empty())
+    {
+        return Err("pack lacks embedded license metadata".into());
     }
     let license_meta = fs::metadata(license_file)?;
     if !license_meta.is_file() || license_meta.len() == 0 || license_meta.len() > 2 * 1024 * 1024 {
@@ -129,7 +150,7 @@ pub fn install_at(
             return Err("license changed while copying".into());
         }
         let manifest = format!(
-            "{{\"name\":{},\"format\":\"rpack-geometry-v1\",\"icons\":{},\"license\":\"licenses/LICENSE\"}}\n",
+            "{{\"name\":{},\"format\":\"rpack-v2\",\"icons\":{},\"license\":\"licenses/LICENSE\"}}\n",
             json_string(name), staged_pack.len()
         );
         let mut file = fs::File::create(stage.join("manifest.json"))?;
@@ -223,7 +244,7 @@ pub fn remove_at(root: &Path, name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compile_pack;
+    use crate::{compile_pack_with, PackMetadata};
 
     #[test]
     fn installs_once_atomically_and_preserves_license() {
@@ -240,10 +261,14 @@ mod tests {
         let license = root.join("COPYING");
         fs::write(
             &pack_path,
-            compile_pack(&[(
-                "folder",
-                r##"<svg><rect width="2" height="2" fill="#123456"/></svg>"##,
-            )])
+            compile_pack_with(
+                &[(
+                    "folder",
+                    r##"<svg><rect width="2" height="2" fill="#123456"/></svg>"##,
+                )],
+                &[],
+                &PackMetadata::new("Example", "CC0-1.0").license_text("Example license"),
+            )
             .unwrap(),
         )
         .unwrap();

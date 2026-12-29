@@ -1,8 +1,9 @@
-//! Small, opt-in RPACK geometry reader. No SVG parser or background worker.
+//! Small, opt-in RPACK reader. No SVG parser or background worker.
 use rgui_core::Color;
 use rgui_draw::icon::IconOp;
 use std::{
     borrow::Cow,
+    collections::BTreeSet,
     fs,
     io::{self, Read},
     ops::Range,
@@ -10,12 +11,29 @@ use std::{
 };
 
 pub const MAGIC: &[u8; 8] = b"RPACK\0\0\0";
-pub const HEADER: usize = 32;
-pub const INDEX: usize = 16;
+pub const VERSION: u16 = 2;
+pub const HEADER: usize = 64;
+pub const ICON: usize = 36;
+pub const ALIAS: usize = 12;
+pub const GEOMETRY: usize = 12;
+pub const META: usize = 16;
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_ICONS: usize = 65_535;
+pub const MAX_ALIASES: usize = 65_535;
+pub const MAX_GEOMETRIES: usize = 65_535;
+pub const MAX_METADATA: usize = 16;
 pub const MAX_OPS: usize = 4_096;
 pub const MAX_EDGES: usize = 8_192;
+pub const MAX_TEXT: usize = 64 * 1024;
+pub const MAX_NAME: usize = 255;
+const KNOWN_KEYS: [&str; 6] = [
+    "author",
+    "description",
+    "license",
+    "license-text",
+    "source",
+    "title",
+];
 
 fn read<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
     Some(bytes.get(at..at.checked_add(N)?)?.try_into().ok()?)
@@ -37,11 +55,55 @@ fn range(at: usize, len: usize, total: usize) -> Option<Range<usize>> {
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid RPACK")
 }
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & (0u32.wrapping_sub(crc & 1)));
+        }
+    }
+    !crc
+}
+fn text<'a>(
+    bytes: &'a [u8],
+    at: usize,
+    len: usize,
+    total: usize,
+    limit: usize,
+) -> io::Result<&'a str> {
+    if len == 0 || len > limit || at < HEADER {
+        return Err(invalid());
+    }
+    let value = bytes
+        .get(range(at, len, total).ok_or_else(invalid)?)
+        .ok_or_else(invalid)?;
+    let value = std::str::from_utf8(value).map_err(|_| invalid())?;
+    if value.contains('\0') {
+        return Err(invalid());
+    }
+    Ok(value)
+}
 
 /// Holds a single selected package, not a global cache of installed themes.
 pub struct IconPack {
     bytes: Vec<u8>,
     count: usize,
+    alias_count: usize,
+    geometry_count: usize,
+    metadata_count: usize,
+    data_start: usize,
+}
+
+struct Header {
+    count: usize,
+    alias_count: usize,
+    geometry_count: usize,
+    metadata_count: usize,
+    icon_at: usize,
+    alias_at: usize,
+    geometry_at: usize,
+    metadata_at: usize,
     data_start: usize,
 }
 
@@ -58,60 +120,135 @@ impl IconPack {
         Self::from_bytes(bytes)
     }
 
-    /// Validates the complete package before any icon is exposed.
+    /// Validates the complete package, including checksum and ranges, before
+    /// exposing any icon or metadata.
     pub fn from_bytes(bytes: Vec<u8>) -> io::Result<Self> {
-        if bytes.len() < HEADER
-            || bytes.len() > MAX_BYTES
-            || bytes.get(..8) != Some(MAGIC.as_slice())
-            || u16_at(&bytes, 8) != Some(1)
-            || u16_at(&bytes, 10) != Some(0)
-            || u32_at(&bytes, 12) != Some(bytes.len())
-            || u32_at(&bytes, 20) != Some(HEADER)
-            || u32_at(&bytes, 28) != Some(0)
-        {
+        let header = validate_header(&bytes)?;
+        if u32::from_le_bytes(read(&bytes, 52).ok_or_else(invalid)?) != crc32(&bytes[HEADER..]) {
             return Err(invalid());
         }
-        let count = u32_at(&bytes, 16).ok_or_else(invalid)?;
-        let data_start = HEADER
-            .checked_add(count.checked_mul(INDEX).ok_or_else(invalid)?)
-            .ok_or_else(invalid)?;
-        if count > MAX_ICONS || u32_at(&bytes, 24) != Some(data_start) || data_start > bytes.len() {
-            return Err(invalid());
-        }
+        let data_start = header.data_start;
+
         let mut previous: Option<&str> = None;
-        for n in 0..count {
-            let at = HEADER + n * INDEX;
+        let mut geometries = BTreeSet::new();
+        for n in 0..header.count {
+            let at = header.icon_at + n * ICON;
             let name_at = u32_at(&bytes, at).ok_or_else(invalid)?;
             let name_len = u16_at(&bytes, at + 4).ok_or_else(invalid)?;
             let op_count = u16_at(&bytes, at + 6).ok_or_else(invalid)?;
-            let geometry_at = u32_at(&bytes, at + 8).ok_or_else(invalid)?;
-            let geometry_len = u32_at(&bytes, at + 12).ok_or_else(invalid)?;
-            if name_len == 0
-                || name_len > 255
+            let geometry_index = u32_at(&bytes, at + 8).ok_or_else(invalid)?;
+            let size = u16_at(&bytes, at + 12).ok_or_else(invalid)?;
+            let scale = u16_at(&bytes, at + 14).ok_or_else(invalid)?;
+            let view: Vec<f32> = (0..4)
+                .map(|i| float(&bytes, at + 16 + i * 4).ok_or_else(invalid))
+                .collect::<io::Result<_>>()?;
+            let flags = u32_at(&bytes, at + 32).ok_or_else(invalid)?;
+            if name_at < data_start
+                || name_len > MAX_NAME
                 || op_count == 0
                 || op_count > MAX_OPS
-                || name_at < data_start
+                || geometry_index >= header.geometry_count
+                || !(1..=4096).contains(&size)
+                || !(1..=16).contains(&scale)
+                || view[2] <= 0.0
+                || view[3] <= 0.0
+                || flags != 0
+            {
+                return Err(invalid());
+            }
+            let name = text(&bytes, name_at, name_len, bytes.len(), MAX_NAME)?;
+            if previous.is_some_and(|p| name <= p) {
+                return Err(invalid());
+            }
+            previous = Some(name);
+            let geometry = header.geometry_at + geometry_index * GEOMETRY;
+            let geometry_at = u32_at(&bytes, geometry).ok_or_else(invalid)?;
+            let geometry_len = u32_at(&bytes, geometry + 4).ok_or_else(invalid)?;
+            if u32_at(&bytes, geometry + 8) != Some(0)
                 || geometry_at < data_start
+                || geometry_len == 0
                 || geometry_len > 4 * 1024 * 1024
             {
                 return Err(invalid());
             }
-            let name = bytes
-                .get(range(name_at, name_len, bytes.len()).ok_or_else(invalid)?)
-                .ok_or_else(invalid)?;
-            let name = std::str::from_utf8(name).map_err(|_| invalid())?;
-            if name.contains('\0') || previous.is_some_and(|p| name <= p) {
-                return Err(invalid());
-            }
-            previous = Some(name);
-            let geometry = bytes
+            geometries.insert((geometry_at, geometry_len));
+            let data = bytes
                 .get(range(geometry_at, geometry_len, bytes.len()).ok_or_else(invalid)?)
                 .ok_or_else(invalid)?;
-            validate_geometry(geometry, op_count)?;
+            validate_geometry(data, op_count)?;
         }
+        // The geometry table is validated even when no icon references an entry.
+        if header.geometry_count != geometries.len() {
+            return Err(invalid());
+        }
+        for n in 0..header.geometry_count {
+            let at = header.geometry_at + n * GEOMETRY;
+            let offset = u32_at(&bytes, at).ok_or_else(invalid)?;
+            let len = u32_at(&bytes, at + 4).ok_or_else(invalid)?;
+            if u32_at(&bytes, at + 8) != Some(0) || !geometries.contains(&(offset, len)) {
+                return Err(invalid());
+            }
+        }
+
+        let mut previous_alias: Option<&str> = None;
+        for n in 0..header.alias_count {
+            let at = header.alias_at + n * ALIAS;
+            let name_at = u32_at(&bytes, at).ok_or_else(invalid)?;
+            let name_len = u16_at(&bytes, at + 4).ok_or_else(invalid)?;
+            let target = u32_at(&bytes, at + 8).ok_or_else(invalid)?;
+            if name_at < data_start
+                || name_len > MAX_NAME
+                || target >= header.count
+                || u16_at(&bytes, at + 6) != Some(0)
+            {
+                return Err(invalid());
+            }
+            let name = text(&bytes, name_at, name_len, bytes.len(), MAX_NAME)?;
+            if previous_alias.is_some_and(|p| name <= p) || binary_icon_name(&bytes, &header, name)
+            {
+                return Err(invalid());
+            }
+            previous_alias = Some(name);
+        }
+
+        let mut previous_key: Option<&str> = None;
+        let mut has_title = false;
+        let mut has_license = false;
+        for n in 0..header.metadata_count {
+            let at = header.metadata_at + n * META;
+            let key_at = u32_at(&bytes, at).ok_or_else(invalid)?;
+            let key_len = u16_at(&bytes, at + 4).ok_or_else(invalid)?;
+            let value_len = u16_at(&bytes, at + 6).ok_or_else(invalid)?;
+            let value_at = u32_at(&bytes, at + 8).ok_or_else(invalid)?;
+            if u32_at(&bytes, at + 12) != Some(0) {
+                return Err(invalid());
+            }
+            let key = text(&bytes, key_at, key_len, bytes.len(), 32)?;
+            text(&bytes, value_at, value_len, bytes.len(), MAX_TEXT)?;
+            if !KNOWN_KEYS.contains(&key) || previous_key.is_some_and(|p| key <= p) {
+                return Err(invalid());
+            }
+            if key_at < data_start || value_at < data_start {
+                return Err(invalid());
+            }
+            if key == "title" {
+                has_title = true;
+            }
+            if key == "license" {
+                has_license = true;
+            }
+            previous_key = Some(key);
+        }
+        if !has_title || !has_license {
+            return Err(invalid());
+        }
+
         Ok(Self {
             bytes,
-            count,
+            count: header.count,
+            alias_count: header.alias_count,
+            geometry_count: header.geometry_count,
+            metadata_count: header.metadata_count,
             data_start,
         })
     }
@@ -119,33 +256,85 @@ impl IconPack {
     pub fn len(&self) -> usize {
         self.count
     }
+    pub fn alias_count(&self) -> usize {
+        self.alias_count
+    }
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
+    pub fn metadata(&self) -> impl Iterator<Item = (&str, &str)> {
+        (0..self.metadata_count).map(move |n| {
+            let at = HEADER
+                + self.count * ICON
+                + self.alias_count * ALIAS
+                + self.geometry_count * GEOMETRY
+                + n * META;
+            let key_at = u32_at(&self.bytes, at).unwrap();
+            let key_len = u16_at(&self.bytes, at + 4).unwrap();
+            let value_len = u16_at(&self.bytes, at + 6).unwrap();
+            let value_at = u32_at(&self.bytes, at + 8).unwrap();
+            (
+                std::str::from_utf8(&self.bytes[key_at..key_at + key_len]).unwrap(),
+                std::str::from_utf8(&self.bytes[value_at..value_at + value_len]).unwrap(),
+            )
+        })
+    }
+    pub fn title(&self) -> &str {
+        self.metadata_value("title").unwrap_or("")
+    }
+    pub fn license(&self) -> &str {
+        self.metadata_value("license").unwrap_or("")
+    }
+    pub fn license_text(&self) -> Option<&str> {
+        self.metadata_value("license-text")
+    }
+    pub fn metadata_value(&self, key: &str) -> Option<&str> {
+        self.metadata().find_map(|(k, v)| (k == key).then_some(v))
+    }
 
     pub fn resolve(&self, name: &str) -> Option<Icon<'_>> {
+        if let Some(index) = binary_icon(&self.bytes, self.count, name) {
+            return Some(self.icon(index));
+        }
+        let alias_at = HEADER + self.count * ICON;
         let mut low = 0;
-        let mut high = self.count;
+        let mut high = self.alias_count;
         while low < high {
-            let n = low + (high - low) / 2;
-            let at = HEADER + n * INDEX;
-            let offset = u32_at(&self.bytes, at).unwrap();
-            let len = u16_at(&self.bytes, at + 4).unwrap();
-            let indexed = std::str::from_utf8(&self.bytes[offset..offset + len]).unwrap();
-            match indexed.cmp(name) {
-                std::cmp::Ordering::Less => low = n + 1,
-                std::cmp::Ordering::Greater => high = n,
+            let mid = low + (high - low) / 2;
+            let at = alias_at + mid * ALIAS;
+            let offset = u32_at(&self.bytes, at)?;
+            let len = u16_at(&self.bytes, at + 4)?;
+            let alias = std::str::from_utf8(&self.bytes[offset..offset + len]).ok()?;
+            match alias.cmp(name) {
+                std::cmp::Ordering::Less => low = mid + 1,
+                std::cmp::Ordering::Greater => high = mid,
                 std::cmp::Ordering::Equal => {
-                    let start = u32_at(&self.bytes, at + 8)?;
-                    let len = u32_at(&self.bytes, at + 12)?;
-                    return Some(Icon {
-                        geometry: &self.bytes[start..start + len],
-                        count: u16_at(&self.bytes, at + 6)?,
-                    });
+                    let target = u32_at(&self.bytes, at + 8)?;
+                    return Some(self.icon(target));
                 }
             }
         }
         None
+    }
+    fn icon(&self, index: usize) -> Icon<'_> {
+        let at = HEADER + index * ICON;
+        let geometry_index = u32_at(&self.bytes, at + 8).unwrap();
+        let geometry =
+            HEADER + self.count * ICON + self.alias_count * ALIAS + geometry_index * GEOMETRY;
+        let start = u32_at(&self.bytes, geometry).unwrap();
+        let len = u32_at(&self.bytes, geometry + 4).unwrap();
+        Icon {
+            geometry: &self.bytes[start..start + len],
+            count: u16_at(&self.bytes, at + 6).unwrap(),
+            view_box: [
+                float(&self.bytes, at + 16).unwrap(),
+                float(&self.bytes, at + 20).unwrap(),
+                float(&self.bytes, at + 24).unwrap(),
+                float(&self.bytes, at + 28).unwrap(),
+            ],
+            size: u16_at(&self.bytes, at + 12).unwrap() as u16,
+            scale: u16_at(&self.bytes, at + 14).unwrap() as u16,
+        }
     }
     pub fn bytes_len(&self) -> usize {
         self.bytes.len()
@@ -155,12 +344,107 @@ impl IconPack {
     }
 }
 
+fn binary_icon(bytes: &[u8], count: usize, name: &str) -> Option<usize> {
+    let mut low = 0;
+    let mut high = count;
+    while low < high {
+        let mid = low + (high - low) / 2;
+        let at = HEADER + mid * ICON;
+        let offset = u32_at(bytes, at)?;
+        let len = u16_at(bytes, at + 4)?;
+        let indexed = std::str::from_utf8(bytes.get(offset..offset + len)?).ok()?;
+        match indexed.cmp(name) {
+            std::cmp::Ordering::Less => low = mid + 1,
+            std::cmp::Ordering::Greater => high = mid,
+            std::cmp::Ordering::Equal => return Some(mid),
+        }
+    }
+    None
+}
+
+fn binary_icon_name(bytes: &[u8], header: &Header, name: &str) -> bool {
+    binary_icon(bytes, header.count, name).is_some()
+}
+
+fn validate_header(bytes: &[u8]) -> io::Result<Header> {
+    if bytes.len() < HEADER
+        || bytes.len() > MAX_BYTES
+        || bytes.get(..8) != Some(MAGIC.as_slice())
+        || u16_at(bytes, 8) != Some(VERSION as usize)
+        || u16_at(bytes, 10) != Some(0)
+        || u32_at(bytes, 12) != Some(bytes.len())
+        || u32_at(bytes, 56) != Some(0)
+        || u32_at(bytes, 60) != Some(0)
+    {
+        return Err(invalid());
+    }
+    let count = u32_at(bytes, 16).ok_or_else(invalid)?;
+    let alias_count = u32_at(bytes, 20).ok_or_else(invalid)?;
+    let geometry_count = u32_at(bytes, 24).ok_or_else(invalid)?;
+    let metadata_count = u32_at(bytes, 28).ok_or_else(invalid)?;
+    if count == 0
+        || count > MAX_ICONS
+        || alias_count > MAX_ALIASES
+        || geometry_count == 0
+        || geometry_count > MAX_GEOMETRIES
+        || metadata_count == 0
+        || metadata_count > MAX_METADATA
+    {
+        return Err(invalid());
+    }
+    let icon_at = HEADER;
+    let alias_at = icon_at
+        .checked_add(count.checked_mul(ICON).ok_or_else(invalid)?)
+        .ok_or_else(invalid)?;
+    let geometry_at = alias_at
+        .checked_add(alias_count.checked_mul(ALIAS).ok_or_else(invalid)?)
+        .ok_or_else(invalid)?;
+    let metadata_at = geometry_at
+        .checked_add(geometry_count.checked_mul(GEOMETRY).ok_or_else(invalid)?)
+        .ok_or_else(invalid)?;
+    let data_start = metadata_at
+        .checked_add(metadata_count.checked_mul(META).ok_or_else(invalid)?)
+        .ok_or_else(invalid)?;
+    if u32_at(bytes, 32) != Some(icon_at)
+        || u32_at(bytes, 36) != Some(alias_at)
+        || u32_at(bytes, 40) != Some(geometry_at)
+        || u32_at(bytes, 44) != Some(metadata_at)
+        || u32_at(bytes, 48) != Some(data_start)
+        || data_start > bytes.len()
+    {
+        return Err(invalid());
+    }
+    Ok(Header {
+        count,
+        alias_count,
+        geometry_count,
+        metadata_count,
+        icon_at,
+        alias_at,
+        geometry_at,
+        metadata_at,
+        data_start,
+    })
+}
+
 pub struct Icon<'a> {
     geometry: &'a [u8],
     count: usize,
+    view_box: [f32; 4],
+    size: u16,
+    scale: u16,
 }
 
 impl<'a> Icon<'a> {
+    pub fn view_box(&self) -> [f32; 4] {
+        self.view_box
+    }
+    pub fn size(&self) -> u16 {
+        self.size
+    }
+    pub fn scale(&self) -> u16 {
+        self.scale
+    }
     /// Decode once on selection, not on every frame.
     pub fn prepare(&self) -> PreparedIcon<'a> {
         let mut paths = Vec::new();
@@ -220,13 +504,8 @@ impl PreparedIcon<'_> {
         let mut at = 0;
         let mut path = 0;
         for _ in 0..self.count {
-            let kind = self.geometry[at];
-            let color = Color::rgba(
-                self.geometry[at + 1],
-                self.geometry[at + 2],
-                self.geometry[at + 3],
-                self.geometry[at + 4],
-            );
+            let kind = bytes[at];
+            let color = Color::rgba(bytes[at + 1], bytes[at + 2], bytes[at + 3], bytes[at + 4]);
             at += 5;
             match kind {
                 0 => {
@@ -250,7 +529,7 @@ impl PreparedIcon<'_> {
                     at += 12;
                 }
                 2 => {
-                    let fill = self.geometry[at] == 1;
+                    let fill = bytes[at] == 1;
                     let width = float(bytes, at + 1).unwrap();
                     let edges = u16_at(bytes, at + 5).unwrap();
                     at += 7 + 16 * edges;

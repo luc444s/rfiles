@@ -92,6 +92,20 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
         {
             return Err(format!("invalid SVG numeric attribute: {key}").into());
         }
+        if key == "viewBox" {
+            let values: Vec<f32> = value
+                .split(|c: char| c.is_whitespace() || c == ',')
+                .filter(|part| !part.is_empty())
+                .map(|part| part.parse::<f32>())
+                .collect::<Result<_, _>>()?;
+            if values.len() != 4
+                || !values.iter().all(|v| v.is_finite())
+                || values[2] <= 0.0
+                || values[3] <= 0.0
+            {
+                return Err("invalid SVG viewBox".into());
+            }
+        }
         rest = rest[end + 1..].trim_start();
     }
     Ok(())
@@ -252,6 +266,40 @@ pub fn compile_with(
         return Err("SVG contains no supported geometry".into());
     }
     Ok(count)
+}
+
+/// Read the validated root viewport. Falls back to positive width/height.
+pub fn svg_view_box(source: &str) -> Result<Option<[f32; 4]>, Box<dyn Error>> {
+    if source.len() > MAX_SVG_BYTES
+        || !(source.trim_start().starts_with("<svg ") || source.trim_start().starts_with("<svg>"))
+    {
+        return Err("SVG is too large or lacks an svg root".into());
+    }
+    let tag = source
+        .trim_start()
+        .split('<')
+        .nth(1)
+        .ok_or("missing svg root")?
+        .split_once('>')
+        .ok_or("unclosed svg root")?
+        .0;
+    validate_tag(tag)?;
+    if let Some(view) = attr(tag, "viewBox") {
+        let values: Vec<f32> = view
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .filter(|part| !part.is_empty())
+            .map(|part| part.parse::<f32>())
+            .collect::<Result<_, _>>()?;
+        return Ok(Some([values[0], values[1], values[2], values[3]]));
+    }
+    if let (Some(width), Some(height)) = (attr(tag, "width"), attr(tag, "height")) {
+        let width: f32 = width.parse()?;
+        let height: f32 = height.parse()?;
+        if width > 0.0 && height > 0.0 {
+            return Ok(Some([0.0, 0.0, width, height]));
+        }
+    }
+    Ok(None)
 }
 
 /// Preserve the existing Rust source output byte-for-byte.

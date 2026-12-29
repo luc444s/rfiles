@@ -1,7 +1,7 @@
 # Iconos externos en rfiles — vista previa opt-in
 
 El comportamiento predeterminado **no cambia**: rfiles usa los iconos nativos.
-Para probar un paquete geométrico provisional:
+Para probar un paquete RPACK v2:
 
 ```sh
 RFILES_ICON_PACK=/ruta/al/archivo/icons.rpack rfiles
@@ -15,8 +15,8 @@ el render ni se lanzan procesos o hilos adicionales.
 Los nombres reconocidos actualmente son `file-archive`, `file-code`,
 `file-config`, `file-doc`, `file-docx`, `file-generic`, `file-pdf`, `file-ppt`,
 `file-pptx`, `file-txt`, `file-xls`, `file-xlsx`, `image-x-generic` y `folder`.
-El formato RPACK actual no lleva viewBox ni tamaños: la vista previa estima
-los límites desde la geometría. Desde el intérprete Vim existente se admiten
+La vista previa usa el viewBox, tamaño y escala incrustados en RPACK v2.
+Desde el intérprete Vim existente se admiten
 `:icons`, `:icons list`, `:icons use NOMBRE`, `:icons info NOMBRE`,
 `:icons reload`, `:icons remove NOMBRE` y `:icons reset`; el cambio se
 aplica inmediatamente. La eliminación se niega si el directorio contiene

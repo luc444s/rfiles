@@ -12,7 +12,7 @@ pub(crate) fn draw_geometry(
     ops: &[IconOp],
 ) {
     for &op in ops {
-        draw_op(p, x, y, size, view_w, view_h, op);
+        draw_op(p, x, y, size, 0.0, 0.0, view_w, view_h, op);
     }
 }
 
@@ -21,6 +21,8 @@ pub(crate) fn draw_op(
     x: i32,
     y: i32,
     size: i32,
+    view_x: f32,
+    view_y: f32,
     view_w: f32,
     view_h: f32,
     op: rgui_draw::icon::IconOp<'_>,
@@ -28,8 +30,8 @@ pub(crate) fn draw_op(
     use rgui_draw::icon::IconOp as NativeOp;
     let size = size.max(8);
     let unit = size as f32 / view_h.max(1.0);
-    let left = x as f32 + (size as f32 - view_w * unit).max(0.0) / 2.0;
-    let top = y as f32;
+    let left = x as f32 + (size as f32 - view_w * unit).max(0.0) / 2.0 - view_x * unit;
+    let top = y as f32 - view_y * unit;
     match op {
         NativeOp::Rect {
             x,

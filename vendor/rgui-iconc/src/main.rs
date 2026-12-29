@@ -3,16 +3,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("compile") => {
-            let directory = args
-                .next()
-                .ok_or("usage: rgui-iconc compile DIR -o OUT.rpack")?;
-            if args.next().as_deref() != Some("-o") {
-                return Err("usage: rgui-iconc compile DIR -o OUT.rpack".into());
+            let directory = args.next().ok_or(
+                "usage: rgui-iconc compile DIR --license FILE [--license-id ID] [--title NAME] [--size N] [--scale N] -o OUT.rpack",
+            )?;
+            let (mut output, mut license, mut license_id, mut title) = (None, None, None, None);
+            let (mut size, mut scale) = (48u16, 1u16);
+            while let Some(option) = args.next() {
+                match option.as_str() {
+                    "-o" => output = Some(args.next().ok_or("missing output")?),
+                    "--license" => license = Some(args.next().ok_or("missing license file")?),
+                    "--license-id" => license_id = Some(args.next().ok_or("missing license id")?),
+                    "--title" => title = Some(args.next().ok_or("missing title")?),
+                    "--size" => size = args.next().ok_or("missing size")?.parse()?,
+                    "--scale" => scale = args.next().ok_or("missing scale")?.parse()?,
+                    _ => return Err(format!("unknown compile option: {option}").into()),
+                }
             }
-            let output = args.next().ok_or("missing output path")?;
-            if args.next().is_some() {
-                return Err("unexpected argument".into());
-            }
+            let output = output.ok_or("missing -o OUT.rpack")?;
+            let license = license.ok_or("compile requires --license FILE")?;
             let mut files = Vec::new();
             for entry in fs::read_dir(&directory)? {
                 let entry = entry?;
@@ -43,46 +51,79 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .iter()
                 .map(|(name, svg)| (*name, svg.as_str()))
                 .collect();
-            let bytes = rgui_iconc::compile_pack(&refs)?;
+            let title = title.unwrap_or_else(|| {
+                Path::new(&directory)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("Icon pack")
+                    .to_owned()
+            });
+            let license_id = license_id.unwrap_or_else(|| {
+                Path::new(&license)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("Provided license")
+                    .to_owned()
+            });
+            let mut metadata = rgui_iconc::PackMetadata::new(title, license_id)
+                .license_text(rgui_iconc::install::read_license_text(Path::new(&license))?);
+            metadata.size = size;
+            metadata.scale = scale;
+            let bytes = rgui_iconc::compile_pack_with(&refs, &[], &metadata)?;
             fs::write(Path::new(&output), bytes)?;
-            eprintln!("RPACK geometry written; format is provisional and lacks licenses/metadata");
+            eprintln!("RPACK v2 written with embedded viewBox, size and license");
             Ok(())
         }
         Some("compile-theme") => {
-            let directory = args
-                .next()
-                .ok_or("usage: rgui-iconc compile-theme DIR --size N --scale N -o OUT.rpack")?;
-            if args.next().as_deref() != Some("--size") {
-                return Err("missing --size".into());
+            let directory = args.next().ok_or(
+                "usage: rgui-iconc compile-theme DIR --size N --scale N --license FILE [--license-id ID] -o OUT.rpack",
+            )?;
+            let (mut output, mut license, mut license_id) = (None, None, None);
+            let (mut size, mut scale) = (None, None);
+            while let Some(option) = args.next() {
+                match option.as_str() {
+                    "--size" => size = Some(args.next().ok_or("missing size")?.parse::<u32>()?),
+                    "--scale" => scale = Some(args.next().ok_or("missing scale")?.parse::<u32>()?),
+                    "--license" => license = Some(args.next().ok_or("missing license file")?),
+                    "--license-id" => license_id = Some(args.next().ok_or("missing license id")?),
+                    "-o" => output = Some(args.next().ok_or("missing output")?),
+                    _ => return Err(format!("unknown compile-theme option: {option}").into()),
+                }
             }
-            let size: u32 = args.next().ok_or("missing size")?.parse()?;
-            if args.next().as_deref() != Some("--scale") {
-                return Err("missing --scale".into());
-            }
-            let scale: u32 = args.next().ok_or("missing scale")?.parse()?;
-            if args.next().as_deref() != Some("-o") {
-                return Err("missing -o".into());
-            }
-            let output = args.next().ok_or("missing output")?;
-            if args.next().is_some() {
-                return Err("unexpected argument".into());
-            }
-            let bytes = rgui_iconc::freedesktop::compile_theme(Path::new(&directory), size, scale)?;
+            let size = size.ok_or("missing --size")?;
+            let scale = scale.ok_or("missing --scale")?;
+            let output = output.ok_or("missing -o")?;
+            let license = license.ok_or("compile-theme requires --license FILE")?;
+            let license_id = license_id.unwrap_or_else(|| {
+                Path::new(&license)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("Provided license")
+                    .to_owned()
+            });
+            let text = rgui_iconc::install::read_license_text(Path::new(&license))?;
+            let bytes = rgui_iconc::freedesktop::compile_theme(
+                Path::new(&directory),
+                size,
+                scale,
+                &license_id,
+                &text,
+            )?;
             fs::write(output, bytes)?;
-            eprintln!(
-                "Selected FreeDesktop SVG geometry compiled; metadata/variants are not embedded"
-            );
+            eprintln!("Selected FreeDesktop geometry compiled into RPACK v2");
             Ok(())
         }
         Some("import") => {
             let source = args.next().ok_or(
-                "usage: rgui-iconc import DIR --license FILE [--theme NAME] [--size N] [--scale N]",
+                "usage: rgui-iconc import DIR --license FILE [--license-id ID] [--theme NAME] [--size N] [--scale N]",
             )?;
-            let (mut theme, mut license, mut size, mut scale) = (None, None, 48u32, 1u32);
+            let (mut theme, mut license, mut license_id) = (None, None, None);
+            let (mut size, mut scale) = (48u32, 1u32);
             while let Some(option) = args.next() {
                 match option.as_str() {
                     "--theme" => theme = Some(args.next().ok_or("missing theme name")?),
                     "--license" => license = Some(args.next().ok_or("missing license file")?),
+                    "--license-id" => license_id = Some(args.next().ok_or("missing license id")?),
                     "--size" => size = args.next().ok_or("missing size")?.parse()?,
                     "--scale" => scale = args.next().ok_or("missing scale")?.parse()?,
                     _ => return Err(format!("unknown import option: {option}").into()),
@@ -93,6 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Path::new(&source),
                 theme.as_deref(),
                 Path::new(&license),
+                license_id.as_deref(),
                 size,
                 scale,
                 &rgui_iconc::install::default_pack_dir()?,
@@ -106,7 +148,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Err("unexpected argument".into());
             }
             let pack = rgui_icons::IconPack::open(path)?;
-            println!("valid provisional RPACK: {} icons", pack.len());
+            println!(
+                "valid RPACK v2: {} icons, {} aliases, title {:?}, license {:?}, embedded text {}",
+                pack.len(),
+                pack.alias_count(),
+                pack.title(),
+                pack.license(),
+                pack.license_text().is_some()
+            );
             Ok(())
         }
         Some("detect") => {
@@ -175,7 +224,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .find(|path| path.file_name().is_some_and(|part| part == name.as_str()))
                     .ok_or("pack not installed")?;
             let pack = rgui_icons::IconPack::open(path.join("icons.rpack"))?;
-            println!("{}\t{} icons\t{} bytes", name, pack.len(), pack.bytes_len());
+            println!(
+                "{}\t{}\ticons\t{}\tbytes\t{}",
+                name,
+                pack.len(),
+                pack.bytes_len(),
+                pack.license()
+            );
             Ok(())
         }
         _ => rgui_iconc::compile_directory(),

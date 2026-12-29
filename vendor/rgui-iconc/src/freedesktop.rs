@@ -132,9 +132,18 @@ pub fn system_icon_roots() -> Vec<PathBuf> {
 
 /// Compile one explicitly chosen theme at a requested size and scale.
 /// This does not install it, read archives, or compile inherited themes.
-pub fn compile_theme(root: &Path, size: u32, scale: u32) -> Result<Vec<u8>> {
+pub fn compile_theme(
+    root: &Path,
+    size: u32,
+    scale: u32,
+    license: &str,
+    license_text: &str,
+) -> Result<Vec<u8>> {
     if size == 0 || scale == 0 || size > 4096 || scale > 16 {
         return Err("invalid icon size or scale".into());
+    }
+    if license.is_empty() || license_text.is_empty() {
+        return Err("license identifier and text are required".into());
     }
     let index_path = root.join("index.theme");
     if fs::metadata(&index_path)?.len() > 256 * 1024 {
@@ -181,7 +190,10 @@ pub fn compile_theme(root: &Path, size: u32, scale: u32) -> Result<Vec<u8>> {
         .iter()
         .map(|(name, svg)| (name.as_str(), svg.as_str()))
         .collect();
-    crate::compile_pack(&borrowed)
+    let mut metadata = crate::PackMetadata::new(index.name, license).license_text(license_text);
+    metadata.size = size as u16;
+    metadata.scale = scale as u16;
+    crate::compile_pack_with(&borrowed, &[], &metadata)
 }
 
 fn names(input: &str) -> Vec<String> {
@@ -483,7 +495,10 @@ mod tests {
         )
         .unwrap();
         fs::write(declared.join("raster.png"), b"not an SVG").unwrap();
-        let pack = rgui_icons::IconPack::from_bytes(compile_theme(&root, 16, 1).unwrap()).unwrap();
+        let pack = rgui_icons::IconPack::from_bytes(
+            compile_theme(&root, 16, 1, "CC0-1.0", "Fixture license").unwrap(),
+        )
+        .unwrap();
         assert_eq!(pack.len(), 1);
         assert!(pack.resolve("folder").is_some());
         assert!(pack.resolve("outside").is_none());

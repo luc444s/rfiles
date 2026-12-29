@@ -27,40 +27,23 @@ const FOLDER_NAME: &str = "folder";
 
 struct Resolved {
     icon: PreparedIcon<'static>,
-    view_w: f32,
-    view_h: f32,
+    view_box: [f32; 4],
 }
 
 impl Resolved {
     fn from_pack(pack: &IconPack, name: &str) -> Option<Self> {
-        let icon = pack.resolve(name)?.prepare_owned();
-        let (mut width, mut height) = (0.0f32, 0.0f32);
-        icon.visit(|op| match op {
-            IconOp::Rect { x, y, w, h, .. } => {
-                width = width.max(x + w);
-                height = height.max(y + h);
-            }
-            IconOp::Circle { x, y, r, .. } => {
-                width = width.max(x + r);
-                height = height.max(y + r);
-            }
-            IconOp::Path { edges, .. } => {
-                for &(ax, ay, bx, by) in edges {
-                    width = width.max(ax).max(bx);
-                    height = height.max(ay).max(by);
-                }
-            }
-        });
+        let resolved = pack.resolve(name)?;
+        let view_box = resolved.view_box();
         Some(Self {
-            icon,
-            view_w: width.max(1.0),
-            view_h: height.max(1.0),
+            icon: resolved.prepare_owned(),
+            view_box,
         })
     }
 
     fn draw(&self, p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32) {
+        let [view_x, view_y, view_w, view_h] = self.view_box;
         self.icon
-            .visit(|op| draw_op(p, x, y, size, self.view_w, self.view_h, op));
+            .visit(|op| draw_op(p, x, y, size, view_x, view_y, view_w, view_h, op));
     }
 }
 
@@ -150,7 +133,7 @@ mod tests {
             IconPack::from_bytes(rgui_iconc::compile_pack(&[("folder", source)]).unwrap()).unwrap();
         let icon = Resolved::from_pack(&pack, "folder").unwrap();
         assert!(Resolved::from_pack(&pack, "file-generic").is_none());
-        assert_eq!((icon.view_w, icon.view_h), (24.0, 24.0));
+        assert_eq!(icon.view_box, [0.0, 0.0, 24.0, 24.0]);
         let mut seen = false;
         icon.icon.visit(|op| {
             if let IconOp::Rect { color, .. } = op {

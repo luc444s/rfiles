@@ -8,6 +8,6 @@ pub mod install;
 mod rpack;
 mod svg;
 
-pub use compiler::{compile_directory, compile_file, compile_with};
-pub use rpack::compile_pack;
+pub use compiler::{compile_directory, compile_file, compile_with, svg_view_box};
+pub use rpack::{compile_pack, compile_pack_with, PackMetadata};
 pub use svg::{parse_path, parse_path_checked, SvgIcon};
