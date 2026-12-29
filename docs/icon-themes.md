@@ -21,6 +21,10 @@ Desde el intérprete Vim existente se admiten
 `:icons reload`, `:icons remove NOMBRE` y `:icons reset`; el cambio se
 aplica inmediatamente. La eliminación se niega si el directorio contiene
 archivos inesperados.
+La importación con `rgui-iconc import` admite directorios y archivos ZIP,
+tar, tar.gz y tar.xz; sigue `Inherits` entre temas hermanos del bundle y
+respeta aliases simbólicos contenidos en el tema.
+
 Settings muestra los paquetes instalados al abrirse y permite elegir
 **Native** o uno de ellos; la lista se pagina de tres en tres. La instalación
 exige el CLI `rgui-iconc install/import` y una licencia explícita;

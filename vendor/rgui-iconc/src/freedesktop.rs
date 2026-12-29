@@ -130,8 +130,9 @@ pub fn system_icon_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// Compile one explicitly chosen theme at a requested size and scale.
-/// This does not install it, read archives, or compile inherited themes.
+/// Compile one explicitly chosen theme plus inherited sibling themes at a
+/// requested size and scale. It never reads outside the theme's parent folder,
+/// installs anything, or emits aliases that escape the theme root.
 pub fn compile_theme(
     root: &Path,
     size: u32,
@@ -145,34 +146,99 @@ pub fn compile_theme(
     if license.is_empty() || license_text.is_empty() {
         return Err("license identifier and text are required".into());
     }
-    let index_path = root.join("index.theme");
+    let canonical = root.canonicalize()?;
+    let root_name = canonical
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| safe_component(name) && !name.contains('/'))
+        .ok_or("invalid theme directory name")?
+        .to_owned();
+    let index_path = canonical.join("index.theme");
     if fs::metadata(&index_path)?.len() > 256 * 1024 {
         return Err("index.theme exceeds size limit".into());
     }
     let index = ThemeIndex::parse(&fs::read_to_string(index_path)?)?;
-    let canonical = root.canonicalize()?;
-    let mut names = BTreeSet::new();
-    for directory in &index.directories {
-        let candidate = canonical.join(&directory.path);
-        let Ok(actual) = candidate.canonicalize() else {
-            continue;
-        };
-        if !actual.starts_with(&canonical) {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(actual) else {
-            continue;
-        };
-        for entry in entries.take(65_536).flatten() {
-            let path = entry.path();
-            if path.extension().is_none_or(|ext| ext != "svg") {
-                continue;
+    let parent = canonical
+        .parent()
+        .ok_or("theme directory has no parent")?
+        .canonicalize()?;
+    let mut loaded = BTreeMap::new();
+    loaded.insert(root_name.clone(), (canonical.clone(), index));
+    let chain = inheritance_chain(&root_name, |name| {
+        if !name.is_empty() && name.len() <= 128 && safe_component(name) && !name.contains('/') {
+            let candidate = parent.join(name);
+            if let Ok(actual) = candidate.canonicalize() {
+                if actual.parent() == Some(parent.as_path()) && !loaded.contains_key(name) {
+                    let index_path = actual.join("index.theme");
+                    if fs::metadata(&index_path)
+                        .is_ok_and(|meta| meta.is_file() && meta.len() <= 256 * 1024)
+                    {
+                        if let Ok(text) = fs::read_to_string(&index_path) {
+                            if let Ok(theme) = ThemeIndex::parse(&text) {
+                                loaded.insert(name.to_owned(), (actual, theme));
+                            }
+                        }
+                    }
+                }
             }
-            let Some(name) = path.file_stem().and_then(|name| name.to_str()) else {
+        }
+        loaded.get(name).map(|(_, theme)| theme.clone())
+    });
+    let mut names = BTreeSet::new();
+    let mut alias_candidates = BTreeMap::new();
+    for name in &chain {
+        let Some((theme_root, theme)) = loaded.get(name) else {
+            continue;
+        };
+        for directory in &theme.directories {
+            let candidate = theme_root.join(&directory.path);
+            let Ok(actual) = candidate.canonicalize() else {
                 continue;
             };
-            if safe_component(name) && !name.contains('/') && name.len() <= 255 {
-                names.insert(name.to_owned());
+            if !actual.starts_with(theme_root) {
+                continue;
+            }
+            let Ok(entries) = fs::read_dir(actual) else {
+                continue;
+            };
+            for entry in entries.take(65_536).flatten() {
+                let path = entry.path();
+                if path.extension().is_none_or(|ext| ext != "svg") {
+                    continue;
+                }
+                let Some(icon_name) = path.file_stem().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                if !safe_component(icon_name) || icon_name.contains('/') || icon_name.len() > 255 {
+                    continue;
+                }
+                let Ok(file_type) = entry.file_type() else {
+                    continue;
+                };
+                if file_type.is_symlink() {
+                    let Ok(target) = path.canonicalize() else {
+                        continue;
+                    };
+                    if !target.starts_with(theme_root)
+                        || !fs::metadata(&target).is_ok_and(|meta| meta.is_file())
+                    {
+                        continue;
+                    }
+                    let Some(target_name) = target.file_stem().and_then(|name| name.to_str())
+                    else {
+                        continue;
+                    };
+                    if safe_component(target_name)
+                        && !target_name.contains('/')
+                        && target_name.len() <= 255
+                    {
+                        alias_candidates
+                            .entry(icon_name.to_owned())
+                            .or_insert_with(|| target_name.to_owned());
+                    }
+                } else if file_type.is_file() {
+                    names.insert(icon_name.to_owned());
+                }
             }
         }
     }
@@ -181,19 +247,39 @@ pub fn compile_theme(
     }
     let mut icons = Vec::new();
     for name in names {
-        let Some(path) = index.resolve_svg(&canonical, &name, size, scale) else {
-            continue;
-        };
-        icons.push((name, fs::read_to_string(path)?));
+        for chain_name in &chain {
+            let Some((theme_root, theme)) = loaded.get(chain_name) else {
+                continue;
+            };
+            let Some(path) = theme.resolve_svg(theme_root, &name, size, scale) else {
+                continue;
+            };
+            if path.starts_with(theme_root) {
+                icons.push((name, fs::read_to_string(path)?));
+                break;
+            }
+        }
     }
+    if icons.is_empty() {
+        return Err("no supported SVG icons".into());
+    }
+    let present: BTreeSet<&str> = icons.iter().map(|(name, _)| name.as_str()).collect();
+    let aliases: Vec<(&str, &str)> = alias_candidates
+        .iter()
+        .filter(|(alias, target)| {
+            !present.contains(alias.as_str()) && present.contains(target.as_str())
+        })
+        .map(|(alias, target)| (alias.as_str(), target.as_str()))
+        .collect();
     let borrowed: Vec<_> = icons
         .iter()
         .map(|(name, svg)| (name.as_str(), svg.as_str()))
         .collect();
-    let mut metadata = crate::PackMetadata::new(index.name, license).license_text(license_text);
+    let mut metadata = crate::PackMetadata::new(loaded[&root_name].1.name.clone(), license)
+        .license_text(license_text);
     metadata.size = size as u16;
     metadata.scale = scale as u16;
-    crate::compile_pack_with(&borrowed, &[], &metadata)
+    crate::compile_pack_with(&borrowed, &aliases, &metadata)
 }
 
 fn names(input: &str) -> Vec<String> {
@@ -472,7 +558,52 @@ mod tests {
     }
 
     #[test]
-    fn compiles_only_declared_svg_into_provisional_pack() {
+    #[cfg(unix)]
+    fn compiles_inherited_sibling_theme_and_contained_alias() {
+        let root = PathBuf::from("/tmp/opencode").join(format!(
+            "rgui-inherit-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let svg =
+            r##"<svg viewBox="0 0 48 48"><rect width="48" height="48" fill="#123456"/></svg>"##;
+        for (theme, inherits, icon) in [
+            ("Base", None, "doc"),
+            ("Child", Some("Base,Child"), "folder"),
+        ] {
+            let app_dir = root.join(theme).join("48x48/apps");
+            fs::create_dir_all(&app_dir).unwrap();
+            let mut index = format!("[Icon Theme]\nName={theme}\nDirectories=48x48/apps\n");
+            if let Some(inherits) = inherits {
+                index.push_str(&format!("Inherits={inherits}\n"));
+            }
+            index.push_str("[48x48/apps]\nSize=48\nType=Fixed\n");
+            fs::write(root.join(theme).join("index.theme"), index).unwrap();
+            fs::write(app_dir.join(format!("{icon}.svg")), svg).unwrap();
+        }
+        std::os::unix::fs::symlink("folder.svg", root.join("Child/48x48/apps/bicolor.svg"))
+            .unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", root.join("Child/48x48/apps/escape.svg"))
+            .unwrap();
+        let pack = rgui_icons::IconPack::from_bytes(
+            compile_theme(&root.join("Child"), 48, 1, "CC0-1.0", "Fixture license").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(pack.title(), "Child");
+        assert_eq!(pack.len(), 2);
+        assert_eq!(pack.alias_count(), 1);
+        assert!(pack.resolve("folder").is_some());
+        assert!(pack.resolve("bicolor").is_some());
+        assert!(pack.resolve("doc").is_some());
+        assert!(pack.resolve("escape").is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn compiles_declared_svg_into_pack_with_metadata() {
         let root = PathBuf::from("/tmp/opencode").join(format!(
             "rgui-theme-test-{}-{}",
             std::process::id(),
