@@ -132,7 +132,9 @@ pub(crate) fn draw(
     broken: bool,
 ) {
     let size = size.max(12);
-    if let Some(ops) = geometry(kind) {
+    if crate::external_icons::draw_file(p, x, y, size, kind) {
+        // Keep link badges regardless of where the underlying icon came from.
+    } else if let Some(ops) = geometry(kind) {
         draw_geometry(p, x, y, size, 80.0, 92.0, ops);
     } else {
         // The supplied set has no image icon; retain its distinct thumbnail cue.

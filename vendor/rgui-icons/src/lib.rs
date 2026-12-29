@@ -2,6 +2,7 @@
 use rgui_core::Color;
 use rgui_draw::icon::IconOp;
 use std::{
+    borrow::Cow,
     fs,
     io::{self, Read},
     ops::Range,
@@ -189,22 +190,33 @@ impl<'a> Icon<'a> {
             }
         }
         PreparedIcon {
-            geometry: self.geometry,
+            geometry: Cow::Borrowed(self.geometry),
             count: self.count,
             paths,
+        }
+    }
+
+    /// Decodes only this icon and retains its bytes independently of the pack.
+    pub fn prepare_owned(&self) -> PreparedIcon<'static> {
+        let prepared = self.prepare();
+        PreparedIcon {
+            geometry: Cow::Owned(self.geometry.to_vec()),
+            count: prepared.count,
+            paths: prepared.paths,
         }
     }
 }
 
 /// Geometry decoded once; visiting it during painting performs no allocation.
 pub struct PreparedIcon<'a> {
-    geometry: &'a [u8],
+    geometry: Cow<'a, [u8]>,
     count: usize,
     paths: Vec<Vec<(f32, f32, f32, f32)>>,
 }
 
 impl PreparedIcon<'_> {
     pub fn visit(&self, mut draw: impl FnMut(IconOp<'_>)) {
+        let bytes = self.geometry.as_ref();
         let mut at = 0;
         let mut path = 0;
         for _ in 0..self.count {
@@ -219,28 +231,28 @@ impl PreparedIcon<'_> {
             match kind {
                 0 => {
                     draw(IconOp::Rect {
-                        x: float(self.geometry, at).unwrap(),
-                        y: float(self.geometry, at + 4).unwrap(),
-                        w: float(self.geometry, at + 8).unwrap(),
-                        h: float(self.geometry, at + 12).unwrap(),
-                        r: float(self.geometry, at + 16).unwrap(),
+                        x: float(bytes, at).unwrap(),
+                        y: float(bytes, at + 4).unwrap(),
+                        w: float(bytes, at + 8).unwrap(),
+                        h: float(bytes, at + 12).unwrap(),
+                        r: float(bytes, at + 16).unwrap(),
                         color,
                     });
                     at += 20;
                 }
                 1 => {
                     draw(IconOp::Circle {
-                        x: float(self.geometry, at).unwrap(),
-                        y: float(self.geometry, at + 4).unwrap(),
-                        r: float(self.geometry, at + 8).unwrap(),
+                        x: float(bytes, at).unwrap(),
+                        y: float(bytes, at + 4).unwrap(),
+                        r: float(bytes, at + 8).unwrap(),
                         color,
                     });
                     at += 12;
                 }
                 2 => {
                     let fill = self.geometry[at] == 1;
-                    let width = float(self.geometry, at + 1).unwrap();
-                    let edges = u16_at(self.geometry, at + 5).unwrap();
+                    let width = float(bytes, at + 1).unwrap();
+                    let edges = u16_at(bytes, at + 5).unwrap();
                     at += 7 + 16 * edges;
                     draw(IconOp::Path {
                         edges: &self.paths[path],

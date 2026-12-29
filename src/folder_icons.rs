@@ -22,6 +22,9 @@ pub(crate) fn draw(p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32, kind: Pla
     let Some(ops) = geometry(kind) else {
         return false;
     };
+    if crate::external_icons::draw_folder(p, x, y, size) {
+        return true;
+    }
     draw_geometry(p, x, y, size, 64.0, 64.0, ops);
     true
 }

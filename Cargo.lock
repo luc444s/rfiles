@@ -338,6 +338,7 @@ dependencies = [
  "rfiles-rgui-draw",
  "rfiles-rgui-fontc",
  "rfiles-rgui-iconc",
+ "rfiles-rgui-icons",
  "rfiles-rgui-wayland",
  "rfiles-rgui-win32",
  "rfiles-rgui-x11",

@@ -4,6 +4,7 @@ use rfiles::rthumb;
 mod clipboard;
 mod default_apps;
 mod defaults;
+mod external_icons;
 mod file_icons;
 mod files;
 mod folder_icons;
