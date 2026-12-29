@@ -1,6 +1,7 @@
 //! rfiles — list-oriented native file manager.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use rfiles::rthumb;
+mod bundled_pack;
 mod clipboard;
 mod confirm;
 mod default_apps;
@@ -205,7 +206,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let picker_active = picker.is_some();
     let theme = theme::Theme::load_preference();
     let window_bar = window_bar::WindowBar::load_preference();
-    let icon_warning = external_icons::initialize();
+    let mut icon_warning = bundled_pack::ensure_installed();
+    if let Some(existing) = external_icons::initialize() {
+        icon_warning = Some(match icon_warning {
+            Some(first) => format!("{first}; {existing}"),
+            None => existing,
+        });
+    }
     let mut app = create_app(&window_title, window_bar)?;
     #[cfg(not(windows))]
     let resize_mode = resize_mode::configured();

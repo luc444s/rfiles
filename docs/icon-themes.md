@@ -2,8 +2,9 @@
 
 **Estado: beta opt-in.** El comportamiento predeterminado **no cambia**: rfiles usa los iconos nativos.
 El primer paquete incluido es **RFiles** (`themes/rfiles.rpack`, 24 iconos,
-fuente en `themes/rfiles-icons/`). Se instala en el directorio de paquetes del
-usuario con:
+fuente en `themes/rfiles-icons/`). Viene incrustado en el binario y se instala
+o refresca automáticamente en el directorio de paquetes del usuario al
+arrancar rfiles. También se puede preinstalar desde Cargo:
 
 ```sh
 cargo install-rfiles-pack

@@ -126,8 +126,9 @@ builds standalone. To publish changes in both independent repositories, keep
 `rfiles` and `rGUI` as siblings and run `./scripts/sync-rgui.sh "commit message"`.
 The native SVG icon compiler is `vendor/rgui-iconc`; it originates in rGUI.
 The bundled **RFiles** RPACK v2 icon pack (source in `themes/rfiles-icons/`,
-compiled as `themes/rfiles.rpack`, 24 icons) is installed by
-`cargo install-rfiles` or `cargo install-rfiles-pack`; select it in Settings →
+compiled as `themes/rfiles.rpack`, 24 icons) is embedded in the binary and
+installed automatically on first launch; `cargo install-rfiles` and
+`cargo install-rfiles-pack` also preinstall it. Select it in Settings →
 Appearance → Icon pack or with `:icons use RFiles`. The opt-in beta RPACK v2
 preview and archive import are documented in
 [`docs/icon-themes.md`](docs/icon-themes.md); native icons remain the default.
