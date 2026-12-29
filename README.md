@@ -1,6 +1,6 @@
 # rfiles
 
-### Ultra-lightweight file management, without the overhead.
+### 2 MB RSS. Ultra-lightweight file management.
 
 Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux (Wayland and X11) and Windows (Win32).
 
@@ -79,18 +79,29 @@ for methodology, buffer accounting, stress results, latency and limitations.
 
 ## Install
 
-Requires Rust (edition 2021). The default build targets Linux with Wayland;
-X11 and Win32 are optional backend features:
+Requires Rust (edition 2021). Install with the one-run script, which detects
+Linux Wayland/X11 or Windows and builds the matching backend:
+
+```sh
+# Linux (Wayland or X11, detected from the session; optionally pass --backend)
+./scripts/install.sh
+
+# Windows (PowerShell, detects Win32)
+powershell -ExecutionPolicy Bypass -File scripts/install.ps1
+```
+
+Use `--dry-run` / `-DryRun` to print the detected backend and cargo command
+without building. Manual installs are also possible:
 
 ```sh
 # Linux Wayland (default)
-cargo install --path .
+cargo install --locked --path .
 
 # Linux X11
-cargo install --path . --no-default-features --features x11
+cargo install --locked --path . --no-default-features --features x11
 
 # Windows (Win32)
-cargo install --path . --no-default-features --features win32
+cargo install --locked --path . --no-default-features --features win32
 ```
 
 From a Git checkout instead of a local one, use
