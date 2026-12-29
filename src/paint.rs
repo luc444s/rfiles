@@ -1687,7 +1687,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         TEXT,
     );
     p.fill(r.x + 20, r.y + 326, r.w.saturating_sub(40) as i32, 1, BORDER);
-    p.text(&fonts.small, r.x + 24, r.y + 346, "DEFAULT VIEW", TEXT);
+    p.text(&fonts.small, r.x + 24, r.y + 346, "VIEW & KEYBOARD", TEXT);
     for (index, mode) in [ViewMode::List, ViewMode::Grid].into_iter().enumerate() {
         let rect = settings::view_button_rect(r, index);
         let selected = state.view_mode == mode;
@@ -1731,6 +1731,36 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
         p.text(&fonts.body, start_x + 24, rect.y + 21, label, ink);
     }
+    let vim_rect = settings::view_button_rect(r, 2);
+    p.rounded(
+        vim_rect.x,
+        vim_rect.y,
+        vim_rect.w as i32,
+        vim_rect.h as i32,
+        8,
+        if state.vim.enabled { SELECT } else { FIELD },
+    );
+    if state.vim.enabled {
+        p.rounded_border(
+            vim_rect.x,
+            vim_rect.y,
+            vim_rect.w as i32,
+            vim_rect.h as i32,
+            8,
+            1,
+            ACCENT,
+            SELECT,
+        );
+    }
+    let vim_label = if state.vim.enabled { "Vim ON" } else { "Vim OFF" };
+    let vim_width = p.text_width(&fonts.body, vim_label);
+    p.text(
+        &fonts.body,
+        vim_rect.x + (vim_rect.w as i32 - vim_width) / 2,
+        vim_rect.y + 21,
+        vim_label,
+        TEXT,
+    );
     p.fill(r.x + 20, r.y + 396, r.w.saturating_sub(40) as i32, 1, BORDER);
     let config = state.thumbnails.config();
     p.text(&fonts.small, r.x + 24, r.y + 415, "THUMBNAILS", TEXT);
@@ -3063,6 +3093,28 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         return;
     }
     let baseline = l.status.y + 17;
+    if let Some(command) = state.vim.command.as_deref() {
+        let mut text = StackString::new();
+        let _ = write!(&mut text, ":{command}");
+        p.text_fit(&fonts.small, l.status.x + 10, baseline, text.as_str(), l.width - 20, ACCENT);
+        return;
+    }
+    if state.vim.enabled && state.picker.is_none() {
+        let label = match state.vim.mode {
+            crate::vim::Mode::Normal => "NORMAL",
+            crate::vim::Mode::Visual => "VISUAL",
+            crate::vim::Mode::VisualLine => "VISUAL LINE",
+            crate::vim::Mode::Command => "COMMAND",
+        };
+        let mut status = StackString::new();
+        let _ = write!(&mut status, "{label}");
+        if let Some(count) = state.vim.pending_count() {
+            let _ = write!(&mut status, " {count}");
+        }
+        let _ = write!(&mut status, " {}", state.vim.pending_label());
+        let width = p.text_width(&fonts.small, status.as_str());
+        p.text(&fonts.small, l.width - width - 10, baseline, status.as_str(), ACCENT);
+    }
     if let Some(picker) = &state.picker {
         let cancel = l.picker_cancel_rect();
         let accept = l.picker_accept_rect();

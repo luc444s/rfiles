@@ -62,13 +62,30 @@ pub(crate) fn theme_row_rect(modal: Rect, row: usize) -> Rect {
 pub(crate) fn view_button_rect(modal: Rect, index: usize) -> Rect {
     let inner = modal.w.saturating_sub(40) as i32;
     let gap = 10;
-    let width = ((inner - gap) / 2).max(0);
+    let width = ((inner - gap * 2) / 3).max(0);
     Rect::new(
         modal.x + 20 + (index as i32) * (width + gap),
         modal.y + 356,
         width as u32,
         32,
     )
+}
+
+#[cfg(test)]
+mod vim_settings_tests {
+    use super::*;
+
+    #[test]
+    fn vim_control_does_not_overlap_view_or_thumbnail_controls() {
+        let modal = modal_rect(&Layout::new(760, 720, 0));
+        let list = view_button_rect(modal, 0);
+        let grid = view_button_rect(modal, 1);
+        let vim = view_button_rect(modal, 2);
+        assert!(list.x + (list.w as i32) < grid.x);
+        assert!(grid.x + (grid.w as i32) < vim.x);
+        assert!(vim.x + vim.w as i32 <= modal.x + modal.w as i32 - 20);
+        assert!(vim.y + (vim.h as i32) < thumb_button_rect(modal, 0).y);
+    }
 }
 
 pub(crate) fn thumb_button_rect(modal: Rect, index: usize) -> Rect {
@@ -269,6 +286,9 @@ pub(crate) fn done_rect(modal: Rect) -> Rect {
 
 impl Files {
     pub(crate) fn open_settings(&mut self, app: &mut App) {
+        self.vim.cancel();
+        self.vim.mode = crate::vim::Mode::Normal;
+        self.vim.command = None;
         let current_index = (0..Theme::count())
             .find(|index| Theme::at(*index) == Some(self.theme))
             .unwrap_or(0);
@@ -514,6 +534,31 @@ impl Files {
                 self.apply_view_mode(app, mode);
                 return;
             }
+        }
+        if hit(view_button_rect(rect, 2)) {
+            let enabled = !self.vim.enabled;
+            match crate::vim::config::save(enabled) {
+                Ok(()) => {
+                    self.vim.enabled = enabled;
+                    self.vim.mode = crate::vim::Mode::Normal;
+                    self.vim.command = None;
+                    self.vim.cancel();
+                    self.error = None;
+                    self.notice = Some(if enabled {
+                        "Vim hybrid enabled".into()
+                    } else {
+                        "Vim disabled".into()
+                    });
+                    app.request_repaint(self.layout.status);
+                }
+                Err(error) => {
+                    self.error = Some(format!("Could not save Vim mode: {error}"));
+                    self.notice = None;
+                    app.request_repaint(self.layout.status);
+                }
+            }
+            app.request_overlay_repaint();
+            return;
         }
         for (index, quality) in ThumbnailQuality::ALL.into_iter().enumerate() {
             if hit(thumb_button_rect(rect, index)) {

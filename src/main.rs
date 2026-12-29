@@ -29,6 +29,7 @@ mod svg;
 mod tabs;
 mod theme;
 mod view;
+mod vim;
 mod thumbnail_ui;
 mod titlebar;
 mod zoom;
@@ -279,6 +280,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         titlebar: titlebar::TitlebarConfig::load_preference(),
         settings: None,
         view_mode: view::ViewMode::load_preference(),
+        vim: vim::Vim::from_environment(),
         grid_zoom: view::load_zoom_preference(),
         marquee: None,
         current: None,

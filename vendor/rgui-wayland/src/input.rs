@@ -176,13 +176,15 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 ..
             } => {
                 state.pointer_enter_serial = Some(serial);
-                if state.text_cursor {
-                    if let Some(device) = state.cursor_shape_device.as_ref() {
-                        device.set_shape(
-                            serial,
-                            wp_cursor_shape_device_v1::Shape::Text,
-                        );
-                    }
+                if let Some(device) = state.cursor_shape_device.as_ref() {
+                    device.set_shape(
+                        serial,
+                        if state.text_cursor {
+                            wp_cursor_shape_device_v1::Shape::Text
+                        } else {
+                            wp_cursor_shape_device_v1::Shape::Default
+                        },
+                    );
                 }
                 state.pointer_offset = state
                     .independent_surface

@@ -53,6 +53,9 @@ impl Files {
     }
 
     fn prepare_tab_change(&mut self, app: &mut App) {
+        self.vim.cancel();
+        self.vim.command = None;
+        self.vim.mode = crate::vim::Mode::Normal;
         self.close_search(app);
         self.close_popups(app);
         self.editing = false;

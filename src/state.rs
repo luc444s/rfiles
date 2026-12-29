@@ -886,6 +886,7 @@ pub(crate) struct Files {
     pub(crate) titlebar: crate::titlebar::TitlebarConfig,
     pub(crate) settings: Option<crate::settings::SettingsModal>,
     pub(crate) view_mode: crate::view::ViewMode,
+    pub(crate) vim: crate::vim::Vim,
     pub(crate) grid_zoom: usize,
     pub(crate) marquee: Option<crate::marquee::Marquee>,
     pub(crate) current: Option<PathBuf>,

@@ -2813,7 +2813,7 @@ impl Files {
     ) {
         if pressed {
             self.handle_key(app, code, ctrl, shift, alt);
-            if self.key_repeatable(code) {
+            if self.key_repeatable(code, ctrl) {
                 let next_due = Instant::now()
                     + Duration::from_millis(crate::key_repeat::REPEAT_DELAY_MS);
                 self.held_key = Some(HeldKey {
@@ -2824,14 +2824,20 @@ impl Files {
                     next_due,
                 });
                 self.arm_key_wake(app);
+            } else if self.held_key.is_some_and(|held| held.code == code) {
+                self.held_key = None;
+                self.arm_key_wake(app);
             }
         } else if self.held_key.is_some_and(|held| held.code == code) {
             self.held_key = None;
             self.arm_key_wake(app);
         }
     }
-    fn key_repeatable(&self, code: u32) -> bool {
-        !matches!(code, 1 | 29 | 42 | 54 | 56 | 97 | 100 | 125 | 126)
+    fn key_repeatable(&self, code: u32, ctrl: bool) -> bool {
+        // Creating a window or folder is a one-shot action, even if the key
+        // remains held (or its release is lost when the new window takes focus).
+        !(ctrl && code == 49)
+            && !matches!(code, 1 | 29 | 42 | 54 | 56 | 97 | 100 | 125 | 126)
     }
     fn arm_key_wake(&self, app: &mut App) {
         let mut deadline = self.held_key.map(|held| held.next_due);
@@ -2902,6 +2908,10 @@ impl Files {
         self.arm_key_wake(app);
     }
     pub(crate) fn handle_key(&mut self, app: &mut App, code: u32, ctrl: bool, shift: bool, alt: bool) {
+        if self.vim.command.is_some() {
+            self.handle_vim_command_key(app, code, ctrl, shift, alt);
+            return;
+        }
         if self.settings.is_some() {
             self.handle_settings_key(app, code, ctrl, shift, alt);
             return;
@@ -2954,6 +2964,36 @@ impl Files {
         if self.editing {
             self.handle_edit_key(app, code, ctrl, shift, alt);
             return;
+        }
+        if self.vim.enabled && self.picker.is_none() {
+            if let Some(motion) = crate::vim::horizontal_arrow_motion(code, ctrl, shift, alt) {
+                self.vim.cancel();
+                self.handle_vim_action(app, crate::vim::Action::Move(motion, 1));
+                app.request_repaint(self.layout.status);
+                return;
+            }
+        }
+        if self.vim.enabled && self.picker.is_none() {
+            // Classic shortcuts remain available in the hybrid profile.
+            let classic = crate::vim::conventional_key(code, ctrl, alt);
+            if classic || ctrl || alt {
+                if code == 1 && !ctrl && !alt {
+                    self.vim.mode = crate::vim::Mode::Normal;
+                    app.request_repaint(self.layout.status);
+                }
+                self.vim.cancel();
+            } else {
+                let action = self.vim.feed(code, ctrl, shift, alt);
+                if let Some(action) = action {
+                    self.handle_vim_action(app, action);
+                    app.request_repaint(self.layout.status);
+                    return;
+                }
+                // Unknown plain keys and incomplete sequences do not trigger
+                // conventional navigation while Vim is active.
+                app.request_repaint(self.layout.status);
+                return;
+            }
         }
         if ctrl && code == 38 {
             self.begin_edit(app); // Ctrl+L
@@ -3094,6 +3134,244 @@ impl Files {
                 }
             }
             _ => {}
+        }
+    }
+    fn handle_vim_action(&mut self, app: &mut App, action: crate::vim::Action) {
+        use crate::vim::Action as V;
+        match action {
+            V::Move(key, count) => {
+                let mode = self.active_view_mode();
+                if key == 35 && mode == ViewMode::List {
+                    self.go_up(app);
+                    return;
+                }
+                if key == 38 && mode == ViewMode::List {
+                    if let Some(index) = self.cursor { self.open_entry(app, index); }
+                    return;
+                }
+                let cols = match mode {
+                    ViewMode::Grid => view::grid_columns(
+                        view::viewport(&self.layout, mode), self.grid_zoom,
+                    ),
+                    ViewMode::ThisPc => view::this_pc_columns(
+                        view::viewport(&self.layout, mode), self.grid_zoom,
+                    ),
+                    ViewMode::List => 1,
+                };
+                if let Some(index) = crate::vim::destination(
+                    mode, self.cursor.unwrap_or(0), self.view_len(), cols, key, count,
+                ) {
+                    self.move_cursor(index.min(i32::MAX as usize) as i32, self.vim.mode != crate::vim::Mode::Normal, app);
+                }
+            }
+            V::First => self.move_cursor(0, self.vim.mode != crate::vim::Mode::Normal, app),
+            V::Last(Some(n)) => self.move_cursor(n.saturating_sub(1).min(i32::MAX as usize) as i32, false, app),
+            V::Last(None) => self.move_cursor(self.view_len().saturating_sub(1).min(i32::MAX as usize) as i32, false, app),
+            V::Parent => self.go_up(app),
+            V::Open => {
+                if let Some(index) = self.cursor { self.open_entry(app, index); }
+            }
+            V::Copy(n) | V::Cut(n) => {
+                if n > 1 && self.selected.len() <= 1 && self.view_len() > 0 {
+                    let first = self.cursor.unwrap_or(0);
+                    let last = first.saturating_add(n - 1).min(self.view_len() - 1);
+                    self.anchor = Some(first);
+                    self.select_range(last);
+                    self.selection_changed(app);
+                }
+                self.clipboard_from_selection(app, if matches!(action, V::Copy(_)) {
+                    ClipMode::Copy
+                } else { ClipMode::Cut });
+            }
+            V::Paste => self.paste_clipboard(app),
+            V::Trash => self.trash_selection(app),
+            V::Rename => self.rename_selection(app),
+            V::Refresh => self.refresh_path(app),
+            V::ViewList => self.apply_view_mode(app, ViewMode::List),
+            V::ViewGrid => self.apply_view_mode(app, ViewMode::Grid),
+            V::NextTab(Some(n)) => {
+                if n > 0 { self.switch_tab(app, n - 1); }
+            }
+            V::NextTab(None) => self.cycle_tab(app, false),
+            V::PreviousTab => self.cycle_tab(app, true),
+            V::Undo => self.apply_history(app, HistoryDirection::Undo),
+            V::Redo => self.apply_history(app, HistoryDirection::Redo),
+            V::Search => self.open_search(app),
+            V::Command => {
+                self.vim.mode = crate::vim::Mode::Command;
+                self.vim.command = Some(String::new());
+                self.vim.history_index = self.vim.history.len();
+                app.request_repaint(self.layout.status);
+            }
+            V::Visual | V::VisualLine => {
+                let target = match action {
+                    V::Visual => crate::vim::Mode::Visual,
+                    _ => crate::vim::Mode::VisualLine,
+                };
+                if self.vim.mode == target {
+                    self.vim.mode = crate::vim::Mode::Normal;
+                } else {
+                    self.vim.mode = target;
+                    self.anchor = self.cursor;
+                }
+                app.request_repaint(self.layout.status);
+            }
+            V::ToggleSelection => {
+                if let Some(index) = self.cursor {
+                    self.toggle(index);
+                    self.selection_changed(app);
+                }
+            }
+        }
+    }
+    fn handle_vim_command_key(&mut self, app: &mut App, code: u32, ctrl: bool, shift: bool, alt: bool) {
+        match code {
+            1 => { self.vim.command = None; self.vim.mode = crate::vim::Mode::Normal; self.vim.cancel(); }
+            28 | 96 => {
+                let command = self.vim.command.take().unwrap_or_default();
+                self.vim.mode = crate::vim::Mode::Normal;
+                if !command.is_empty() {
+                    if self.vim.history.last() != Some(&command) {
+                        self.vim.history.push(command.clone());
+                    }
+                    self.vim.history_index = self.vim.history.len();
+                    self.execute_vim_command(app, &command);
+                }
+            }
+            14 if !ctrl && !alt => {
+                if let Some(command) = &mut self.vim.command { command.pop(); }
+            }
+            103 | 108 if !ctrl && !alt => {
+                let len = self.vim.history.len();
+                let index = if code == 103 {
+                    self.vim.history_index.saturating_sub(1)
+                } else { self.vim.history_index.saturating_add(1).min(len) };
+                self.vim.history_index = index;
+                self.vim.command = Some(self.vim.history.get(index).cloned().unwrap_or_default());
+            }
+            _ if !ctrl && !alt => {
+                if let Some(ch) = evdev_char(code, shift) {
+                    if let Some(command) = &mut self.vim.command {
+                        if command.len() < 4096 { command.push(ch); }
+                    }
+                }
+            }
+            _ => {}
+        }
+        app.request_repaint(self.layout.status);
+    }
+    fn execute_vim_command(&mut self, app: &mut App, command: &str) {
+        let (verb, arg) = crate::vim::commands::parse(command);
+        match verb {
+            "cd" => {
+                if arg == "-" { self.go_back(app); }
+                else if arg == "~" || arg.is_empty() { self.navigate(app, crate::sys::home_dir(), Action::Normal); }
+                else {
+                    let path = PathBuf::from(arg);
+                    let path = if path.is_absolute() { path } else {
+                        self.current.as_deref().unwrap_or(Path::new(".")).join(path)
+                    };
+                    self.navigate(app, path, Action::Normal);
+                }
+            }
+            "home" => self.navigate(app, crate::sys::home_dir(), Action::Normal),
+            "root" => self.navigate(app, PathBuf::from(std::path::MAIN_SEPARATOR.to_string()), Action::Normal),
+            "pwd" => {
+                let text = self.current.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+                self.status_notice(app, &text);
+            }
+            "refresh" | "reload" => self.refresh_path(app),
+            "mkdir" => {
+                if arg.is_empty() || Path::new(arg).file_name().is_none_or(|name| name != arg)
+                    || matches!(arg, "." | "..") {
+                    self.status_notice(app, "mkdir requires one folder name");
+                } else if let Some(dir) = self.current.clone() {
+                    self.queue_task(app, fs::Task::NewFolder { dir, name: arg.to_owned() });
+                }
+            }
+            "rename" => {
+                if arg.is_empty() {
+                    self.rename_selection(app);
+                } else if Path::new(arg).file_name().is_none_or(|name| name != arg)
+                    || matches!(arg, "." | "..") {
+                    self.status_notice(app, "rename requires one file name");
+                } else if let [from] = self.selected_paths().as_slice() {
+                    if let Some(parent) = from.parent() {
+                        self.queue_task(app, fs::Task::Rename { from: from.clone(), to: parent.join(arg) });
+                    }
+                } else {
+                    self.status_notice(app, "Select one item to rename");
+                }
+            }
+            "copy" | "move" => {
+                if arg.is_empty() { self.status_notice(app, "Destination required"); }
+                else {
+                    let dest = self.current.as_deref().unwrap_or(Path::new(".")).join(arg);
+                    let paths = self.selected_paths();
+                    if paths.is_empty() { self.status_notice(app, "Nothing selected"); }
+                    else { self.complete_drop(app, paths, dest, verb == "move"); }
+                }
+            }
+            "trash" => self.trash_selection(app),
+            "open" => {
+                if let Some(index) = self.cursor { self.open_entry(app, index); }
+            }
+            "properties" => {
+                if let Some(path) = self.selected_paths().first().cloned().or_else(|| self.current.clone()) {
+                    self.prop_id = self.prop_id.wrapping_add(1).max(1);
+                    if let Ok(wake) = self.wake_writer.try_clone() {
+                        fs::spawn_properties(self.prop_sender.clone(), wake, self.prop_id, path);
+                        self.status_notice(app, "Reading properties...");
+                    }
+                }
+            }
+            "tabnew" => {
+                let path = if arg.is_empty() { self.current.clone().unwrap_or_else(crate::sys::home_dir) }
+                    else { self.current.as_deref().unwrap_or(Path::new(".")).join(arg) };
+                self.add_tab_at(app, path);
+            }
+            "tabclose" | "q" | "quit" => self.close_tab(app, self.active_tab),
+            "tabonly" => {
+                while self.tabs.len() > 1 {
+                    let other = if self.active_tab == 0 { 1 } else { 0 };
+                    self.close_tab(app, other);
+                }
+            }
+            "tabnext" => self.cycle_tab(app, false),
+            "tabprevious" => self.cycle_tab(app, true),
+            "tabfirst" => self.switch_tab(app, 0),
+            "tablast" => self.switch_tab(app, self.tabs.len().saturating_sub(1)),
+            "set" => match arg {
+                "vim" | "novim" => {
+                    let enabled = arg == "vim";
+                    match crate::vim::config::save(enabled) {
+                        Ok(()) => { self.vim.enabled = enabled; self.status_notice(app, if enabled { "Vim hybrid enabled" } else { "Vim disabled" }); }
+                        Err(error) => self.status_notice(app, &format!("Vim preference: {error}")),
+                    }
+                }
+                "list" => self.apply_view_mode(app, ViewMode::List),
+                "grid" => self.apply_view_mode(app, ViewMode::Grid),
+                "hidden" | "nohidden" => {
+                    self.show_hidden = arg == "hidden";
+                    self.refresh_path(app);
+                }
+                _ => self.status_notice(app, "Unknown setting"),
+            },
+            "terminal" => {
+                #[cfg(windows)]
+                let program = std::env::var_os("TERMINAL").unwrap_or_else(|| "wt.exe".into());
+                #[cfg(not(windows))]
+                let program = std::env::var_os("TERMINAL").unwrap_or_else(|| "x-terminal-emulator".into());
+                let mut process = Command::new(program);
+                if let Some(dir) = self.current.as_deref().filter(|dir| dir.is_dir()) {
+                    process.current_dir(dir);
+                }
+                match process.spawn() {
+                    Ok(_) => self.status_notice(app, "Terminal opened"),
+                    Err(error) => self.status_notice(app, &format!("Cannot open terminal: {error}")),
+                }
+            }
+            _ => self.status_notice(app, "Unknown command"),
         }
     }
     fn handle_picker_name_key(
