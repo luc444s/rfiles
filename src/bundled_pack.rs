@@ -5,12 +5,27 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const PACK_NAME: &str = "RFiles";
-const PACK_BYTES: &[u8] = include_bytes!("../themes/rfiles.rpack");
-const LICENSE_BYTES: &[u8] = include_bytes!("../LICENSE");
+struct BundledPack {
+    name: &'static str,
+    pack: &'static [u8],
+    license: &'static [u8],
+}
 
-fn ensure_at(root: &Path, pack: &[u8], license: &[u8]) -> Result<bool, String> {
-    let target = root.join(PACK_NAME);
+const BUNDLED_PACKS: &[BundledPack] = &[
+    BundledPack {
+        name: "RFiles",
+        pack: include_bytes!("../themes/rfiles.rpack"),
+        license: include_bytes!("../LICENSE"),
+    },
+    BundledPack {
+        name: "Bootstrap",
+        pack: include_bytes!("../themes/bootstrap.rpack"),
+        license: include_bytes!("../themes/bootstrap/LICENSE"),
+    },
+];
+
+fn ensure_at(root: &Path, name: &str, pack: &[u8], license: &[u8]) -> Result<bool, String> {
+    let target = root.join(name);
     if fs::read(target.join("icons.rpack"))
         .ok()
         .is_some_and(|installed| installed == pack)
@@ -19,7 +34,7 @@ fn ensure_at(root: &Path, pack: &[u8], license: &[u8]) -> Result<bool, String> {
     }
     fs::create_dir_all(root).map_err(|error| format!("cannot create {}: {error}", root.display()))?;
     if fs::symlink_metadata(&target).is_ok() {
-        rgui_iconc::install::remove_at(root, PACK_NAME)
+        rgui_iconc::install::remove_at(root, name)
             .map_err(|error| error.to_string())?;
     }
     let stamp = SystemTime::now()
@@ -31,7 +46,7 @@ fn ensure_at(root: &Path, pack: &[u8], license: &[u8]) -> Result<bool, String> {
     let result = (|| -> Result<(), String> {
         fs::write(&pack_tmp, pack).map_err(|error| error.to_string())?;
         fs::write(&license_tmp, license).map_err(|error| error.to_string())?;
-        rgui_iconc::install::install_at(root, PACK_NAME, &pack_tmp, &license_tmp)
+        rgui_iconc::install::install_at(root, name, &pack_tmp, &license_tmp)
             .map_err(|error| error.to_string())?;
         Ok(())
     })();
@@ -41,16 +56,22 @@ fn ensure_at(root: &Path, pack: &[u8], license: &[u8]) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Installs or refreshes the bundled pack. A warning is returned on failure so
+/// Installs or refreshes the bundled packs. Warnings are returned on failure so
 /// rfiles can keep opening with Native fallback instead of aborting.
 pub(crate) fn ensure_installed() -> Option<String> {
     let root = match rgui_iconc::install::default_pack_dir() {
         Ok(root) => root,
-        Err(error) => return Some(format!("Bundled icon pack RFiles: {error}")),
+        Err(error) => return Some(format!("Bundled icon packs: {error}")),
     };
-    ensure_at(&root, PACK_BYTES, LICENSE_BYTES)
-        .err()
-        .map(|error| format!("Bundled icon pack RFiles: {error}"))
+    let warnings: Vec<String> = BUNDLED_PACKS
+        .iter()
+        .filter_map(|entry| {
+            ensure_at(&root, entry.name, entry.pack, entry.license)
+                .err()
+                .map(|error| format!("Bundled icon pack {}: {error}", entry.name))
+        })
+        .collect();
+    (!warnings.is_empty()).then(|| warnings.join("; "))
 }
 
 #[cfg(test)]
@@ -71,19 +92,22 @@ mod tests {
     #[test]
     fn installs_once_and_refreshes_bundled_pack() {
         let root = temp_root("install");
-        let changed = ensure_at(&root, PACK_BYTES, LICENSE_BYTES).unwrap();
+        let changed = ensure_at(&root, "RFiles", BUNDLED_PACKS[0].pack, BUNDLED_PACKS[0].license).unwrap();
         assert!(changed);
         let target = root.join("RFiles");
-        assert_eq!(fs::read(target.join("icons.rpack")).unwrap(), PACK_BYTES);
+        assert_eq!(
+            fs::read(target.join("icons.rpack")).unwrap(),
+            BUNDLED_PACKS[0].pack
+        );
         assert_eq!(
             fs::read(target.join("licenses/LICENSE")).unwrap(),
-            LICENSE_BYTES
+            BUNDLED_PACKS[0].license
         );
         let manifest = fs::read_to_string(target.join("manifest.json")).unwrap();
         assert!(manifest.contains("\"name\":\"RFiles\""));
         assert!(manifest.contains("\"format\":\"rpack-v2\""));
 
-        assert!(!ensure_at(&root, PACK_BYTES, LICENSE_BYTES).unwrap());
+        assert!(!ensure_at(&root, "RFiles", BUNDLED_PACKS[0].pack, BUNDLED_PACKS[0].license).unwrap());
 
         let old_pack = rgui_iconc::compile_pack_with(
             &[(
@@ -95,8 +119,20 @@ mod tests {
         )
         .unwrap();
         fs::write(target.join("icons.rpack"), old_pack).unwrap();
-        assert!(ensure_at(&root, PACK_BYTES, LICENSE_BYTES).unwrap());
-        assert_eq!(fs::read(target.join("icons.rpack")).unwrap(), PACK_BYTES);
+        assert!(ensure_at(&root, "RFiles", BUNDLED_PACKS[0].pack, BUNDLED_PACKS[0].license).unwrap());
+        assert_eq!(fs::read(target.join("icons.rpack")).unwrap(), BUNDLED_PACKS[0].pack);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installs_every_bundled_pack() {
+        let root = temp_root("all");
+        for entry in BUNDLED_PACKS {
+            assert!(ensure_at(&root, entry.name, entry.pack, entry.license).unwrap());
+            let target = root.join(entry.name);
+            assert_eq!(fs::read(target.join("icons.rpack")).unwrap(), entry.pack);
+            assert!(!ensure_at(&root, entry.name, entry.pack, entry.license).unwrap());
+        }
         let _ = fs::remove_dir_all(root);
     }
 
@@ -106,7 +142,7 @@ mod tests {
         let target = root.join("RFiles");
         fs::create_dir_all(&target).unwrap();
         fs::write(target.join("notes.txt"), b"user data").unwrap();
-        assert!(ensure_at(&root, PACK_BYTES, LICENSE_BYTES).is_err());
+        assert!(ensure_at(&root, "RFiles", BUNDLED_PACKS[0].pack, BUNDLED_PACKS[0].license).is_err());
         assert!(target.join("notes.txt").is_file());
         let _ = fs::remove_dir_all(root);
     }

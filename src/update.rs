@@ -184,35 +184,41 @@ fn install_binary(source: &Path, backend: Backend, dry_run: bool) -> Result<(), 
 }
 
 fn update_pack(source: &Path, dry_run: bool) -> Result<(), String> {
-    let pack = source.join("themes").join("rfiles.rpack");
-    let license = source.join("LICENSE");
-    if !pack.is_file() {
-        println!("update: no bundled icon pack in source; skipped");
-        return Ok(());
+    let packs = [
+        ("RFiles", "themes/rfiles.rpack", "LICENSE"),
+        ("Bootstrap", "themes/bootstrap.rpack", "themes/bootstrap/LICENSE"),
+    ];
+    for (name, pack_rel, license_rel) in packs {
+        let pack = source.join(pack_rel);
+        let license = source.join(license_rel);
+        if !pack.is_file() {
+            println!("update: no bundled icon pack {name} in source; skipped");
+            continue;
+        }
+        let opened = rgui_icons::IconPack::open(&pack).map_err(|error| error.to_string())?;
+        if opened.is_empty() {
+            return Err(format!("bundled {name} icon pack is empty"));
+        }
+        let root =
+            rgui_iconc::install::default_pack_dir().map_err(|error| error.to_string())?;
+        let target = root.join(name);
+        if dry_run {
+            println!(
+                "update: icon pack {name} ({} icons) -> {}",
+                opened.len(),
+                target.display()
+            );
+            continue;
+        }
+        if fs::symlink_metadata(&target).is_ok() {
+            rgui_iconc::install::remove_at(&root, name).map_err(|error| error.to_string())?;
+        }
+        rgui_iconc::install::install_at(&root, name, &pack, &license)
+            .map_err(|error| error.to_string())?;
+        println!("update: updated icon pack {name} at {}", target.display());
     }
-    let opened = rgui_icons::IconPack::open(&pack).map_err(|error| error.to_string())?;
-    if opened.is_empty() {
-        return Err("bundled RFiles icon pack is empty".into());
-    }
-    let root = rgui_iconc::install::default_pack_dir().map_err(|error| error.to_string())?;
-    let target = root.join("RFiles");
-    if dry_run {
-        println!(
-            "update: icon pack RFiles ({} icons) -> {}",
-            opened.len(),
-            target.display()
-        );
-        return Ok(());
-    }
-    if fs::symlink_metadata(&target).is_ok() {
-        rgui_iconc::install::remove_at(&root, "RFiles").map_err(|error| error.to_string())?;
-    }
-    rgui_iconc::install::install_at(&root, "RFiles", &pack, &license)
-        .map_err(|error| error.to_string())?;
-    println!("update: updated icon pack RFiles at {}", target.display());
     Ok(())
 }
-
 struct TempSource(PathBuf);
 impl Drop for TempSource {
     fn drop(&mut self) {

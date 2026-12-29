@@ -51,8 +51,8 @@ Detects the current platform and installs rfiles with cargo:
   Windows -> win32
 
 It also installs the bundled RFiles RPACK icon pack for the current user;
-use --no-pack to skip it or --pack-only (cargo install-rfiles-pack) to install
-only the icon pack. Use --backend to override automatic detection and
+use --no-pack to skip them or --pack-only (cargo install-rfiles-pack) to install
+only the icon packs. Use --backend to override automatic detection and
 --dry-run to print the detected backend, cargo command and pack destination
 without installing anything."
 }
@@ -243,22 +243,34 @@ fn validate_pack(bytes: &[u8]) -> Result<u32, String> {
     Ok(count)
 }
 
-fn install_bundled_pack(root: &Path, os: &str, dry_run: bool) -> Result<PathBuf, String> {
-    let pack_path = root.join("themes").join("rfiles.rpack");
-    let license_path = root.join("LICENSE");
+const BUNDLED_PACKS: &[(&str, &str, &str)] = &[
+    ("RFiles", "themes/rfiles.rpack", "LICENSE"),
+    ("Bootstrap", "themes/bootstrap.rpack", "themes/bootstrap/LICENSE"),
+];
+
+fn install_one_pack(
+    root: &Path,
+    os: &str,
+    dry_run: bool,
+    name: &str,
+    pack_rel: &str,
+    license_rel: &str,
+) -> Result<PathBuf, String> {
+    let pack_path = root.join(pack_rel);
+    let license_path = root.join(license_rel);
     let pack = fs::read(&pack_path)
         .map_err(|error| format!("cannot read {}: {error}", pack_path.display()))?;
     let icons = validate_pack(&pack)?;
     let license = fs::read(&license_path)
         .map_err(|error| format!("cannot read {}: {error}", license_path.display()))?;
     if license.is_empty() || license.len() > 2 * 1024 * 1024 {
-        return Err("invalid rfiles LICENSE".into());
+        return Err(format!("invalid {name} LICENSE"));
     }
     let pack_dir = icon_pack_dir(os, &|key| env::var(key).ok())?;
-    let target = pack_dir.join("RFiles");
+    let target = pack_dir.join(name);
     if dry_run {
         println!(
-            "install: icon pack RFiles ({} icons) -> {}",
+            "install: icon pack {name} ({} icons) -> {}",
             icons,
             target.display()
         );
@@ -266,7 +278,7 @@ fn install_bundled_pack(root: &Path, os: &str, dry_run: bool) -> Result<PathBuf,
     }
     if fs::symlink_metadata(&target).is_ok() {
         println!(
-            "install: icon pack RFiles already installed at {}",
+            "install: icon pack {name} already installed at {}",
             target.display()
         );
         return Ok(target);
@@ -277,7 +289,7 @@ fn install_bundled_pack(root: &Path, os: &str, dry_run: bool) -> Result<PathBuf,
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let stage = pack_dir.join(format!(".staging-{}-{stamp}", process::id()));
+    let stage = pack_dir.join(format!(".staging-{name}-{}-{stamp}", process::id()));
     let result: Result<(), String> = (|| {
         fs::create_dir(&stage)
             .map_err(|error| format!("cannot create staging directory: {error}"))?;
@@ -289,13 +301,13 @@ fn install_bundled_pack(root: &Path, os: &str, dry_run: bool) -> Result<PathBuf,
         fs::write(licenses.join("LICENSE"), &license)
             .map_err(|error| format!("cannot stage license: {error}"))?;
         let manifest = format!(
-            "{{\"name\":\"RFiles\",\"format\":\"rpack-v2\",\"icons\":{},\"license\":\"licenses/LICENSE\"}}\n",
+            "{{\"name\":\"{name}\",\"format\":\"rpack-v2\",\"icons\":{},\"license\":\"licenses/LICENSE\"}}\n",
             icons
         );
         fs::write(stage.join("manifest.json"), manifest)
             .map_err(|error| format!("cannot stage manifest: {error}"))?;
         if fs::symlink_metadata(&target).is_ok() {
-            return Err("icon pack RFiles already installed".into());
+            return Err(format!("icon pack {name} already installed"));
         }
         fs::rename(&stage, &target)
             .map_err(|error| format!("cannot publish icon pack: {error}"))
@@ -304,8 +316,15 @@ fn install_bundled_pack(root: &Path, os: &str, dry_run: bool) -> Result<PathBuf,
         let _ = fs::remove_dir_all(&stage);
         return Err(error);
     }
-    println!("install: installed icon pack RFiles at {}", target.display());
+    println!("install: installed icon pack {name} at {}", target.display());
     Ok(target)
+}
+
+fn install_bundled_packs(root: &Path, os: &str, dry_run: bool) -> Result<(), String> {
+    for (name, pack, license) in BUNDLED_PACKS {
+        install_one_pack(root, os, dry_run, name, pack, license)?;
+    }
+    Ok(())
 }
 
 fn run() -> Result<(), (String, i32)> {
@@ -373,7 +392,7 @@ fn run() -> Result<(), (String, i32)> {
     }
 
     if !options.no_pack {
-        install_bundled_pack(&root, os, options.dry_run).map_err(|error| (error, 1))?;
+        install_bundled_packs(&root, os, options.dry_run).map_err(|error| (error, 1))?;
     }
     Ok(())
 }
@@ -506,13 +525,15 @@ mod tests {
     }
 
     #[test]
-    fn bundled_pack_is_a_valid_rpack() {
+    fn bundled_packs_are_valid_rpacks() {
         let root = repo_root().unwrap();
-        let bytes = std::fs::read(root.join("themes/rfiles.rpack")).unwrap();
-        let count = validate_pack(&bytes).unwrap();
-        assert!(count >= 20);
-        let mut broken = bytes.clone();
-        broken[64] ^= 1;
-        assert!(validate_pack(&broken).is_err());
+        for (name, pack, _) in BUNDLED_PACKS {
+            let bytes = std::fs::read(root.join(pack)).unwrap();
+            let count = validate_pack(&bytes).unwrap();
+            assert!(count >= 20, "{name}");
+            let mut broken = bytes.clone();
+            broken[64] ^= 1;
+            assert!(validate_pack(&broken).is_err(), "{name}");
+        }
     }
 }

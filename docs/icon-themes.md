@@ -1,10 +1,12 @@
 # Iconos externos en rfiles — beta opt-in
 
 **Estado: beta opt-in.** El comportamiento predeterminado **no cambia**: rfiles usa los iconos nativos.
-El primer paquete incluido es **RFiles** (`themes/rfiles.rpack`, 24 iconos,
-fuente en `themes/rfiles-icons/`). Viene incrustado en el binario y se instala
-o refresca automáticamente en el directorio de paquetes del usuario al
-arrancar rfiles. También se puede preinstalar desde Cargo:
+Los paquetes incluidos son **RFiles** (`themes/rfiles.rpack`, 24 iconos,
+fuente en `themes/rfiles-icons/`) y **Bootstrap** (`themes/bootstrap.rpack`,
+2051 iconos tintables; licencia en `themes/bootstrap/LICENSE`). Ambos vienen
+incrustados en el binario y se instalan o refrescan automáticamente en el
+directorio de paquetes del usuario al arrancar rfiles. También se pueden
+preinstalar desde Cargo:
 
 ```sh
 cargo install-rfiles-pack
@@ -12,7 +14,7 @@ cargo install-rfiles-pack
 
 `cargo install-rfiles` también lo instala junto con el binario; `--no-pack`
 lo omite. Luego se puede elegir en Settings → Appearance → Icon pack o con
-`:icons use RFiles`.
+`:icons use RFiles` o `:icons use Bootstrap`.
 
 Para probar un paquete RPACK v2 directamente sin instalarlo:
 

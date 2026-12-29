@@ -87,7 +87,7 @@ detects Linux Wayland/X11 or Windows and builds the matching backend:
 # It also installs the bundled RFiles RPACK icon pack for the current user.
 cargo install-rfiles
 
-# Install only the bundled RFiles RPACK icon pack
+# Install only the bundled RFiles and Bootstrap RPACK icon packs
 cargo install-rfiles-pack
 
 # Same without the cargo alias
@@ -125,11 +125,12 @@ The required rGUI library crates are vendored under `vendor/` so the repository
 builds standalone. To publish changes in both independent repositories, keep
 `rfiles` and `rGUI` as siblings and run `./scripts/sync-rgui.sh "commit message"`.
 The native SVG icon compiler is `vendor/rgui-iconc`; it originates in rGUI.
-The bundled **RFiles** RPACK v2 icon pack (source in `themes/rfiles-icons/`,
-compiled as `themes/rfiles.rpack`, 24 icons) is embedded in the binary and
+The bundled **RFiles** (24 icons, source in `themes/rfiles-icons/`,
+compiled as `themes/rfiles.rpack`) and **Bootstrap** (2051 tintable icons,
+`themes/bootstrap.rpack`) RPACK v2 icon packs are embedded in the binary and
 installed automatically on first launch; `cargo install-rfiles` and
-`cargo install-rfiles-pack` also preinstall it. Select it in Settings →
-Appearance → Icon pack or with `:icons use RFiles`. The opt-in beta RPACK v2
+`cargo install-rfiles-pack` also preinstall both. Select them in Settings →
+Appearance → Icon pack or with `:icons use RFiles` / `:icons use Bootstrap`. The opt-in beta RPACK v2
 preview and archive import are documented in
 [`docs/icon-themes.md`](docs/icon-themes.md); native icons remain the default.
 It synchronizes source files, commits only the shared source in each repository,
@@ -149,7 +150,8 @@ rfiles update --latest
 `--trace` prints directory loads and drag-and-drop diagnostics to stderr.
 `rfiles update --latest` pulls the latest source (or clones it when no local
 checkout is available), rebuilds the matching Wayland/X11/Win32 backend with
-Cargo, reinstalls the binary, and updates the bundled `RFiles` RPACK icon pack.
+Cargo, reinstalls the binary, and updates the bundled `RFiles` and `Bootstrap`
+RPACK icon packs.
 Add `--dry-run` to print the plan without changing anything.
 
 File picker and portal backend modes:
