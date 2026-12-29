@@ -263,6 +263,65 @@ fn update_desktop_integration(source: &Path, dry_run: bool) -> Result<(), String
     }
 }
 
+fn installed_bin_path() -> Option<PathBuf> {
+    let bin_dir = if let Some(root) = env::var_os("CARGO_INSTALL_ROOT") {
+        PathBuf::from(root).join("bin")
+    } else if let Some(home) = env::var_os("CARGO_HOME") {
+        PathBuf::from(home).join("bin")
+    } else {
+        let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"))?;
+        PathBuf::from(home).join(".cargo").join("bin")
+    };
+    let mut bin = bin_dir.join("rfiles");
+    if cfg!(windows) {
+        bin.set_extension("exe");
+    }
+    Some(bin)
+}
+
+fn update_portal_integration(source: &Path, dry_run: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let _ = (source, dry_run);
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        let script = source.join("scripts").join("install-portal.sh");
+        if !script.is_file() {
+            println!("update: portal installer not found in source; skipped");
+            return Ok(());
+        }
+        let bin = installed_bin_path()
+            .filter(|path| path.is_file())
+            .or_else(|| env::current_exe().ok())
+            .ok_or_else(|| "could not locate installed rfiles binary".to_string())?;
+        if dry_run {
+            println!(
+                "update: portal backend via sh {} {}",
+                script.display(),
+                bin.display()
+            );
+            return Ok(());
+        }
+        let status = Command::new("sh")
+            .arg(&script)
+            .arg(&bin)
+            .status()
+            .map_err(|error| format!("cannot run {}: {error}", script.display()))?;
+        if !status.success() {
+            return Err(format!(
+                "portal installer failed ({})",
+                status
+                    .code()
+                    .map(|code| format!("exit code {code}"))
+                    .unwrap_or_else(|| "terminated by signal".into())
+            ));
+        }
+        Ok(())
+    }
+}
+
 struct TempSource(PathBuf);
 impl Drop for TempSource {
     fn drop(&mut self) {
@@ -325,6 +384,8 @@ pub(crate) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| format!("update: {error}"))?;
     update_pack(&source, options.dry_run).map_err(|error| format!("update: {error}"))?;
     update_desktop_integration(&source, options.dry_run)
+        .map_err(|error| format!("update: {error}"))?;
+    update_portal_integration(&source, options.dry_run)
         .map_err(|error| format!("update: {error}"))?;
     if !options.dry_run {
         println!("update: rfiles is up to date");
@@ -460,6 +521,8 @@ fn perform_update_gui(progress: &mut dyn FnMut(&str)) -> Result<String, String> 
     update_pack(&source, false)?;
     progress("Updating desktop entry...");
     update_desktop_integration(&source, false)?;
+    progress("Updating browser portal integration...");
+    update_portal_integration(&source, false)?;
     let mut rev = Command::new("git");
     rev.arg("-C").arg(&source).arg("rev-parse").arg("HEAD");
     let commit = run_quiet(&mut rev, "git rev-parse")

@@ -100,8 +100,10 @@ cargo install-rfiles-pack
 cargo run --release --manifest-path tools/installer/Cargo.toml
 ```
 
-On Linux the installer also registers the `rfiles.desktop` launcher entry and
-installs the official `assets/logo.svg` as the user's `rfiles` hicolor icon.
+On Linux the installer also registers the `rfiles.desktop` launcher entry,
+installs the official `assets/logo.svg` as the user's `rfiles` hicolor icon,
+and sets up the optional xdg-desktop-portal FileChooser backend for browsers
+(Firefox/Chromium) via `scripts/install-portal.sh`.
 
 Pass `--backend wayland|x11|win32` to override detection or `--dry-run` to
 print the detected backend and cargo command without building:

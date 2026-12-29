@@ -251,6 +251,44 @@ fn install_desktop_integration(root: &Path, os: &str, dry_run: bool) -> Result<(
     Ok(())
 }
 
+fn install_portal_integration(
+    root: &Path,
+    bin: &Path,
+    os: &str,
+    dry_run: bool,
+) -> Result<(), String> {
+    if os == "windows" {
+        return Ok(());
+    }
+    let script = root.join("scripts").join("install-portal.sh");
+    if !script.is_file() {
+        return Err(format!("missing portal installer: {}", script.display()));
+    }
+    if dry_run {
+        println!(
+            "install: portal backend via sh {} {}",
+            script.display(),
+            bin.display()
+        );
+        return Ok(());
+    }
+    let status = Command::new("sh")
+        .arg(&script)
+        .arg(bin)
+        .status()
+        .map_err(|error| format!("cannot run {}: {error}", script.display()))?;
+    if !status.success() {
+        return Err(format!(
+            "portal installer failed ({})",
+            status
+                .code()
+                .map(|code| format!("exit code {code}"))
+                .unwrap_or_else(|| "terminated by signal".into())
+        ));
+    }
+    Ok(())
+}
+
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
     for &byte in bytes {
@@ -440,6 +478,10 @@ fn run() -> Result<(), (String, i32)> {
     if !options.pack_only {
         install_desktop_integration(&root, os, options.dry_run)
             .map_err(|error| (error, 1))?;
+        if let Some(bin) = installed_bin_path() {
+            install_portal_integration(&root, &bin, os, options.dry_run)
+                .map_err(|error| (error, 1))?;
+        }
     }
     Ok(())
 }
