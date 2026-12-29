@@ -31,6 +31,7 @@ mod state;
 mod svg;
 mod tabs;
 mod theme;
+mod update;
 mod view;
 mod vim;
 mod thumbnail_ui;
@@ -77,6 +78,9 @@ fn print_usage() {
     println!(
         "Usage: rfiles [DIRECTORY] [--this-pc] [--trace]\n\
          \n\
+         Update from source and reinstall:\n\
+         rfiles update --latest [--dry-run]\n\
+         \n\
          File picker mode (used by xdg-desktop-portal):\n\
          rfiles --picker --output FILE [--multiple] [--directory] [--save]\n\
          \x20       [--name NAME] [--title TEXT] [--accept-label TEXT] [DIRECTORY]\n\
@@ -88,6 +92,9 @@ fn print_usage() {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.first().map(String::as_str) == Some("update") {
+        return update::run(&raw_args[1..]);
+    }
     let mut trace = false;
     let mut portal_mode = false;
     let mut confirm_delete = false;

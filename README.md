@@ -142,9 +142,14 @@ dependency.
 
 ```sh
 rfiles [DIRECTORY] [--trace]
+rfiles update --latest
 ```
 
 `--trace` prints directory loads and drag-and-drop diagnostics to stderr.
+`rfiles update --latest` pulls the latest source (or clones it when no local
+checkout is available), rebuilds the matching Wayland/X11/Win32 backend with
+Cargo, reinstalls the binary, and updates the bundled `RFiles` RPACK icon pack.
+Add `--dry-run` to print the plan without changing anything.
 
 File picker and portal backend modes:
 
