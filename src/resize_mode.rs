@@ -80,9 +80,9 @@ pub(crate) fn draw(p: &mut Painter<'_, '_>, modal: Rect, fonts: &Fonts, selected
     for (index, mode) in ALL.into_iter().enumerate() {
         let rect = button_rect(modal, index);
         let active = mode == selected;
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 8, if active { SELECT } else { FIELD });
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, if active { SELECT } else { FIELD });
         if active {
-            p.rounded_border(rect.x, rect.y, rect.w as i32, rect.h as i32, 8, 1, ACCENT, SELECT);
+            p.rounded_border(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, 1, ACCENT, SELECT);
         }
         let label = match mode {
             ResizeMode::None => "None",

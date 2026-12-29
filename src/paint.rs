@@ -879,7 +879,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
             ),
             (l.refresh_rect(), true, 3),
         ] {
-            p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 8, FIELD);
+            p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
             let ink = if enabled { TEXT } else { FAINT };
             draw_nav_icon(
                 &mut p,
@@ -896,7 +896,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                 path.y,
                 path.w as i32,
                 path.h as i32,
-                8,
+                0,
                 if state.editing {
                     Color::rgb(255, 255, 255)
                 } else {
@@ -909,7 +909,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                     path.y,
                     path.w as i32,
                     path.h as i32,
-                    8,
+                    0,
                     1,
                     ACCENT,
                     Color::rgb(255, 255, 255),
@@ -1045,7 +1045,7 @@ fn draw_file_scrollbar(state: &Files, p: &mut Painter<'_, '_>) {
         geo.track.y,
         geo.track.w as i32,
         geo.track.h as i32,
-        5,
+        0,
         FIELD,
     );
     let thumb = geo.thumb_rect(state.scroll);
@@ -1054,7 +1054,7 @@ fn draw_file_scrollbar(state: &Files, p: &mut Painter<'_, '_>) {
         thumb.y,
         thumb.w as i32,
         thumb.h as i32,
-        5,
+        0,
         ACCENT,
     );
     let ink = p.palette.on_accent;
@@ -1062,7 +1062,7 @@ fn draw_file_scrollbar(state: &Files, p: &mut Painter<'_, '_>) {
     let cy = thumb.y + thumb.h as i32 / 2;
     if thumb.h >= 20 {
         for dy in [-4, 0, 4] {
-            p.rounded(cx - 1, cy + dy, 2, 2, 1, ink);
+            p.rounded(cx - 1, cy + dy, 2, 2, 0, ink);
         }
     }
 }
@@ -1076,7 +1076,7 @@ fn draw_tabs(state: &Files, p: &mut Painter<'_, '_>, layout: &Layout, fonts: &Fo
         let rect = layout.tab_rect(index, state.active_tab, state.tabs.len());
         if rect.w == 0 { continue; }
         let active = index == state.active_tab;
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 8,
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0,
             if active { LIST_BG } else { FIELD });
         if active {
             p.fill(rect.x + 5, rect.y + rect.h as i32 - 1,
@@ -1094,7 +1094,7 @@ fn draw_tabs(state: &Files, p: &mut Painter<'_, '_>, layout: &Layout, fonts: &Fo
         );
     }
     let add = layout.tab_add_rect(state.active_tab, state.tabs.len());
-    p.rounded(add.x, add.y, add.w as i32, add.h as i32, 8, FIELD);
+    p.rounded(add.x, add.y, add.w as i32, add.h as i32, 0, FIELD);
     let plus_w = p.text_width(&fonts.body, "+");
     p.text(
         &fonts.body,
@@ -1117,7 +1117,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
             field.y,
             field.w as i32,
             field.h as i32,
-            8,
+            0,
             if state.search.open {
                 Color::rgb(255, 255, 255)
             } else {
@@ -1130,7 +1130,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
                 field.y,
                 field.w as i32,
                 field.h as i32,
-                8,
+                0,
                 1,
                 ACCENT,
                 Color::rgb(255, 255, 255),
@@ -1193,8 +1193,8 @@ fn paint_ghost(
     let r = ghost.rect;
     let w = r.w as i32;
     let h = r.h as i32;
-    p.rounded(r.x, r.y, w, h, 8, ACCENT);
-    p.rounded(r.x + 1, r.y + 1, (w - 2).max(0), (h - 2).max(0), 7, Color::rgb(252, 252, 253));
+    p.rounded(r.x, r.y, w, h, 0, ACCENT);
+    p.rounded(r.x + 1, r.y + 1, (w - 2).max(0), (h - 2).max(0), 0, Color::rgb(252, 252, 253));
     let ix = r.x + 8;
     let iy = r.y + 8;
     if ghost.multiple {
@@ -1238,7 +1238,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                 r.y,
                 r.w as i32,
                 r.h as i32,
-                4,
+                0,
                 Color::rgb(225, 228, 235),
             );
             p.rounded(
@@ -1246,13 +1246,13 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                 r.y + 1,
                 r.w as i32 - 2,
                 r.h as i32 - 2,
-                3,
+                0,
                 Color::rgb(252, 252, 253),
             );
             let mut yy = r.y + 4;
             for (index, item) in items.iter().enumerate() {
                 if hover == Some(index) && item.enabled {
-                    p.rounded(r.x + 4, yy, r.w as i32 - 8, MENU_ITEM_H, 6, SELECT);
+                    p.rounded(r.x + 4, yy, r.w as i32 - 8, MENU_ITEM_H, 0, SELECT);
                 }
                 let color = if item.enabled { TEXT } else { FAINT };
                 p.text_fit(
@@ -1291,7 +1291,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         r.y,
         r.w as i32,
         r.h as i32,
-        12,
+        0,
         Color::rgb(225, 228, 235),
     );
     p.rounded(
@@ -1299,7 +1299,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         r.y + 1,
         r.w as i32 - 2,
         r.h as i32 - 2,
-        11,
+        0,
         Color::rgb(252, 252, 253),
     );
     p.text(&fonts.title, r.x + 18, r.y + 30, &dialog.title, TEXT);
@@ -1328,7 +1328,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                 row_y + 1,
                 list.w as i32,
                 APP_CHOOSER_ROW_H - 4,
-                6,
+                0,
                 FIELD,
             );
             p.text_fit(
@@ -1348,11 +1348,11 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
             let thumb_h = (track_h * track_h / (content_h + max_scroll)).clamp(24, track_h);
             let travel = (track_h - thumb_h).max(0);
             let thumb_y = track_top + (*scroll * travel / max_scroll.max(1));
-            p.rounded(r.x + r.w as i32 - 18, track_top, 3, track_h, 1, FIELD);
-            p.rounded(r.x + r.w as i32 - 18, thumb_y, 3, thumb_h, 1, ACCENT);
+            p.rounded(r.x + r.w as i32 - 18, track_top, 3, track_h, 0, FIELD);
+            p.rounded(r.x + r.w as i32 - 18, thumb_y, 3, thumb_h, 0, ACCENT);
         }
         let _ = shown;
-        p.rounded(cancel.x, cancel.y, cancel.w as i32, cancel.h as i32, 7, FIELD);
+        p.rounded(cancel.x, cancel.y, cancel.w as i32, cancel.h as i32, 0, FIELD);
         p.text(
             &fonts.body,
             cancel.x + 26,
@@ -1401,7 +1401,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
             field.y,
             field.w as i32,
             field.h as i32,
-            7,
+            0,
             Color::rgb(255, 255, 255),
         );
         p.rounded_border(
@@ -1409,7 +1409,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
             field.y,
             field.w as i32,
             field.h as i32,
-            7,
+            0,
             1,
             ACCENT,
             Color::rgb(255, 255, 255),
@@ -1443,11 +1443,11 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         cancel.y,
         cancel.w as i32,
         cancel.h as i32,
-        7,
+        0,
         FIELD,
     );
     p.text(&fonts.body, cancel.x + 26, cancel.y + 19, "Cancel", TEXT);
-    p.rounded(ok.x, ok.y, ok.w as i32, ok.h as i32, 7, ACCENT);
+    p.rounded(ok.x, ok.y, ok.w as i32, ok.h as i32, 0, ACCENT);
     let action = match &dialog.kind {
         DialogKind::Properties | DialogKind::AppChooser { .. } => "Close",
         DialogKind::ConfirmUndo => "Delete Anyway",
@@ -1511,7 +1511,7 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                 item.y,
                 item.w as i32,
                 item.h as i32,
-                7,
+                0,
                 if selected || drop { SELECT } else { Color::rgb(244, 247, 252) },
             );
         }
@@ -1521,7 +1521,7 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                 item.y,
                 item.w as i32,
                 item.h as i32,
-                7,
+                0,
                 1,
                 ACCENT,
                 if selected || drop { SELECT } else { Color::rgb(244, 247, 252) },
@@ -1570,7 +1570,7 @@ fn draw_sidebar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
     p.fill(settings.x, settings.y - 6, settings.w as i32, 1, BORDER);
     let active = state.settings.is_some();
     if active {
-        p.rounded(settings.x, settings.y, settings.w as i32, 28, 7, SELECT);
+        p.rounded(settings.x, settings.y, settings.w as i32, 28, 0, SELECT);
     }
     draw_flat_settings_icon(
         p,
@@ -1587,13 +1587,13 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     };
     let r = settings::modal_rect(&state.layout);
     let surface = p.palette.surface;
-    p.rounded(r.x - 1, r.y - 1, r.w as i32 + 2, r.h as i32 + 2, 15, BORDER);
-    p.rounded(r.x, r.y, r.w as i32, r.h as i32, 14, surface);
+    p.rounded(r.x - 1, r.y - 1, r.w as i32 + 2, r.h as i32 + 2, 0, BORDER);
+    p.rounded(r.x, r.y, r.w as i32, r.h as i32, 0, surface);
     p.text(&fonts.title, r.x + 24, r.y + 32, "Settings", TEXT);
     #[cfg(not(windows))]
     p.text(&fonts.small, r.x + 24, r.y + 51, "Scroll down for Window Resize", MUTED);
     let close = settings::close_rect(r);
-    p.rounded(close.x, close.y, close.w as i32, close.h as i32, 8, FIELD);
+    p.rounded(close.x, close.y, close.w as i32, close.h as i32, 0, FIELD);
     draw_x(
         p,
         close.x as f32 + close.w as f32 / 2.0,
@@ -1627,7 +1627,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
     }
     let list = settings::theme_list_rect(r);
-    p.rounded(list.x, list.y, list.w as i32, list.h as i32, 9, FIELD);
+    p.rounded(list.x, list.y, list.w as i32, list.h as i32, 0, FIELD);
     for row in 0..settings::THEME_ROWS {
         let Some(theme) = Theme::at(modal.theme_scroll + row) else {
             break;
@@ -1641,10 +1641,10 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             rect.h.saturating_sub(4),
         );
         if selected {
-            p.rounded(inner.x, inner.y, inner.w as i32, inner.h as i32, 6, SELECT);
+            p.rounded(inner.x, inner.y, inner.w as i32, inner.h as i32, 0, SELECT);
         }
         let palette = theme.palette();
-        p.rounded(rect.x + 8, rect.y + 4, 22, 22, 6, palette.side);
+        p.rounded(rect.x + 8, rect.y + 4, 22, 22, 0, palette.side);
         p.circle(rect.x + 14, rect.y + 10, 10, palette.accent);
         p.text_fit(
             &fonts.body,
@@ -1672,7 +1672,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         control.y,
         control.w as i32,
         control.h as i32,
-        8,
+        0,
         1,
         if modal.font_dropdown_open { ACCENT } else { BORDER },
         if modal.font_dropdown_open { SELECT } else { FIELD },
@@ -1704,7 +1704,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             rect.y,
             rect.w as i32,
             rect.h as i32,
-            8,
+            0,
             if selected { SELECT } else { FIELD },
         );
         if selected {
@@ -1713,7 +1713,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 rect.y,
                 rect.w as i32,
                 rect.h as i32,
-                8,
+                0,
                 1,
                 ACCENT,
                 SELECT,
@@ -1745,7 +1745,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         vim_rect.y,
         vim_rect.w as i32,
         vim_rect.h as i32,
-        8,
+        0,
         if state.vim.enabled { SELECT } else { FIELD },
     );
     if state.vim.enabled {
@@ -1754,7 +1754,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             vim_rect.y,
             vim_rect.w as i32,
             vim_rect.h as i32,
-            8,
+            0,
             1,
             ACCENT,
             SELECT,
@@ -1783,7 +1783,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             rect.y,
             rect.w as i32,
             rect.h as i32,
-            8,
+            0,
             if selected { SELECT } else { FIELD },
         );
         if selected {
@@ -1792,7 +1792,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 rect.y,
                 rect.w as i32,
                 rect.h as i32,
-                8,
+                0,
                 1,
                 ACCENT,
                 SELECT,
@@ -1816,7 +1816,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         toggle.y,
         toggle.w as i32,
         toggle.h as i32,
-        7,
+        0,
         if disk_on { SELECT } else { FIELD },
     );
     if disk_on {
@@ -1825,7 +1825,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             toggle.y,
             toggle.w as i32,
             toggle.h as i32,
-            7,
+            0,
             1,
             ACCENT,
             SELECT,
@@ -1843,7 +1843,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     let plus = settings::disk_plus_rect(r);
     let value = settings::disk_value_rect(r);
     for rect in [minus, plus] {
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 7, FIELD);
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
     }
     p.text(&fonts.body, minus.x + 10, minus.y + 19, "-", TEXT);
     p.text(&fonts.body, plus.x + 9, plus.y + 19, "+", TEXT);
@@ -1871,7 +1871,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     let app_rows = crate::default_apps::CATEGORIES.len() + 1;
     for index in 0..app_rows {
         let row = settings::app_row_rect(r, index);
-        p.rounded(row.x, row.y, row.w as i32, row.h as i32, 7, FIELD);
+        p.rounded(row.x, row.y, row.w as i32, row.h as i32, 0, FIELD);
         let (label, app, has_choices) = if index < crate::default_apps::CATEGORIES.len() {
             (
                 crate::default_apps::CATEGORIES[index].label,
@@ -1913,7 +1913,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     let speed_value = settings::scroll_value_rect(r);
     let speed_plus = settings::scroll_plus_rect(r);
     for rect in [speed_minus, speed_plus] {
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 7, FIELD);
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
     }
     p.text(&fonts.body, speed_minus.x + 10, speed_minus.y + 19, "-", TEXT);
     p.text(&fonts.body, speed_plus.x + 9, speed_plus.y + 19, "+", TEXT);
@@ -1941,7 +1941,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     let repeat_value = settings::repeat_value_rect(r);
     let repeat_plus = settings::repeat_plus_rect(r);
     for rect in [repeat_minus, repeat_plus] {
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 7, FIELD);
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
     }
     p.text(&fonts.body, repeat_minus.x + 10, repeat_minus.y + 19, "-", TEXT);
     p.text(&fonts.body, repeat_plus.x + 9, repeat_plus.y + 19, "+", TEXT);
@@ -1975,7 +1975,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 rect.y,
                 rect.w as i32,
                 rect.h as i32,
-                8,
+                0,
                 if selected { SELECT } else { FIELD },
             );
             if selected {
@@ -1984,7 +1984,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                     rect.y,
                     rect.w as i32,
                     rect.h as i32,
-                    8,
+                    0,
                     1,
                     ACCENT,
                     SELECT,
@@ -2012,7 +2012,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         );
         for (index, action) in crate::titlebar::TitlebarAction::ALL.into_iter().enumerate() {
             let row = settings::titlebar_row_rect(r, index);
-            p.rounded(row.x, row.y, row.w as i32, row.h as i32, 7, FIELD);
+            p.rounded(row.x, row.y, row.w as i32, row.h as i32, 0, FIELD);
             p.text(
                 &fonts.small,
                 row.x + 12,
@@ -2027,7 +2027,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 toggle.y,
                 toggle.w as i32,
                 toggle.h as i32,
-                6,
+                0,
                 if enabled { SELECT } else { CLOSE_BG },
             );
             let toggle_label = if enabled { "Remove" } else { "Add" };
@@ -2047,7 +2047,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                     rect.y,
                     rect.w as i32,
                     rect.h as i32,
-                    6,
+                    0,
                     if enabled { FIELD } else { CLOSE_BG },
                 );
                 let aw = p.text_width(&fonts.body, arrow);
@@ -2079,8 +2079,8 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         let thumb_h = (track_h * track_h / (content_h + max_page)).clamp(24, track_h);
         let travel = (track_h - thumb_h).max(0);
         let thumb_y = track_top + (modal.scroll * travel / max_page.max(1));
-        p.rounded(r.x + r.w as i32 - 8, track_top, 3, track_h, 1, FIELD);
-        p.rounded(r.x + r.w as i32 - 8, thumb_y, 3, thumb_h, 1, ACCENT);
+        p.rounded(r.x + r.w as i32 - 8, track_top, 3, track_h, 0, FIELD);
+        p.rounded(r.x + r.w as i32 - 8, thumb_y, 3, thumb_h, 0, ACCENT);
     }
     p.fill(
         r.x + 20,
@@ -2097,7 +2097,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             default_button.y,
             default_button.w as i32,
             default_button.h as i32,
-            8,
+            0,
             FIELD,
         );
         let default_label = "Set as default";
@@ -2110,7 +2110,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             TEXT,
         );
     }
-    p.rounded(done.x, done.y, done.w as i32, done.h as i32, 8, ACCENT);
+    p.rounded(done.x, done.y, done.w as i32, done.h as i32, 0, ACCENT);
     let done_w = p.text_width(&fonts.body, "Done");
     p.text_on_accent(
         &fonts.body,
@@ -2130,7 +2130,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             popup.y,
             popup.w as i32,
             popup.h as i32,
-            8,
+            0,
             1,
             BORDER,
             surface,
@@ -2141,7 +2141,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
             search.y,
             search.w as i32,
             search.h as i32,
-            6,
+            0,
             1,
             ACCENT,
             FIELD,
@@ -2176,7 +2176,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         for (index, choice) in matches.into_iter().enumerate() {
             let row = settings::font_popup_option_rect(popup, index);
             if state.font_choice == choice {
-                p.rounded(row.x, row.y, row.w as i32, row.h as i32, 5, SELECT);
+                p.rounded(row.x, row.y, row.w as i32, row.h as i32, 0, SELECT);
             }
             p.text_fit(
                 &fonts.body,
@@ -2368,12 +2368,12 @@ fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         let selected = state.selected.contains(&index);
         let drop = state.drop_highlight() == Some(DropTarget::Row(index));
         if selected {
-            p.rounded(x, y, w, h, 8, SELECT);
+            p.rounded(x, y, w, h, 0, SELECT);
         } else if state.cursor == Some(index) {
-            p.rounded(x, y, w, h, 8, Color::rgb(244, 247, 252));
+            p.rounded(x, y, w, h, 0, Color::rgb(244, 247, 252));
         }
         if drop {
-            p.rounded_border(x, y, w, h, 8, 1, ACCENT, SELECT);
+            p.rounded_border(x, y, w, h, 0, 1, ACCENT, SELECT);
         }
         let icon_size = view::icon_size(state.grid_zoom);
         let icon_cx = x + w / 2;
@@ -2491,7 +2491,7 @@ fn draw_inline_textbox(
         y,
         w,
         h,
-        5,
+        0,
         1,
         ACCENT,
         Color::rgb(255, 255, 255),
@@ -2646,7 +2646,7 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                 cell.y + 4,
                 (cell.w as i32 - 8).max(0),
                 (cell.h as i32 - 8).max(0),
-                8,
+                0,
                 if selected {
                     SELECT
                 } else {
@@ -2694,7 +2694,6 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
         let title_y = cell.y + (28.0 * scale).round() as i32;
         let bar_y = cell.y + (42.0 * scale).round() as i32;
         let bar_h = ((7.0 * scale).round() as i32).max(4);
-        let bar_radius = (bar_h / 2).max(1) as u32;
         p.text_fit(
             &fonts.body,
             text_x,
@@ -2709,7 +2708,7 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
             bar_y,
             bar_w,
             bar_h,
-            bar_radius,
+            0,
             p.palette.border,
         );
         if drive.available && drive.total > 0 {
@@ -2726,7 +2725,7 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
                     bar_y,
                     fill_w.max(bar_h).min(bar_w),
                     bar_h,
-                    bar_radius,
+                    0,
                     fill,
                 );
             }
@@ -2911,10 +2910,10 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 y + 1,
                 (l.rows.w as i32 - 8).max(0),
                 ROW_H - 2,
-                6,
+                0,
                 SELECT,
             );
-            p.rounded(l.rows.x + 4, y + 4, 3, ROW_H - 8, 2, ACCENT);
+            p.rounded(l.rows.x + 4, y + 4, 3, ROW_H - 8, 0, ACCENT);
         } else if state.cursor == Some(index) {
             // Keyboard cursor is visible even when extended selection is off.
             p.rounded(
@@ -2922,7 +2921,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 y + 1,
                 (l.rows.w as i32 - 8).max(0),
                 ROW_H - 2,
-                6,
+                0,
                 Color::rgb(244, 247, 252),
             );
         }
@@ -2932,7 +2931,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 y + 1,
                 (l.rows.w as i32 - 8).max(0),
                 ROW_H - 2,
-                6,
+                0,
                 ACCENT,
             );
             p.rounded(
@@ -2940,7 +2939,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 y + 2,
                 (l.rows.w as i32 - 10).max(0),
                 ROW_H - 4,
-                5,
+                0,
                 SELECT,
             );
         }
@@ -3147,7 +3146,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
                 field.y,
                 field.w as i32,
                 field.h as i32,
-                8,
+                0,
                 1,
                 border,
                 FIELD,
@@ -3175,7 +3174,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
                         field.y + 6,
                         width + 4,
                         field.h as i32 - 12,
-                        4,
+                        0,
                         SELECT,
                     );
                 }
@@ -3226,7 +3225,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             cancel.y,
             cancel.w as i32,
             cancel.h as i32,
-            8,
+            0,
             1,
             BORDER,
             FIELD,
@@ -3239,7 +3238,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             "Cancel",
             TEXT,
         );
-        p.rounded(accept.x, accept.y, accept.w as i32, accept.h as i32, 8, ACCENT);
+        p.rounded(accept.x, accept.y, accept.w as i32, accept.h as i32, 0, ACCENT);
         let (label, _) = p.fit(&fonts.body, &picker.accept_label, accept.w as i32 - 16);
         let label_w = p.text_width(&fonts.body, label);
         p.text_on_accent(
