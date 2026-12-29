@@ -89,6 +89,7 @@ pub(crate) struct Palette {
     pub(crate) close_bg: Color,
     pub(crate) close_ink: Color,
     pub(crate) surface: Color,
+    pub(crate) modal: Color,
     pub(crate) header: Color,
     pub(crate) cursor: Color,
     pub(crate) error: Color,

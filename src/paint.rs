@@ -1292,7 +1292,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                 r.w as i32,
                 r.h as i32,
                 0,
-                Color::rgb(225, 228, 235),
+                p.palette.border,
             );
             p.rounded(
                 r.x + 1,
@@ -1300,7 +1300,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                 r.w as i32 - 2,
                 r.h as i32 - 2,
                 0,
-                Color::rgb(252, 252, 253),
+                p.palette.modal,
             );
             let mut yy = r.y + 4;
             for (index, item) in items.iter().enumerate() {
@@ -1345,7 +1345,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         r.w as i32,
         r.h as i32,
         0,
-        Color::rgb(225, 228, 235),
+        p.palette.border,
     );
     p.rounded(
         r.x + 1,
@@ -1353,7 +1353,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         r.w as i32 - 2,
         r.h as i32 - 2,
         0,
-        Color::rgb(252, 252, 253),
+        p.palette.modal,
     );
     p.text(&fonts.title, r.x + 18, r.y + 30, &dialog.title, TEXT);
     let (cancel, ok) = dialog_buttons(&state.layout, dialog);
@@ -2249,7 +2249,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         return;
     };
     let r = settings::modal_rect(&state.layout);
-    let surface = p.palette.surface;
+    let surface = p.palette.modal;
     p.rounded(r.x - 1, r.y - 1, r.w as i32 + 2, r.h as i32 + 2, 0, BORDER);
     p.rounded(r.x, r.y, r.w as i32, r.h as i32, 0, surface);
     p.text(&fonts.title, r.x + 24, r.y + 32, "Settings", TEXT);

@@ -19,6 +19,7 @@ const ROLES: &[&str] = &[
     "close_bg",
     "close_ink",
     "surface",
+    "modal",
     "header",
     "cursor",
     "error",

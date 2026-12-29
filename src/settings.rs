@@ -46,11 +46,11 @@ impl SettingsSection {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Appearance => "Apariencia",
-            Self::View => "Vista",
-            Self::Thumbnails => "Miniaturas",
-            Self::Apps => "Aplicaciones",
-            Self::Window => "Ventana",
+            Self::Appearance => "Appearance",
+            Self::View => "View",
+            Self::Thumbnails => "Thumbnails",
+            Self::Apps => "Apps",
+            Self::Window => "Window",
         }
     }
 

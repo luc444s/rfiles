@@ -20,6 +20,7 @@ pub(super) const PALETTE: Palette = Palette {
     close_bg: rgb(228, 229, 230),
     close_ink: rgb(80, 88, 100),
     surface: rgb(255, 255, 255),
+    modal: rgb(231, 235, 241),
     header: rgb(241, 241, 239),
     cursor: rgb(232, 237, 243),
     error: rgb(180, 35, 53),

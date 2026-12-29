@@ -24,8 +24,8 @@ window reads the last saved theme.
 Create a `*.json` file in `themes/`, using
 [`example.json.example`](../themes/example.json.example) as a template.
 Give it a unique, nonempty `name` (at most 32 bytes; no control characters)
-and all 22 color roles
-shown in the example, using `#RRGGBB` values. The build rejects missing
+and all 23 color roles shown in the example (including `modal`, the darker
+modal/menu background), using `#RRGGBB` values. The build rejects missing
 roles, unknown keys, malformed colors, and duplicate names. Custom themes
 are sorted by filename and shown after the four built-in presets.
 
