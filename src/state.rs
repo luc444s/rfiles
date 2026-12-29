@@ -609,6 +609,7 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::NewWindow,
@@ -616,6 +617,7 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: false,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::NewTab,
@@ -623,6 +625,7 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::OpenDefault,
@@ -630,6 +633,7 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: true,
             separator: false,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::Paste,
@@ -637,6 +641,7 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             enabled: paste,
             submenu: false,
             separator: false,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::SelectAll,
@@ -644,6 +649,7 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::Properties,
@@ -651,16 +657,39 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: false,
+            checked: None,
         },
     ]
 }
+pub(crate) fn menu_entries_header() -> Vec<MenuEntry> {
+    vec![
+        MenuEntry {
+            id: MenuItemId::OpenHeaderView,
+            label: "View".into(),
+            enabled: true,
+            submenu: true,
+            separator: false,
+            checked: None,
+        },
+        MenuEntry {
+            id: MenuItemId::OpenHeaderSort,
+            label: "Sort by".into(),
+            enabled: true,
+            submenu: true,
+            separator: false,
+            checked: None,
+        },
+    ]
+}
+
 pub(crate) fn menu_entries_columns(columns: ListColumns) -> Vec<MenuEntry> {
     let toggle = |id, visible: bool, name: &str| MenuEntry {
         id,
-        label: format!("{} {name}", if visible { "Hide" } else { "Show" }),
+        label: name.into(),
         enabled: true,
         submenu: false,
         separator: false,
+        checked: Some(visible),
     };
     vec![
         toggle(MenuItemId::ToggleColumnSize, columns.size, "Size"),
@@ -673,6 +702,23 @@ pub(crate) fn menu_entries_columns(columns: ListColumns) -> Vec<MenuEntry> {
     ]
 }
 
+pub(crate) fn menu_entries_sort(sort: SortKey) -> Vec<MenuEntry> {
+    let item = |id, name: &str, key: SortKey| MenuEntry {
+        id,
+        label: name.into(),
+        enabled: true,
+        submenu: false,
+        separator: false,
+        checked: Some(sort == key),
+    };
+    vec![
+        item(MenuItemId::SortByName, "Name", SortKey::Name),
+        item(MenuItemId::SortBySize, "Size", SortKey::Size),
+        item(MenuItemId::SortByType, "Type", SortKey::Type),
+        item(MenuItemId::SortByModified, "Modified", SortKey::Modified),
+    ]
+}
+
 pub(crate) fn menu_entries_place() -> Vec<MenuEntry> {
     vec![
         MenuEntry {
@@ -681,6 +727,7 @@ pub(crate) fn menu_entries_place() -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: false,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::OpenNewTab,
@@ -688,6 +735,7 @@ pub(crate) fn menu_entries_place() -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: false,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::OpenNewWindow,
@@ -695,6 +743,7 @@ pub(crate) fn menu_entries_place() -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::OpenDefault,
@@ -702,6 +751,7 @@ pub(crate) fn menu_entries_place() -> Vec<MenuEntry> {
             enabled: true,
             submenu: true,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::Properties,
@@ -709,6 +759,7 @@ pub(crate) fn menu_entries_place() -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: false,
+            checked: None,
         },
     ]
 }
@@ -720,6 +771,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: true,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::Cut,
@@ -727,6 +779,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: false,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::Copy,
@@ -734,6 +787,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::MoveTo,
@@ -741,6 +795,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: false,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::CopyTo,
@@ -748,6 +803,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::Rename,
@@ -755,6 +811,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::Compress,
@@ -762,6 +819,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: if in_trash { MenuItemId::DeletePermanent } else { MenuItemId::Trash },
@@ -769,6 +827,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: true,
+            checked: None,
         },
         MenuEntry {
             id: MenuItemId::Properties,
@@ -776,6 +835,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
             enabled: true,
             submenu: false,
             separator: false,
+            checked: None,
         },
     ];
     if in_trash {
@@ -787,6 +847,7 @@ pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
                 enabled: true,
                 submenu: false,
                 separator: true,
+                checked: None,
             },
         );
     }
@@ -923,9 +984,15 @@ pub(crate) enum MenuItemId {
     Restore,
     Trash,
     DeletePermanent,
+    OpenHeaderView,
+    OpenHeaderSort,
     ToggleColumnSize,
     ToggleColumnType,
     ToggleColumnModified,
+    SortByName,
+    SortBySize,
+    SortByType,
+    SortByModified,
     SelectAll,
     Properties,
 }
@@ -936,6 +1003,8 @@ pub(crate) struct MenuEntry {
     pub(crate) enabled: bool,
     pub(crate) submenu: bool,
     pub(crate) separator: bool,
+    /// Menu item with a circular mark: `Some(true)` is filled, `Some(false)` empty.
+    pub(crate) checked: Option<bool>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MenuTarget {
@@ -1259,6 +1328,7 @@ mod tests {
                     enabled: true,
                     submenu: false,
                     separator: false,
+                    checked: None,
                 },
                 MenuEntry {
                     id: MenuItemId::RunProgram,
@@ -1266,6 +1336,7 @@ mod tests {
                     enabled: false,
                     submenu: false,
                     separator: false,
+                    checked: None,
                 },
             ],
             submenu_open: true,
@@ -1556,20 +1627,26 @@ mod tests {
     }
 
     #[test]
-    fn column_menu_labels_reflect_visibility() {
-        let labels: Vec<String> = menu_entries_columns(ListColumns::default())
-            .into_iter()
-            .map(|entry| entry.label)
-            .collect();
-        assert_eq!(labels, ["Hide Size", "Hide Type", "Hide Modified"]);
-        let labels: Vec<String> = menu_entries_columns(ListColumns {
+    fn header_menu_exposes_view_and_sort_submenus() {
+        let header = menu_entries_header();
+        let labels: Vec<&str> = header.iter().map(|entry| entry.label.as_str()).collect();
+        assert_eq!(labels, ["View", "Sort by"]);
+        assert!(header.iter().all(|entry| entry.submenu));
+
+        let columns = menu_entries_columns(ListColumns {
             size: false,
             kind: true,
             modified: false,
-        })
-        .into_iter()
-        .map(|entry| entry.label)
-        .collect();
-        assert_eq!(labels, ["Show Size", "Hide Type", "Show Modified"]);
+        });
+        let labels: Vec<&str> = columns.iter().map(|entry| entry.label.as_str()).collect();
+        assert_eq!(labels, ["Size", "Type", "Modified"]);
+        let checks: Vec<Option<bool>> = columns.iter().map(|entry| entry.checked).collect();
+        assert_eq!(checks, [Some(false), Some(true), Some(false)]);
+
+        let sort = menu_entries_sort(SortKey::Type);
+        let labels: Vec<&str> = sort.iter().map(|entry| entry.label.as_str()).collect();
+        assert_eq!(labels, ["Name", "Size", "Type", "Modified"]);
+        let checks: Vec<Option<bool>> = sort.iter().map(|entry| entry.checked).collect();
+        assert_eq!(checks, [Some(false), Some(false), Some(true), Some(false)]);
     }
 }

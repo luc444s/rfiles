@@ -1303,12 +1303,31 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                     p.rounded(r.x + 4, yy, r.w as i32 - 8, MENU_ITEM_H, 0, SELECT);
                 }
                 let color = if item.enabled { TEXT } else { FAINT };
+                let label_x = if let Some(checked) = item.checked {
+                    let cx = r.x + 16;
+                    let cy = yy + MENU_ITEM_H / 2;
+                    let background = if hover == Some(index) && item.enabled {
+                        p.palette.select
+                    } else {
+                        p.palette.surface
+                    };
+                    p.circle(cx, cy, 6, color);
+                    p.circle(cx, cy, 4, background);
+                    if checked {
+                        p.circle(cx, cy, 3, p.palette.accent);
+                    }
+                    r.x + 30
+                } else {
+                    r.x + 12
+                };
+                let reserved = if submenu || item.submenu { 34 } else { 20 }
+                    + if item.checked.is_some() { 18 } else { 0 };
                 p.text_fit(
                     &fonts.body,
-                    r.x + 12,
+                    label_x,
                     yy + 19,
                     &item.label,
-                    r.w as i32 - if submenu || item.submenu { 34 } else { 20 },
+                    (r.w as i32 - reserved - (label_x - r.x)).max(0),
                     color,
                 );
                 if submenu || item.submenu {
@@ -3014,21 +3033,7 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
     crate::marquee::paint_marquee(state, p);
 }
 
-fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
-    if state.this_pc_view() && !state.recursive_search_active() {
-        draw_this_pc(state, p, l, fonts);
-        return;
-    }
-    if state.view_mode == ViewMode::Grid {
-        draw_grid(state, p, l, fonts);
-        return;
-    }
-    if l.header.w == 0
-        || l.header.h == 0
-        || !p.intersects(l.list.x, l.list.y, l.list.w as i32, l.list.h as i32)
-    {
-        return;
-    }
+fn draw_list_header(state: &Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
     p.fill(
         l.header.x,
         l.header.y,
@@ -3187,7 +3192,25 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         }
     }
 
+}
+
+fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
+    if state.this_pc_view() && !state.recursive_search_active() {
+        draw_this_pc(state, p, l, fonts);
+        return;
+    }
+    if state.view_mode == ViewMode::Grid {
+        draw_grid(state, p, l, fonts);
+        return;
+    }
+    if l.header.w == 0
+        || l.header.h == 0
+        || !p.intersects(l.list.x, l.list.y, l.list.w as i32, l.list.h as i32)
+    {
+        return;
+    }
     if l.rows.w == 0 || l.rows.h == 0 {
+        draw_list_header(state, p, l, fonts);
         return;
     }
     let rows_h = l.rows.h as i32;
@@ -3196,6 +3219,8 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
     let total = state.view_len();
     let end = total.min(first.saturating_add(visible));
     let row_baseline_offset = 19;
+    let size_right = l.size_x() + SIZE_W - 12;
+    let mod_x = l.modified_x() + 10;
     // Clip row drawing to the viewport by checking y explicitly.
     for index in first..end {
         let y = l.rows.y + index as i32 * ROW_H - state.scroll;
@@ -3442,6 +3467,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         );
     }
     crate::marquee::paint_marquee(state, p);
+    draw_list_header(state, p, l, fonts);
 }
 fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
     if l.status.h == 0

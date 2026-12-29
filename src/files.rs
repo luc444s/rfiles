@@ -428,6 +428,7 @@ impl Files {
                 enabled: true,
                 submenu: false,
                 separator: false,
+                checked: None,
             });
         }
         submenu.push(MenuEntry {
@@ -436,6 +437,7 @@ impl Files {
             enabled: true,
             submenu: false,
             separator: false,
+            checked: None,
         });
         if let Some(enabled) = run_enabled {
             submenu.push(MenuEntry {
@@ -444,6 +446,7 @@ impl Files {
                 enabled,
                 submenu: false,
                 separator: false,
+                checked: None,
             });
         }
         submenu
@@ -461,7 +464,7 @@ impl Files {
                 target: MenuTarget::Header,
                 paths: Vec::new(),
                 dir: self.current.clone().unwrap_or_default(),
-                items: menu_entries_columns(self.layout.columns),
+                items: menu_entries_header(),
                 submenu: Vec::new(),
                 submenu_open: false,
                 hover: None,
@@ -735,6 +738,7 @@ impl Files {
                     self.confirm_permanent_delete(app, paths);
                 }
             }
+            MenuItemId::OpenHeaderView | MenuItemId::OpenHeaderSort => {}
             MenuItemId::ToggleColumnSize => {
                 self.layout.columns.size = !self.layout.columns.size;
                 self.columns_changed(app);
@@ -747,6 +751,10 @@ impl Files {
                 self.layout.columns.modified = !self.layout.columns.modified;
                 self.columns_changed(app);
             }
+            MenuItemId::SortByName => self.sort_by(app, SortKey::Name),
+            MenuItemId::SortBySize => self.sort_by(app, SortKey::Size),
+            MenuItemId::SortByType => self.sort_by(app, SortKey::Type),
+            MenuItemId::SortByModified => self.sort_by(app, SortKey::Modified),
             MenuItemId::SelectAll => {
                 self.selected.clear();
                 for index in 0..self.view_len() {
@@ -2467,6 +2475,24 @@ impl Files {
             app.request_overlay_repaint();
         }
     }
+    fn prepare_menu_submenu(&mut self, index: usize) {
+        let Some(menu) = self.menu.as_mut() else {
+            return;
+        };
+        let Some(entry) = menu.items.get(index) else {
+            return;
+        };
+        if menu.target == MenuTarget::Header {
+            let replacement = match entry.id {
+                MenuItemId::OpenHeaderView => Some(menu_entries_columns(self.layout.columns)),
+                MenuItemId::OpenHeaderSort => Some(menu_entries_sort(self.sort)),
+                _ => None,
+            };
+            if let Some(items) = replacement {
+                menu.submenu = items;
+            }
+        }
+    }
     fn handle_menu_click(&mut self, app: &mut App, x: f64, y: f64) {
         let Some(menu) = self.menu.as_ref() else {
             return;
@@ -2485,6 +2511,7 @@ impl Files {
             if let Some(index) = menu_hit(&menu.items, main, x, y) {
                 let entry = &menu.items[index];
                 if entry.submenu {
+                    self.prepare_menu_submenu(index);
                     if let Some(menu) = self.menu.as_mut() {
                         menu.submenu_open = true;
                         menu.hover = Some(index);
@@ -2650,8 +2677,10 @@ impl Files {
                 .map(|i| &items[i]);
                 match entry {
                     Some(entry) if entry.submenu && !in_sub => {
+                        let index = hover.unwrap_or(0);
                         menu.submenu_open = true;
                         menu.submenu_hover = Some(0);
+                        self.prepare_menu_submenu(index);
                     }
                     Some(entry) if entry.enabled => {
                         let id = entry.id;
@@ -2670,8 +2699,10 @@ impl Files {
                     .and_then(|i| menu.items.get(i))
                     .is_some_and(|e| e.submenu);
                 if is_sub {
+                    let index = hover.unwrap_or(0);
                     menu.submenu_open = true;
                     menu.submenu_hover = Some(0);
+                    self.prepare_menu_submenu(index);
                 }
             }
             _ => {}
