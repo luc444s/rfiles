@@ -318,6 +318,11 @@ impl Files {
             return true;
         }
         if self.search.open {
+            // A click on a result (or on the current listing when the query is
+            // empty) must reach the normal item selection/open handling.
+            if self.item_at(x, y).is_some() {
+                return false;
+            }
             // Clicking anywhere outside the search field exits search mode.
             // Consume the click so it cannot accidentally activate whatever
             // item was under the pointer in the restored directory view.
