@@ -1147,23 +1147,13 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
             1.8,
             if state.search.open { TEXT } else { MUTED },
         );
-        let text_x = field.x + 28;
+        let text_x = field.x + 36;
         let baseline = field.y + field.h as i32 / 2 + 5;
-        let max_w = (field.w as i32 - 36).max(0);
+        let max_w = (field.x + field.w as i32 - 8 - text_x).max(0);
         if state.search.open {
             let cursor = "|";
             if state.search.query.is_empty() {
                 p.text(&fonts.body, text_x, baseline, cursor, TEXT);
-                let placeholder_x = text_x + p.text_width(&fonts.body, cursor) + 2;
-                let placeholder_w = (field.x + field.w as i32 - 8 - placeholder_x).max(0);
-                p.text_fit(
-                    &fonts.body,
-                    placeholder_x,
-                    baseline,
-                    "Search recursively",
-                    placeholder_w,
-                    MUTED,
-                );
             } else {
                 let mut cutoff = 0;
                 while p.text_width(&fonts.body, &state.search.query[cutoff..])
