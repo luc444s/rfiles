@@ -273,7 +273,7 @@ impl Layout {
         let right = (self.width - 12).max(left);
         let available = (right - left).max(0);
         if available == 0 {
-            return Rect::new(left, self.top.y + TABS_H + TOOLBAR_OFFSET, 0, 28);
+            return Rect::new(left, self.top.y + TABS_H + TOOLBAR_OFFSET - 4, 0, 36);
         }
         // Responsive field: compact when closed, wider while searching, and
         // always leaving room for the directory bar and window controls.
@@ -283,7 +283,7 @@ impl Layout {
         let cap = 420.min((available - 8 - minimum_path).max(0));
         let minimum_search = 96.min(cap);
         let width = desired.min(cap).max(minimum_search);
-        Rect::new((right - width).max(left), self.top.y + TABS_H + TOOLBAR_OFFSET, width as u32, 28)
+        Rect::new((right - width).max(left), self.top.y + TABS_H + TOOLBAR_OFFSET - 4, width as u32, 36)
     }
     pub(crate) fn search_field_rect(&self) -> Rect {
         self.search_area()
@@ -292,7 +292,7 @@ impl Layout {
         let x = 150;
         let search = self.search_area();
         let w = (search.x - 8 - x).max(0);
-        Rect::new(x, self.top.y + TABS_H + TOOLBAR_OFFSET, w as u32, 28)
+        Rect::new(x, self.top.y + TABS_H + TOOLBAR_OFFSET - 4, w as u32, 36)
     }
     pub(crate) fn tab_capacity(&self) -> usize {
         let stride = TAB_W + TAB_GAP;

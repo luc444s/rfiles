@@ -821,8 +821,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
     };
     // Region backgrounds.
     if touch(l.top.x, l.top.y, l.top.w as i32, l.top.h as i32) {
-        p.fill(l.top.x, l.top.y, l.top.w as i32, l.top.h as i32, TOP_BG);
-        p.fill(0, l.top.y + l.top.h as i32 - 1, l.width, 1, BORDER);
+        p.fill(l.top.x, l.top.y, l.top.w as i32, l.top.h as i32, LIST_BG);
     }
     if touch(
         l.sidebar.x,
@@ -924,12 +923,12 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                 }
                 let mut stack = StackString::new();
                 let _ = write!(&mut stack, "{}|", &state.edit_text[cutoff..]);
-                p.text(&fonts.title, path.x + 10, path.y + 20, stack.as_str(), TEXT);
+                p.text(&fonts.title, path.x + 10, path.y + path.h as i32 / 2 + 6, stack.as_str(), TEXT);
             } else if state.this_pc_view() {
                 let icon_x = path.x + 10;
                 state.path_hits.clear();
-                draw_side_icon(&mut p, icon_x, path.y + 6, PlaceKind::ThisPc);
-                p.text(&fonts.body, icon_x + 24, path.y + 19, "This PC", TEXT);
+                draw_side_icon(&mut p, icon_x, path.y + 10, PlaceKind::ThisPc);
+                p.text(&fonts.body, icon_x + 24, path.y + path.h as i32 / 2 + 5, "This PC", TEXT);
             } else {
                 let icon_x = path.x + 10;
                 let separator = 18;
@@ -944,7 +943,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                     Rect::new(icon_x - 4, path.y, 28, path.h),
                     this_pc_path(),
                 ));
-                draw_side_icon(&mut p, icon_x, path.y + 6, PlaceKind::ThisPc);
+                draw_side_icon(&mut p, icon_x, path.y + 10, PlaceKind::ThisPc);
                 let trail_start = icon_x + 30;
                 let max_w = (right - trail_start).max(0);
                 let widths: Vec<i32> = trail
@@ -972,7 +971,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                 }
                 let mut cursor = icon_x + 12;
                 for (index, (label, prefix)) in shown.iter().enumerate() {
-                    draw_path_separator(&mut p, cursor + 9, path.y + 14, MUTED);
+                    draw_path_separator(&mut p, cursor + 9, path.y + path.h as i32 / 2, MUTED);
                     cursor += separator;
                     let current = index + 1 == shown.len();
                     let width = p.text_width(&fonts.body, label);
@@ -986,7 +985,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                         p.text_fit(
                             &fonts.body,
                             cursor,
-                            path.y + 19,
+                            path.y + path.h as i32 / 2 + 5,
                             label,
                             (right - cursor).max(0),
                             TEXT,
@@ -995,7 +994,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                         p.text(
                             &fonts.body,
                             cursor,
-                            path.y + 19,
+                            path.y + path.h as i32 / 2 + 5,
                             label,
                             if current { TEXT } else { MUTED },
                         );
@@ -1064,7 +1063,6 @@ fn draw_file_scrollbar(state: &Files, p: &mut Painter<'_, '_>) {
 
 fn draw_tabs(state: &Files, p: &mut Painter<'_, '_>, layout: &Layout, fonts: &Fonts) {
     if layout.top.h == 0 { return; }
-    p.fill(0, layout.top.y + TABS_H - 1, layout.width, 1, BORDER);
     let start = layout.tab_start(state.active_tab, state.tabs.len());
     let end = (start + layout.tab_capacity()).min(state.tabs.len());
     for index in start..end {
@@ -1127,7 +1125,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
             field_bg,
         );
         let text_x = field.x + 9;
-        let baseline = field.y + 19;
+        let baseline = field.y + field.h as i32 / 2 + 5;
         let max_w = (field.w as i32 - 18).max(0);
         if state.search.open {
             let cursor = "|";
