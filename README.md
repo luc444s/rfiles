@@ -4,7 +4,7 @@
 
 Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux (Wayland and X11) and Windows (Win32).
 
-![rfiles showing the filesystem in list view](assets/screenshot.png)
+![rfiles showing the filesystem in list view](assets/screenshots/list-dark.png)
 
 ## Screenshots
 
