@@ -796,9 +796,9 @@ fn subtle_border(p: &Painter<'_, '_>) -> Color {
     let faint = p.palette.faint;
     let muted = p.palette.muted;
     Color::rgb(
-        ((u16::from(faint.r) + u16::from(muted.r)) / 2) as u8,
-        ((u16::from(faint.g) + u16::from(muted.g)) / 2) as u8,
-        ((u16::from(faint.b) + u16::from(muted.b)) / 2) as u8,
+        ((u16::from(faint.r) + 4 * u16::from(muted.r)) / 5) as u8,
+        ((u16::from(faint.g) + 4 * u16::from(muted.g)) / 5) as u8,
+        ((u16::from(faint.b) + 4 * u16::from(muted.b)) / 5) as u8,
     )
 }
 
