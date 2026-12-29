@@ -429,6 +429,7 @@ const ICON_CHEVRON_DOWN: &str = include_str!("../assets/icons/chevron-down.svg")
 const ICON_LIST: &str = include_str!("../assets/icons/list.svg");
 const ICON_LAYOUT_GRID: &str = include_str!("../assets/icons/layout-grid.svg");
 const ICON_TYPE: &str = include_str!("../assets/icons/type.svg");
+const ICON_SEARCH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.3 15.3 L20.5 20.5"/></svg>"#;
 
 fn paint_sdf<F: Fn(f32, f32) -> f32>(
     p: &mut Painter<'_, '_>,
@@ -1135,9 +1136,20 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
             if state.search.open { ACCENT } else { subtle },
             field_bg,
         );
-        let text_x = field.x + 9;
+        let icon_cx = field.x + 15;
+        let icon_cy = field.y + field.h as i32 / 2;
+        draw_svg_icon(
+            p,
+            ICON_SEARCH,
+            icon_cx as f32,
+            icon_cy as f32,
+            15.0,
+            1.8,
+            if state.search.open { TEXT } else { MUTED },
+        );
+        let text_x = field.x + 28;
         let baseline = field.y + field.h as i32 / 2 + 5;
-        let max_w = (field.w as i32 - 18).max(0);
+        let max_w = (field.w as i32 - 36).max(0);
         if state.search.open {
             let cursor = "|";
             if state.search.query.is_empty() {
@@ -1173,7 +1185,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
                 &fonts.small,
                 text_x,
                 baseline,
-                "Search  Ctrl+F",
+                "Search",
                 max_w,
                 MUTED,
             );
