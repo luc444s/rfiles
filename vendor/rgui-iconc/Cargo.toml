@@ -7,6 +7,11 @@ license = "MIT"
 [lib]
 name = "rgui_iconc"
 
+[dependencies]
+rgui-core = { package = "rfiles-rgui-core", path = "../rgui-core" }
+rgui-draw = { package = "rfiles-rgui-draw", path = "../rgui-draw" }
+rgui-icons = { package = "rfiles-rgui-icons", path = "../rgui-icons" }
+
 [[bin]]
 name = "rgui-iconc"
 path = "src/main.rs"

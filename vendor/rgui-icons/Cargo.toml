@@ -1,0 +1,12 @@
+[package]
+name = "rfiles-rgui-icons"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "rgui_icons"
+
+[dependencies]
+rgui-core = { package = "rfiles-rgui-core", path = "../rgui-core" }
+rgui-draw = { package = "rfiles-rgui-draw", path = "../rgui-draw" }

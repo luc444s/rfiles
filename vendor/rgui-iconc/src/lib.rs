@@ -2,7 +2,9 @@
 //! The supported SVG subset is deliberately limited; unsupported resources
 //! must not be presented as successfully imported external icon themes.
 mod compiler;
+mod rpack;
 mod svg;
 
-pub use compiler::{compile_file, compile_directory};
+pub use compiler::{compile_directory, compile_file, compile_with};
+pub use rpack::compile_pack;
 pub use svg::{parse_path, parse_path_checked, SvgIcon};

@@ -1,3 +1,62 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    rgui_iconc::compile_directory()
+    use std::{env, fs, path::Path};
+    let mut args = env::args().skip(1);
+    match args.next().as_deref() {
+        Some("compile") => {
+            let directory = args
+                .next()
+                .ok_or("usage: rgui-iconc compile DIR -o OUT.rpack")?;
+            if args.next().as_deref() != Some("-o") {
+                return Err("usage: rgui-iconc compile DIR -o OUT.rpack".into());
+            }
+            let output = args.next().ok_or("missing output path")?;
+            if args.next().is_some() {
+                return Err("unexpected argument".into());
+            }
+            let mut files = Vec::new();
+            for entry in fs::read_dir(&directory)? {
+                let entry = entry?;
+                if entry.file_type()?.is_symlink() {
+                    return Err("symlink SVG sources are not accepted".into());
+                }
+                let path = entry.path();
+                if path.extension().is_some_and(|ext| ext == "svg") {
+                    if !entry.file_type()?.is_file() || entry.metadata()?.len() > 256 * 1024 {
+                        return Err(format!("invalid SVG source: {}", path.display()).into());
+                    }
+                    files.push(path);
+                }
+            }
+            files.sort();
+            if files.is_empty() || files.len() > rgui_icons::MAX_ICONS {
+                return Err("invalid number of SVG sources".into());
+            }
+            let mut sources = Vec::with_capacity(files.len());
+            for path in &files {
+                let name = path
+                    .file_stem()
+                    .and_then(|name| name.to_str())
+                    .ok_or("invalid icon name")?;
+                sources.push((name, fs::read_to_string(path)?));
+            }
+            let refs: Vec<_> = sources
+                .iter()
+                .map(|(name, svg)| (*name, svg.as_str()))
+                .collect();
+            let bytes = rgui_iconc::compile_pack(&refs)?;
+            fs::write(Path::new(&output), bytes)?;
+            eprintln!("RPACK geometry written; format is provisional and lacks licenses/metadata");
+            Ok(())
+        }
+        Some("verify") => {
+            let path = args.next().ok_or("usage: rgui-iconc verify FILE.rpack")?;
+            if args.next().is_some() {
+                return Err("unexpected argument".into());
+            }
+            let pack = rgui_icons::IconPack::open(path)?;
+            println!("valid provisional RPACK: {} icons", pack.len());
+            Ok(())
+        }
+        _ => rgui_iconc::compile_directory(),
+    }
 }

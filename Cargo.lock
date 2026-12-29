@@ -368,6 +368,19 @@ dependencies = [
 [[package]]
 name = "rfiles-rgui-iconc"
 version = "0.0.1"
+dependencies = [
+ "rfiles-rgui-core",
+ "rfiles-rgui-draw",
+ "rfiles-rgui-icons",
+]
+
+[[package]]
+name = "rfiles-rgui-icons"
+version = "0.0.1"
+dependencies = [
+ "rfiles-rgui-core",
+ "rfiles-rgui-draw",
+]
 
 [[package]]
 name = "rfiles-rgui-wayland"

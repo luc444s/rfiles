@@ -1,5 +1,7 @@
 //! Compile the supported SVG subset into the existing static IconOp output.
 use crate::svg;
+use rgui_core::Color;
+use rgui_draw::icon::IconOp;
 
 use std::{env, error::Error, fmt::Write as _, fs, path::Path};
 
@@ -19,27 +21,76 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
     let allowed: &[&str] = match name {
         "svg" => &["xmlns", "viewBox", "width", "height"],
         "g" => &["fill"],
-        "path" => &["d", "fill", "fill-opacity", "stroke", "stroke-width",
-                    "stroke-linecap", "stroke-linejoin", "opacity"],
-        "rect" => &["x", "y", "width", "height", "rx", "fill", "fill-opacity", "opacity"],
-        "circle" => &["cx", "cy", "r", "fill", "fill-opacity", "stroke",
-                      "stroke-width", "stroke-dasharray", "opacity"],
+        "path" => &[
+            "d",
+            "fill",
+            "fill-opacity",
+            "stroke",
+            "stroke-width",
+            "stroke-linecap",
+            "stroke-linejoin",
+            "opacity",
+        ],
+        "rect" => &[
+            "x",
+            "y",
+            "width",
+            "height",
+            "rx",
+            "fill",
+            "fill-opacity",
+            "opacity",
+        ],
+        "circle" => &[
+            "cx",
+            "cy",
+            "r",
+            "fill",
+            "fill-opacity",
+            "stroke",
+            "stroke-width",
+            "stroke-dasharray",
+            "opacity",
+        ],
         _ => return Err(format!("unsupported SVG element: {name}").into()),
     };
     let mut rest = tag[name_end..].trim();
     while !rest.is_empty() {
-        let end = rest.find(|c: char| c.is_whitespace() || c == '=').unwrap_or(rest.len());
+        let end = rest
+            .find(|c: char| c.is_whitespace() || c == '=')
+            .unwrap_or(rest.len());
         let key = &rest[..end];
         if !allowed.contains(&key) {
             return Err(format!("unsupported SVG attribute: {key}").into());
         }
         rest = rest[end..].trim_start();
-        rest = rest.strip_prefix('=').ok_or("SVG attribute without value")?.trim_start();
-        rest = rest.strip_prefix('"').ok_or("SVG attribute must use double quotes")?;
+        rest = rest
+            .strip_prefix('=')
+            .ok_or("SVG attribute without value")?
+            .trim_start();
+        rest = rest
+            .strip_prefix('"')
+            .ok_or("SVG attribute must use double quotes")?;
         let end = rest.find('"').ok_or("unterminated SVG attribute")?;
         let value = &rest[..end];
         if value.contains('<') || value.contains('&') {
             return Err("SVG entities and nested markup are not supported".into());
+        }
+        if matches!(
+            key,
+            "x" | "y"
+                | "width"
+                | "height"
+                | "rx"
+                | "cx"
+                | "cy"
+                | "r"
+                | "opacity"
+                | "fill-opacity"
+                | "stroke-width"
+        ) && !value.parse::<f32>().is_ok_and(f32::is_finite)
+        {
+            return Err(format!("invalid SVG numeric attribute: {key}").into());
         }
         rest = rest[end + 1..].trim_start();
     }
@@ -59,7 +110,7 @@ fn number(tag: &str, name: &str, default: f32) -> f32 {
         .unwrap_or(default)
 }
 
-fn color(tag: &str, group: Option<&str>, name: &str) -> Result<Option<String>, Box<dyn Error>> {
+fn color(tag: &str, group: Option<&str>, name: &str) -> Result<Option<Color>, Box<dyn Error>> {
     let Some(hex) = attr(tag, name).or(group) else {
         return Ok(None);
     };
@@ -73,33 +124,32 @@ fn color(tag: &str, group: Option<&str>, name: &str) -> Result<Option<String>, B
     let rgb = u32::from_str_radix(hex, 16)?;
     let opacity = number(tag, &format!("{name}-opacity"), 1.0) * number(tag, "opacity", 1.0);
     let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Ok(Some(format!(
-        "Color::rgba({}, {}, {}, {})",
+    Ok(Some(Color::rgba(
         (rgb >> 16) as u8,
         (rgb >> 8) as u8,
         rgb as u8,
-        alpha
+        alpha,
     )))
 }
 
-fn path_op(edges: &[(f32, f32, f32, f32)], fill: bool, width: f32, color: &str) -> String {
-    let mut points = String::new();
-    for &(ax, ay, bx, by) in edges {
-        write!(points, "({ax:.4}, {ay:.4}, {bx:.4}, {by:.4}),").unwrap();
-    }
+fn color_source(color: Color) -> String {
     format!(
-        "IconOp::Path {{ edges: &[{points}], fill: {fill}, width: {width:.4}, color: {color} }},\n"
+        "Color::rgba({}, {}, {}, {})",
+        color.r, color.g, color.b, color.a
     )
 }
 
-pub fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
+/// Compile once and borrow each native geometry operation for either output.
+/// On error the callback may have received earlier operations: discard them.
+pub fn compile_with(
+    source: &str,
+    mut emit: impl FnMut(IconOp<'_>),
+) -> Result<usize, Box<dyn Error>> {
     if source.len() > MAX_SVG_BYTES
-        || !(source.trim_start().starts_with("<svg ")
-            || source.trim_start().starts_with("<svg>"))
+        || !(source.trim_start().starts_with("<svg ") || source.trim_start().starts_with("<svg>"))
     {
         return Err("SVG is too large or lacks an svg root".into());
     }
-    let mut ops = String::new();
     let mut count = 0;
     let mut group_fill: Option<&str> = None;
     for chunk in source.split('<').skip(1) {
@@ -114,7 +164,8 @@ pub fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
             if !svg::parse_path_checked(attr(tag, "d").ok_or("path without d")?, &mut edges) {
                 return Err("malformed or unsupported SVG path".into());
             }
-            if edges.is_empty() || edges.len() > MAX_SEGMENTS
+            if edges.is_empty()
+                || edges.len() > MAX_SEGMENTS
                 || edges.iter().any(|(ax, ay, bx, by)| {
                     !ax.is_finite() || !ay.is_finite() || !bx.is_finite() || !by.is_finite()
                 })
@@ -122,27 +173,33 @@ pub fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
                 return Err("empty or unsupported SVG path".into());
             }
             if let Some(fill) = color(tag, group_fill, "fill")? {
-                ops.push_str(&path_op(&edges, true, 0.0, &fill));
+                emit(IconOp::Path {
+                    edges: &edges,
+                    fill: true,
+                    width: 0.0,
+                    color: fill,
+                });
                 count += 1;
             }
             if let Some(stroke) = color(tag, None, "stroke")? {
-                ops.push_str(&path_op(
-                    &edges,
-                    false,
-                    number(tag, "stroke-width", 1.0),
-                    &stroke,
-                ));
+                emit(IconOp::Path {
+                    edges: &edges,
+                    fill: false,
+                    width: number(tag, "stroke-width", 1.0),
+                    color: stroke,
+                });
                 count += 1;
             }
         } else if tag.starts_with("rect ") {
             if let Some(fill) = color(tag, group_fill, "fill")? {
-                writeln!(
-                    ops,
-                    "IconOp::Rect {{ x: {:.4}, y: {:.4}, w: {:.4}, h: {:.4}, r: {:.4}, color: {fill} }},",
-                    number(tag, "x", 0.0), number(tag, "y", 0.0),
-                    number(tag, "width", 0.0), number(tag, "height", 0.0),
-                    number(tag, "rx", 0.0),
-                )?;
+                emit(IconOp::Rect {
+                    x: number(tag, "x", 0.0),
+                    y: number(tag, "y", 0.0),
+                    w: number(tag, "width", 0.0),
+                    h: number(tag, "height", 0.0),
+                    r: number(tag, "rx", 0.0),
+                    color: fill,
+                });
                 count += 1;
             }
         } else if tag.starts_with("circle ") {
@@ -150,10 +207,12 @@ pub fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
             let cy = number(tag, "cy", 0.0);
             let radius = number(tag, "r", 0.0);
             if let Some(fill) = color(tag, group_fill, "fill")? {
-                writeln!(
-                    ops,
-                    "IconOp::Circle {{ x: {cx:.4}, y: {cy:.4}, r: {radius:.4}, color: {fill} }},"
-                )?;
+                emit(IconOp::Circle {
+                    x: cx,
+                    y: cy,
+                    r: radius,
+                    color: fill,
+                });
                 count += 1;
             }
             if let Some(stroke) = color(tag, None, "stroke")? {
@@ -176,12 +235,12 @@ pub fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
                         ((angle * radius) % 14.0) < 10.0
                     });
                 }
-                ops.push_str(&path_op(
-                    &edges,
-                    false,
-                    number(tag, "stroke-width", 1.0),
-                    &stroke,
-                ));
+                emit(IconOp::Path {
+                    edges: &edges,
+                    fill: false,
+                    width: number(tag, "stroke-width", 1.0),
+                    color: stroke,
+                });
                 count += 1;
             }
         }
@@ -192,6 +251,44 @@ pub fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
     if count == 0 {
         return Err("SVG contains no supported geometry".into());
     }
+    Ok(count)
+}
+
+/// Preserve the existing Rust source output byte-for-byte.
+pub fn compile_file(source: &str) -> Result<(String, usize), Box<dyn Error>> {
+    let mut ops = String::new();
+    let count = compile_with(source, |op| match op {
+        IconOp::Path {
+            edges,
+            fill,
+            width,
+            color,
+        } => {
+            let mut points = String::new();
+            for &(ax, ay, bx, by) in edges {
+                write!(points, "({ax:.4}, {ay:.4}, {bx:.4}, {by:.4}),").unwrap();
+            }
+            write!(ops, "IconOp::Path {{ edges: &[{points}], fill: {fill}, width: {width:.4}, color: {} }},\n", color_source(color)).unwrap();
+        }
+        IconOp::Rect {
+            x,
+            y,
+            w,
+            h,
+            r,
+            color,
+        } => {
+            writeln!(ops, "IconOp::Rect {{ x: {x:.4}, y: {y:.4}, w: {w:.4}, h: {h:.4}, r: {r:.4}, color: {} }},", color_source(color)).unwrap();
+        }
+        IconOp::Circle { x, y, r, color } => {
+            writeln!(
+                ops,
+                "IconOp::Circle {{ x: {x:.4}, y: {y:.4}, r: {r:.4}, color: {} }},",
+                color_source(color)
+            )
+            .unwrap();
+        }
+    })?;
     Ok((ops, count))
 }
 
@@ -259,6 +356,35 @@ mod tests {
         assert!(generated.contains("IconOp::Rect"));
         assert!(generated.contains("IconOp::Path"));
         assert!(generated.contains("Color::rgba(16, 32, 48, 255)"));
+    }
+
+    #[test]
+    fn static_output_uses_the_same_native_operations() {
+        let source = r##"<svg><rect x="1" y="2" width="3" height="4" fill="#102030"/>
+            <path d="M0 0L4 4" fill="none" stroke="#ffffff" stroke-width="2"/></svg>"##;
+        let mut kinds = Vec::new();
+        let count = compile_with(source, |op| match op {
+            IconOp::Rect { x, color, .. } => {
+                assert_eq!(x, 1.0);
+                assert_eq!(color, Color::rgb(16, 32, 48));
+                kinds.push("rect");
+            }
+            IconOp::Path {
+                edges, fill, width, ..
+            } => {
+                assert_eq!(edges, &[(0.0, 0.0, 4.0, 4.0)]);
+                assert!(!fill);
+                assert_eq!(width, 2.0);
+                kinds.push("path");
+            }
+            _ => panic!("unexpected shape"),
+        })
+        .unwrap();
+        let (static_source, static_count) = compile_file(source).unwrap();
+        assert_eq!(count, static_count);
+        assert_eq!(kinds, ["rect", "path"]);
+        assert!(static_source.contains("IconOp::Rect"));
+        assert!(static_source.contains("IconOp::Path"));
     }
 
     #[test]

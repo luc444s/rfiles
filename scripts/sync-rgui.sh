@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 local, remote = map(Path, sys.argv[1:])
-names = ("rgui-core", "rgui-draw", "rgui-fontc", "rgui-iconc",
+names = ("rgui-core", "rgui-draw", "rgui-fontc", "rgui-iconc", "rgui-icons",
          "rgui-wayland", "rgui-win32", "rgui-x11")
 
 def changed(repo, prefix):
@@ -89,9 +89,9 @@ for source, destination in operations:
 PY
 
 git -C "$upstream" add -A -- crates/rgui-core/src crates/rgui-draw/src \
-    crates/rgui-fontc/src crates/rgui-iconc/src crates/rgui-wayland/src crates/rgui-win32/src crates/rgui-x11/src
+    crates/rgui-fontc/src crates/rgui-iconc/src crates/rgui-icons/src crates/rgui-wayland/src crates/rgui-win32/src crates/rgui-x11/src
 git -C "$here" add -A -- vendor/rgui-core/src vendor/rgui-draw/src \
-    vendor/rgui-fontc/src vendor/rgui-iconc/src vendor/rgui-wayland/src vendor/rgui-win32/src vendor/rgui-x11/src
+    vendor/rgui-fontc/src vendor/rgui-iconc/src vendor/rgui-icons/src vendor/rgui-wayland/src vendor/rgui-win32/src vendor/rgui-x11/src
 
 if ! git -C "$upstream" diff --cached --quiet; then
     git -C "$upstream" commit -m "$message"
