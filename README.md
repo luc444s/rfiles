@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" width="128" height="128" alt="rfiles logo">
+</p>
+
 # rfiles
 
 ### 2 MB RSS. Ultra-lightweight file management.
@@ -93,6 +97,9 @@ cargo install-rfiles-pack
 # Same without the cargo alias
 cargo run --release --manifest-path tools/installer/Cargo.toml
 ```
+
+On Linux the installer also registers the `rfiles.desktop` launcher entry and
+installs the official `assets/logo.svg` as the user's `rfiles` hicolor icon.
 
 Pass `--backend wayland|x11|win32` to override detection or `--dry-run` to
 print the detected backend and cargo command without building:

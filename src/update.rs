@@ -219,6 +219,48 @@ fn update_pack(source: &Path, dry_run: bool) -> Result<(), String> {
     }
     Ok(())
 }
+fn update_desktop_integration(source: &Path, dry_run: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let _ = (source, dry_run);
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        let desktop_source = source.join("assets").join("rfiles.desktop");
+        let icon_source = source.join("assets").join("logo.svg");
+        if !desktop_source.is_file() || !icon_source.is_file() {
+            println!("update: no desktop entry/logo in source; skipped");
+            return Ok(());
+        }
+        let data = crate::sys::data_home();
+        let desktop_target = data.join("applications").join("rfiles.desktop");
+        let icon_target = data
+            .join("icons")
+            .join("hicolor")
+            .join("scalable")
+            .join("apps")
+            .join("rfiles.svg");
+        if dry_run {
+            println!("update: desktop entry -> {}", desktop_target.display());
+            println!("update: project icon -> {}", icon_target.display());
+            return Ok(());
+        }
+        let desktop = fs::read(&desktop_source).map_err(|error| error.to_string())?;
+        let icon = fs::read(&icon_source).map_err(|error| error.to_string())?;
+        if let Some(parent) = desktop_target.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        if let Some(parent) = icon_target.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        fs::write(&desktop_target, desktop).map_err(|error| error.to_string())?;
+        fs::write(&icon_target, icon).map_err(|error| error.to_string())?;
+        println!("update: updated desktop entry and project icon");
+        Ok(())
+    }
+}
+
 struct TempSource(PathBuf);
 impl Drop for TempSource {
     fn drop(&mut self) {
@@ -280,6 +322,8 @@ pub(crate) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     install_binary(&source, backend, options.dry_run)
         .map_err(|error| format!("update: {error}"))?;
     update_pack(&source, options.dry_run).map_err(|error| format!("update: {error}"))?;
+    update_desktop_integration(&source, options.dry_run)
+        .map_err(|error| format!("update: {error}"))?;
     if !options.dry_run {
         println!("update: rfiles is up to date");
     }

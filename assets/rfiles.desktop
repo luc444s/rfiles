@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=rfiles
+Comment=Ultra-lightweight file manager
+Exec=rfiles %U
+Icon=rfiles
+Terminal=false
+Categories=System;FileTools;FileManager;Utility;
+MimeType=inode/directory;
+StartupWMClass=rfiles

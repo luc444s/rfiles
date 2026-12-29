@@ -188,14 +188,14 @@ fn installed_bin_path() -> Option<PathBuf> {
     Some(bin)
 }
 
-fn icon_pack_dir(os: &str, get_env: &dyn Fn(&str) -> Option<String>) -> Result<PathBuf, String> {
+fn user_data_home(os: &str, get_env: &dyn Fn(&str) -> Option<String>) -> Result<PathBuf, String> {
     if os == "windows" {
         let local = get_env("LOCALAPPDATA")
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| "LOCALAPPDATA is not set".to_string())?;
-        return Ok(PathBuf::from(local).join("rgui").join("icon-packs"));
+        return Ok(PathBuf::from(local));
     }
-    let data = get_env("XDG_DATA_HOME")
+    get_env("XDG_DATA_HOME")
         .filter(|value| !value.trim().is_empty())
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -204,8 +204,51 @@ fn icon_pack_dir(os: &str, get_env: &dyn Fn(&str) -> Option<String>) -> Result<P
                 .filter(|value| !value.trim().is_empty())
                 .map(|home| PathBuf::from(home).join(".local").join("share"))
         })
-        .ok_or_else(|| "HOME or XDG_DATA_HOME is required".to_string())?;
-    Ok(data.join("rgui").join("icon-packs"))
+        .ok_or_else(|| "HOME or XDG_DATA_HOME is required".to_string())
+}
+
+fn icon_pack_dir(os: &str, get_env: &dyn Fn(&str) -> Option<String>) -> Result<PathBuf, String> {
+    if os == "windows" {
+        return Ok(user_data_home(os, get_env)?.join("rgui").join("icon-packs"));
+    }
+    Ok(user_data_home(os, get_env)?.join("rgui").join("icon-packs"))
+}
+
+fn install_desktop_integration(root: &Path, os: &str, dry_run: bool) -> Result<(), String> {
+    if os == "windows" {
+        return Ok(());
+    }
+    let data = user_data_home(os, &|key| env::var(key).ok())?;
+    let desktop_target = data.join("applications").join("rfiles.desktop");
+    let icon_target = data
+        .join("icons")
+        .join("hicolor")
+        .join("scalable")
+        .join("apps")
+        .join("rfiles.svg");
+    let desktop = fs::read(root.join("assets").join("rfiles.desktop"))
+        .map_err(|error| format!("cannot read assets/rfiles.desktop: {error}"))?;
+    let icon = fs::read(root.join("assets").join("logo.svg"))
+        .map_err(|error| format!("cannot read assets/logo.svg: {error}"))?;
+    if dry_run {
+        println!("install: desktop entry -> {}", desktop_target.display());
+        println!("install: project icon -> {}", icon_target.display());
+        return Ok(());
+    }
+    if let Some(parent) = desktop_target.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    }
+    if let Some(parent) = icon_target.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    }
+    fs::write(&desktop_target, desktop)
+        .map_err(|error| format!("cannot write {}: {error}", desktop_target.display()))?;
+    fs::write(&icon_target, icon)
+        .map_err(|error| format!("cannot write {}: {error}", icon_target.display()))?;
+    println!("install: installed desktop entry and project icon");
+    Ok(())
 }
 
 fn crc32(bytes: &[u8]) -> u32 {
@@ -393,6 +436,10 @@ fn run() -> Result<(), (String, i32)> {
 
     if !options.no_pack {
         install_bundled_packs(&root, os, options.dry_run).map_err(|error| (error, 1))?;
+    }
+    if !options.pack_only {
+        install_desktop_integration(&root, os, options.dry_run)
+            .map_err(|error| (error, 1))?;
     }
     Ok(())
 }
