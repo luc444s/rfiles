@@ -2,6 +2,7 @@
 //! The supported SVG subset is deliberately limited; unsupported resources
 //! must not be presented as successfully imported external icon themes.
 mod compiler;
+pub mod freedesktop;
 mod rpack;
 mod svg;
 
