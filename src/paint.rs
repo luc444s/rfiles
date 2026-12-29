@@ -793,13 +793,7 @@ fn draw_flat_settings_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, color: Color
 }
 
 fn subtle_border(p: &Painter<'_, '_>) -> Color {
-    let faint = p.palette.faint;
-    let muted = p.palette.muted;
-    Color::rgb(
-        ((49 * u16::from(faint.r) + u16::from(muted.r)) / 50) as u8,
-        ((49 * u16::from(faint.g) + u16::from(muted.g)) / 50) as u8,
-        ((49 * u16::from(faint.b) + u16::from(muted.b)) / 50) as u8,
-    )
+    p.palette.border
 }
 
 pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Rect, scale: u32) {
