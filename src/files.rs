@@ -2458,20 +2458,50 @@ impl Files {
             }
             return;
         }
-        let Some(menu) = self.menu.as_mut() else {
-            return;
-        };
-        let layout = self.layout;
-        let (main, sub) = menu_rects(menu, &layout);
-        let new_main = menu_hit(&menu.items, main, x, y);
-        let new_sub = if let Some(sub) = sub {
-            menu_hit(&menu.submenu, sub, x, y)
-        } else {
-            None
-        };
-        if menu.hover != new_main || menu.submenu_hover != new_sub {
-            menu.hover = new_main;
-            menu.submenu_hover = new_sub;
+        let mut open_submenu = None;
+        let mut close_submenu = false;
+        {
+            let Some(menu) = self.menu.as_mut() else {
+                return;
+            };
+            let layout = self.layout;
+            let (main, sub) = menu_rects(menu, &layout);
+            let new_main = menu_hit(&menu.items, main, x, y);
+            let new_sub = if let Some(sub) = sub {
+                menu_hit(&menu.submenu, sub, x, y)
+            } else {
+                None
+            };
+            let previous_main = menu.hover;
+            if menu.hover != new_main || menu.submenu_hover != new_sub {
+                menu.hover = new_main;
+                menu.submenu_hover = new_sub;
+                app.request_overlay_repaint();
+            }
+            if let Some(index) = new_main {
+                if let Some(entry) = menu.items.get(index) {
+                    if entry.enabled && entry.submenu {
+                        if !menu.submenu_open || previous_main != Some(index) {
+                            open_submenu = Some(index);
+                        }
+                    } else if menu.submenu_open {
+                        close_submenu = true;
+                    }
+                }
+            }
+        }
+        if let Some(index) = open_submenu {
+            self.prepare_menu_submenu(index);
+            if let Some(menu) = self.menu.as_mut() {
+                menu.submenu_open = true;
+                menu.submenu_hover = None;
+            }
+            app.request_overlay_repaint();
+        } else if close_submenu {
+            if let Some(menu) = self.menu.as_mut() {
+                menu.submenu_open = false;
+                menu.submenu_hover = None;
+            }
             app.request_overlay_repaint();
         }
     }

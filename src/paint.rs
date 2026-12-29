@@ -1285,8 +1285,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
         let draw_box = |p: &mut Painter<'_, '_>,
                         r: Rect,
                         items: &[MenuEntry],
-                        hover: Option<usize>,
-                        submenu: bool| {
+                        hover: Option<usize>| {
             p.rounded_border(
                 r.x,
                 r.y,
@@ -1320,7 +1319,7 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                 } else {
                     r.x + 12
                 };
-                let reserved = if submenu || item.submenu { 34 } else { 20 }
+                let reserved = if item.submenu { 34 } else { 20 }
                     + if item.checked.is_some() { 18 } else { 0 };
                 p.text_fit(
                     &fonts.body,
@@ -1330,13 +1329,18 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                     (r.w as i32 - reserved - (label_x - r.x)).max(0),
                     color,
                 );
-                if submenu || item.submenu {
+                if item.submenu {
                     let cx = r.x + r.w as i32 - 14;
-                    let cy = yy + 14;
-                    for k in 0..3 {
-                        p.fill(cx - 2 + k, cy - 3 + k, 1, 1, color);
-                        p.fill(cx - 2 + k, cy + 3 - k, 1, 1, color);
-                    }
+                    let cy = yy + MENU_ITEM_H / 2;
+                    draw_svg_icon(
+                        p,
+                        ICON_CHEVRON_RIGHT,
+                        cx as f32,
+                        cy as f32,
+                        14.0,
+                        2.0,
+                        color,
+                    );
                 }
                 yy += MENU_ITEM_H;
                 if item.separator {
@@ -1345,9 +1349,9 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                 }
             }
         };
-        draw_box(p, main, &menu.items, menu.hover, false);
+        draw_box(p, main, &menu.items, menu.hover);
         if let Some(sub) = sub {
-            draw_box(p, sub, &menu.submenu, menu.submenu_hover, true);
+            draw_box(p, sub, &menu.submenu, menu.submenu_hover);
         }
         return;
     }
