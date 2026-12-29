@@ -2207,7 +2207,7 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
         &fonts.body,
         r.x + 24,
         section + 20,
-        "ICON PACKS (PREVIEW)",
+        "ICON PACKS (BETA)",
         TEXT,
     );
     let selected = crate::external_icons::current();

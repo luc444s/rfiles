@@ -5,6 +5,7 @@ use rgui_draw::icon::IconOp;
 use rgui_icons::{IconPack, PreparedIcon};
 use std::{
     cell::RefCell,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -65,10 +66,70 @@ impl ExternalIcons {
 }
 
 thread_local! {
-    static SELECTED: RefCell<Option<ExternalIcons>> = RefCell::new(
-        std::env::var_os("RFILES_ICON_PACK")
-            .and_then(|path| ExternalIcons::open(Path::new(&path)))
-    );
+    static SELECTED: RefCell<Option<ExternalIcons>> = RefCell::new(None);
+}
+
+fn preference_path() -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(config.join("rfiles").join("icon_pack"))
+}
+
+fn load_preference_from(path: &Path) -> Option<String> {
+    let name = fs::read_to_string(path).ok()?.trim().to_owned();
+    (!name.is_empty() && name != "native" && valid_name(&name)).then_some(name)
+}
+
+fn save_preference_to(path: &Path, name: Option<&str>) -> io::Result<()> {
+    fs::create_dir_all(path.parent().unwrap())?;
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&temporary, format!("{}\n", name.unwrap_or("native")))?;
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn save_preference(name: Option<&str>) -> io::Result<()> {
+    let path = preference_path().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "HOME or XDG_CONFIG_HOME is required",
+        )
+    })?;
+    save_preference_to(&path, name)
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name.len() <= 128
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+}
+
+pub(crate) fn initialize() -> Option<String> {
+    if let Some(path) = std::env::var_os("RFILES_ICON_PACK") {
+        return select(Path::new(&path))
+            .err()
+            .map(|error| format!("RFILES_ICON_PACK: {error}; using Native icons"));
+    }
+    let name = preference_path().and_then(|path| load_preference_from(&path))?;
+    let root = match rgui_iconc::install::default_pack_dir() {
+        Ok(root) => root,
+        Err(error) => return Some(format!("Icon pack setting: {error}; using Native icons")),
+    };
+    if select(&root.join(&name).join("icons.rpack")).is_err() {
+        return Some(format!(
+            "Icon pack {name:?} is unavailable; using Native icons"
+        ));
+    }
+    None
 }
 
 pub(crate) fn select(path: &Path) -> Result<(), &'static str> {
@@ -77,8 +138,24 @@ pub(crate) fn select(path: &Path) -> Result<(), &'static str> {
     Ok(())
 }
 
+pub(crate) fn select_installed(name: &str) -> Result<(), String> {
+    if !valid_name(name) {
+        return Err("Invalid icon pack name".into());
+    }
+    let root = rgui_iconc::install::default_pack_dir().map_err(|error| error.to_string())?;
+    select(&root.join(name).join("icons.rpack")).map_err(str::to_owned)?;
+    save_preference(Some(name))
+        .map_err(|error| format!("Icon pack selected, but could not save setting: {error}"))
+}
+
 pub(crate) fn reset() {
     SELECTED.with_borrow_mut(|selected| *selected = None);
+}
+
+pub(crate) fn reset_native() -> Result<(), String> {
+    reset();
+    save_preference(None)
+        .map_err(|error| format!("Native icons selected, but could not save setting: {error}"))
 }
 
 pub(crate) fn reload() -> Result<(), &'static str> {
@@ -142,6 +219,27 @@ mod tests {
             }
         });
         assert!(seen);
+    }
+
+    #[test]
+    fn preference_roundtrips_and_ignores_unsafe_or_native_values() {
+        let root = PathBuf::from("/tmp/opencode").join(format!(
+            "rfiles-icon-pref-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let path = root.join("icon_pack");
+        save_preference_to(&path, Some("Demo")).unwrap();
+        assert_eq!(load_preference_from(&path), Some("Demo".into()));
+        save_preference_to(&path, None).unwrap();
+        assert_eq!(load_preference_from(&path), None);
+        fs::write(&path, "../../escape\n").unwrap();
+        assert_eq!(load_preference_from(&path), None);
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(root).unwrap();
     }
 
     #[test]

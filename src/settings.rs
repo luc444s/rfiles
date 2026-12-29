@@ -708,8 +708,10 @@ impl Files {
             return;
         }
         if hit(icon_native_rect(rect)) {
-            crate::external_icons::reset();
-            self.status_notice(app, "Icon pack: Native");
+            match crate::external_icons::reset_native() {
+                Ok(()) => self.status_notice(app, "Icon pack: Native"),
+                Err(error) => self.status_notice(app, &format!("icons: {error}")),
+            }
             app.request_repaint(self.layout.list);
             app.request_repaint(self.layout.sidebar);
             app.request_overlay_repaint();
@@ -718,14 +720,13 @@ impl Files {
         for row in 0..ICON_ROWS {
             if hit(icon_row_rect(rect, row)) {
                 if let Some(path) = modal.icon_packs.get(modal.icon_scroll + row) {
-                    match crate::external_icons::select(&path.join("icons.rpack")) {
-                        Ok(()) => self.status_notice(
-                            app,
-                            &format!(
-                                "Icon pack: {}",
-                                path.file_name().unwrap_or_default().to_string_lossy()
-                            ),
-                        ),
+                    let name = path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    match crate::external_icons::select_installed(&name) {
+                        Ok(()) => self.status_notice(app, &format!("Icon pack: {name}")),
                         Err(error) => self.status_notice(app, &format!("icons: {error}")),
                     }
                     app.request_repaint(self.layout.list);

@@ -182,6 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let picker_active = picker.is_some();
     let theme = theme::Theme::load_preference();
     let window_bar = window_bar::WindowBar::load_preference();
+    let icon_warning = external_icons::initialize();
     let mut app = create_app(&window_title, window_bar)?;
     #[cfg(not(windows))]
     let resize_mode = resize_mode::configured();
@@ -350,6 +351,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         default_apps: default_apps::DefaultApps::default(),
         picker,
     };
+    if let Some(warning) = icon_warning {
+        state.notice = Some(warning);
+    }
     state.update_move_zone(&mut app);
     if start_this_pc {
         state.show_this_pc(&mut app, Action::Normal);

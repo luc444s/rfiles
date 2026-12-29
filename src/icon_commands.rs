@@ -47,17 +47,14 @@ pub(crate) fn execute(files: &mut Files, app: &mut App, arg: &str) {
                 format!("Icon packs: Native, {}", names.join(", "))
             }
         }),
-        "use" => find(name).and_then(|path| {
-            external_icons::select(&path.join("icons.rpack")).map_err(str::to_owned)?;
+        "use" => find(name).and_then(|_| {
+            external_icons::select_installed(name)?;
             Ok(format!("Icon pack: {name}"))
         }),
         "reload" => external_icons::reload()
             .map(|()| "Icon pack reloaded".into())
             .map_err(str::to_owned),
-        "reset" => {
-            external_icons::reset();
-            Ok("Icon pack: Native".into())
-        }
+        "reset" => external_icons::reset_native().map(|()| "Icon pack: Native".into()),
         "info" => find(name).and_then(|path| {
             IconPack::open(path.join("icons.rpack"))
                 .map(|pack| format!("{name}: {} icons, {} bytes", pack.len(), pack.bytes_len()))
@@ -69,10 +66,13 @@ pub(crate) fn execute(files: &mut Files, app: &mut App, arg: &str) {
             let root =
                 rgui_iconc::install::default_pack_dir().map_err(|error| error.to_string())?;
             rgui_iconc::install::remove_at(&root, name).map_err(|error| error.to_string())?;
+            let mut suffix = String::new();
             if selected {
-                external_icons::reset();
+                if let Err(error) = external_icons::reset_native() {
+                    suffix = format!(" ({error})");
+                }
             }
-            Ok(format!("Removed icon pack: {name}"))
+            Ok(format!("Removed icon pack: {name}{suffix}"))
         }),
         _ => Err("Usage: :icons [list|use NAME|info NAME|remove NAME|reload|reset]".into()),
     };

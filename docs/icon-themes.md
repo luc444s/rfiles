@@ -26,7 +26,11 @@ tar, tar.gz y tar.xz; sigue `Inherits` entre temas hermanos del bundle y
 respeta aliases simbólicos contenidos en el tema.
 
 Settings muestra los paquetes instalados al abrirse y permite elegir
-**Native** o uno de ellos; la lista se pagina de tres en tres. La instalación
+**Native** o uno de ellos; la lista se pagina de tres en tres. La elección
+se guarda en `$XDG_CONFIG_HOME/rfiles/icon_pack` (o `~/.config/rfiles/icon_pack`)
+y se restaura al arrancar; `RFILES_ICON_PACK` tiene prioridad para pruebas sin
+guardar el cambio. `:icons use` y `:icons reset` también actualizan esa
+preferencia. La instalación
 exige el CLI `rgui-iconc install/import` y una licencia explícita;
 no hay `:icons install` todavía. No presentar
 esta beta como compatibilidad completa con temas FreeDesktop.
