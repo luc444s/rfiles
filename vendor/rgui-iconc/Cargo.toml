@@ -12,6 +12,9 @@ rgui-core = { package = "rfiles-rgui-core", path = "../rgui-core" }
 rgui-draw = { package = "rfiles-rgui-draw", path = "../rgui-draw" }
 rgui-icons = { package = "rfiles-rgui-icons", path = "../rgui-icons" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [[bin]]
 name = "rgui-iconc"
 path = "src/main.rs"

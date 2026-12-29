@@ -3,6 +3,7 @@
 //! must not be presented as successfully imported external icon themes.
 mod compiler;
 pub mod freedesktop;
+pub mod install;
 mod rpack;
 mod svg;
 

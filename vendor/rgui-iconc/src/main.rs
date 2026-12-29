@@ -68,6 +68,56 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(())
         }
+        Some("install") => {
+            let pack = args
+                .next()
+                .ok_or("usage: rgui-iconc install FILE.rpack --name NAME --license FILE")?;
+            if args.next().as_deref() != Some("--name") {
+                return Err("missing --name".into());
+            }
+            let name = args.next().ok_or("missing pack name")?;
+            if args.next().as_deref() != Some("--license") {
+                return Err("missing --license".into());
+            }
+            let license = args.next().ok_or("missing license file")?;
+            if args.next().is_some() {
+                return Err("unexpected argument".into());
+            }
+            let root = rgui_iconc::install::default_pack_dir()?;
+            let path = rgui_iconc::install::install_at(
+                &root,
+                &name,
+                Path::new(&pack),
+                Path::new(&license),
+            )?;
+            println!("{}", path.display());
+            Ok(())
+        }
+        Some("list") => {
+            if args.next().is_some() {
+                return Err("usage: rgui-iconc list".into());
+            }
+            for path in
+                rgui_iconc::install::installed_at(&rgui_iconc::install::default_pack_dir()?)?
+            {
+                println!("{}", path.display());
+            }
+            Ok(())
+        }
+        Some("inspect") => {
+            let name = args.next().ok_or("usage: rgui-iconc inspect NAME")?;
+            if args.next().is_some() {
+                return Err("unexpected argument".into());
+            }
+            let path =
+                rgui_iconc::install::installed_at(&rgui_iconc::install::default_pack_dir()?)?
+                    .into_iter()
+                    .find(|path| path.file_name().is_some_and(|part| part == name.as_str()))
+                    .ok_or("pack not installed")?;
+            let pack = rgui_icons::IconPack::open(path.join("icons.rpack"))?;
+            println!("{}\t{} icons\t{} bytes", name, pack.len(), pack.bytes_len());
+            Ok(())
+        }
         _ => rgui_iconc::compile_directory(),
     }
 }
