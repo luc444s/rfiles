@@ -1,0 +1,2 @@
+[alias]
+install-rfiles = "run --release --manifest-path tools/installer/Cargo.toml --"

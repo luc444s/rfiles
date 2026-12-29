@@ -1,0 +1,12 @@
+[package]
+name = "rfiles-installer"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "One-run cross-platform installer for rfiles"
+
+[[bin]]
+name = "rfiles-installer"
+path = "src/main.rs"
+
+[workspace]

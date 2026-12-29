@@ -79,19 +79,26 @@ for methodology, buffer accounting, stress results, latency and limitations.
 
 ## Install
 
-Requires Rust (edition 2021). Install with the one-run script, which detects
-Linux Wayland/X11 or Windows and builds the matching backend:
+Requires Rust (edition 2021). Install with the one-run Rust installer, which
+detects Linux Wayland/X11 or Windows and builds the matching backend:
 
 ```sh
-# Linux (Wayland or X11, detected from the session; optionally pass --backend)
-./scripts/install.sh
+# Works on Linux and Windows; detects the platform/backend automatically
+cargo install-rfiles
 
-# Windows (PowerShell, detects Win32)
-powershell -ExecutionPolicy Bypass -File scripts/install.ps1
+# Same without the cargo alias
+cargo run --release --manifest-path tools/installer/Cargo.toml
 ```
 
-Use `--dry-run` / `-DryRun` to print the detected backend and cargo command
-without building. Manual installs are also possible:
+Pass `--backend wayland|x11|win32` to override detection or `--dry-run` to
+print the detected backend and cargo command without building:
+
+```sh
+cargo install-rfiles --backend x11 --dry-run
+cargo run --release --manifest-path tools/installer/Cargo.toml -- --dry-run
+```
+
+Manual installs are also possible:
 
 ```sh
 # Linux Wayland (default)
