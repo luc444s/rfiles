@@ -628,6 +628,22 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
             checked: None,
         },
         MenuEntry {
+            id: MenuItemId::OpenViewMenu,
+            label: "View".into(),
+            enabled: true,
+            submenu: true,
+            separator: false,
+            checked: None,
+        },
+        MenuEntry {
+            id: MenuItemId::OpenSortMenu,
+            label: "Sort by".into(),
+            enabled: true,
+            submenu: true,
+            separator: true,
+            checked: None,
+        },
+        MenuEntry {
             id: MenuItemId::OpenDefault,
             label: "Open With".into(),
             enabled: true,
@@ -664,7 +680,7 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
 pub(crate) fn menu_entries_header() -> Vec<MenuEntry> {
     vec![
         MenuEntry {
-            id: MenuItemId::OpenHeaderView,
+            id: MenuItemId::OpenViewMenu,
             label: "View".into(),
             enabled: true,
             submenu: true,
@@ -672,7 +688,7 @@ pub(crate) fn menu_entries_header() -> Vec<MenuEntry> {
             checked: None,
         },
         MenuEntry {
-            id: MenuItemId::OpenHeaderSort,
+            id: MenuItemId::OpenSortMenu,
             label: "Sort by".into(),
             enabled: true,
             submenu: true,
@@ -984,8 +1000,8 @@ pub(crate) enum MenuItemId {
     Restore,
     Trash,
     DeletePermanent,
-    OpenHeaderView,
-    OpenHeaderSort,
+    OpenViewMenu,
+    OpenSortMenu,
     ToggleColumnSize,
     ToggleColumnType,
     ToggleColumnModified,
@@ -1359,7 +1375,17 @@ mod tests {
         let labels: Vec<&str> = entries.iter().map(|e| e.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["New Folder", "New Window", "New Tab", "Open With", "Paste", "Select All", "Properties"]
+            [
+                "New Folder",
+                "New Window",
+                "New Tab",
+                "View",
+                "Sort by",
+                "Open With",
+                "Paste",
+                "Select All",
+                "Properties"
+            ]
         );
         let entries = menu_entries_place();
         let labels: Vec<&str> = entries.iter().map(|e| e.label.as_str()).collect();

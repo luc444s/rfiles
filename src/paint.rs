@@ -1310,10 +1310,10 @@ fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
                     } else {
                         p.palette.surface
                     };
-                    p.circle(cx, cy, 6, color);
-                    p.circle(cx, cy, 4, background);
+                    p.circle(cx - 6, cy - 6, 12, color);
+                    p.circle(cx - 4, cy - 4, 8, background);
                     if checked {
-                        p.circle(cx, cy, 3, p.palette.accent);
+                        p.circle(cx - 3, cy - 3, 6, p.palette.accent);
                     }
                     r.x + 30
                 } else {

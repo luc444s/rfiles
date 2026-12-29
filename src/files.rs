@@ -738,7 +738,7 @@ impl Files {
                     self.confirm_permanent_delete(app, paths);
                 }
             }
-            MenuItemId::OpenHeaderView | MenuItemId::OpenHeaderSort => {}
+            MenuItemId::OpenViewMenu | MenuItemId::OpenSortMenu => {}
             MenuItemId::ToggleColumnSize => {
                 self.layout.columns.size = !self.layout.columns.size;
                 self.columns_changed(app);
@@ -2506,19 +2506,29 @@ impl Files {
         }
     }
     fn prepare_menu_submenu(&mut self, index: usize) {
-        let Some(menu) = self.menu.as_mut() else {
-            return;
-        };
-        let Some(entry) = menu.items.get(index) else {
-            return;
-        };
-        if menu.target == MenuTarget::Header {
-            let replacement = match entry.id {
-                MenuItemId::OpenHeaderView => Some(menu_entries_columns(self.layout.columns)),
-                MenuItemId::OpenHeaderSort => Some(menu_entries_sort(self.sort)),
-                _ => None,
+        let (id, path) = {
+            let Some(menu) = self.menu.as_ref() else {
+                return;
             };
-            if let Some(items) = replacement {
+            let Some(entry) = menu.items.get(index) else {
+                return;
+            };
+            (
+                entry.id,
+                menu.paths
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| menu.dir.clone()),
+            )
+        };
+        let replacement = match id {
+            MenuItemId::OpenViewMenu => Some(menu_entries_columns(self.layout.columns)),
+            MenuItemId::OpenSortMenu => Some(menu_entries_sort(self.sort)),
+            MenuItemId::OpenDefault => Some(self.open_with_submenu(&path, None)),
+            _ => None,
+        };
+        if let Some(items) = replacement {
+            if let Some(menu) = self.menu.as_mut() {
                 menu.submenu = items;
             }
         }
