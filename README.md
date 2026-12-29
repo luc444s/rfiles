@@ -92,7 +92,12 @@ XDG user directories and a trash implementation at `$XDG_DATA_HOME/Trash`.
 
 This installs `rfiles` into Cargo's bin directory (`~/.cargo/bin` normally).
 The required rGUI library crates are vendored under `vendor/` so the repository
-builds standalone. The search engine lives in the independent
+builds standalone. To publish changes in both independent repositories, keep
+`rfiles` and `rGUI` as siblings and run `./scripts/sync-rgui.sh "commit message"`.
+It synchronizes source files, commits only the shared source in each repository,
+and pushes both. If the same file was changed differently in both repositories,
+it stops and asks you to resolve the conflict. Cargo manifests and test asset
+paths remain specific to each repository. The search engine lives in the independent
 [rsearch](https://github.com/luc444s/rsearch) repository and is linked as a Git
 dependency.
 
