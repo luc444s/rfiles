@@ -3329,6 +3329,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
             MUTED,
         );
     }
+    crate::marquee::paint_marquee(state, p);
 }
 fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fonts) {
     if l.status.h == 0

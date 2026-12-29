@@ -1,4 +1,4 @@
-//! Click-and-drag marquee selection for grid view.
+//! Click-and-drag marquee selection for list, grid and This PC views.
 use crate::paint::Painter;
 use crate::state::Files;
 use crate::view::{self, ViewMode};
@@ -24,7 +24,7 @@ impl Files {
         shift: bool,
     ) -> bool {
         let mode = self.active_view_mode();
-        if !matches!(mode, ViewMode::Grid | ViewMode::ThisPc) {
+        if !matches!(mode, ViewMode::List | ViewMode::Grid | ViewMode::ThisPc) {
             return false;
         }
         let viewport = view::viewport(&self.layout, mode);
