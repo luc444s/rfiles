@@ -1,5 +1,5 @@
 //! View modes (list/grid), grid geometry, zoom levels and persisted settings.
-use crate::state::{Layout, ROW_H};
+use crate::state::{Layout, ListColumns, ROW_H};
 use rgui_core::Rect;
 use std::{
     fs, io,
@@ -84,6 +84,17 @@ pub(crate) fn load_zoom_preference() -> usize {
 
 pub(crate) fn save_zoom_preference(zoom: usize) -> io::Result<()> {
     write_preference("zoom", &format!("{}\n", zoom.min(MAX_ZOOM)))
+}
+
+pub(crate) fn load_columns_preference() -> ListColumns {
+    preference_path("columns")
+        .and_then(|path| fs::read_to_string(path).ok())
+        .map(|text| ListColumns::parse(&text))
+        .unwrap_or_default()
+}
+
+pub(crate) fn save_columns_preference(columns: ListColumns) -> io::Result<()> {
+    write_preference("columns", &columns.encode())
 }
 
 fn preference_path(name: &str) -> Option<PathBuf> {

@@ -239,7 +239,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // backing (one-shot wake, no periodic timer). The next repaint allocates
     // and paints fresh buffers on demand.
     app.set_release_idle_buffers(Some(Duration::from_millis(1000)));
-    let layout = Layout::with_picker(window_w, window_h, 0, picker_active);
+    let mut layout = Layout::with_picker(window_w, window_h, 0, picker_active);
+    layout.columns = view::load_columns_preference();
     let regions_ok = app.set_paint_regions(&layout.regions());
     if hybrid && !regions_ok {
         return Err("could not configure rfiles paint regions".into());

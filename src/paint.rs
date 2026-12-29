@@ -3056,6 +3056,11 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
     } else {
         idle
     };
+    let type_color = if state.sort == SortKey::Type {
+        active
+    } else {
+        idle
+    };
     let mod_color = if state.sort == SortKey::Modified {
         active
     } else {
@@ -3087,62 +3092,100 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         );
     }
     let size_right = l.size_x() + SIZE_W - 12;
-    if state.sort == SortKey::Size {
-        p.text_fit_right(
+    if l.columns.size {
+        if state.sort == SortKey::Size {
+            p.text_fit_right(
+                &fonts.body,
+                size_right - 12,
+                baseline,
+                "Size",
+                SIZE_W - 30,
+                size_color,
+            );
+            draw_svg_icon(
+                p,
+                sort_svg,
+                size_right as f32 - 3.5,
+                sort_cy,
+                14.0,
+                2.0,
+                size_color,
+            );
+        } else {
+            p.text_fit_right(
+                &fonts.body,
+                size_right,
+                baseline,
+                "Size",
+                SIZE_W - 20,
+                size_color,
+            );
+        }
+    }
+    if l.columns.kind {
+        let type_x = l.type_x() + 10;
+        p.text_fit(
             &fonts.body,
-            size_right - 12,
+            type_x,
             baseline,
-            "Size",
-            SIZE_W - 30,
-            size_color,
+            "Type",
+            TYPE_W - 18,
+            type_color,
         );
-        draw_svg_icon(
-            p,
-            sort_svg,
-            size_right as f32 - 3.5,
-            sort_cy,
-            14.0,
-            2.0,
-            size_color,
-        );
-    } else {
-        p.text_fit_right(
-            &fonts.body,
-            size_right,
-            baseline,
-            "Size",
-            SIZE_W - 20,
-            size_color,
-        );
+        if state.sort == SortKey::Type {
+            let w = p.text_width(&fonts.body, "Type");
+            draw_svg_icon(
+                p,
+                sort_svg,
+                type_x as f32 + w as f32 + 8.0,
+                sort_cy,
+                14.0,
+                2.0,
+                type_color,
+            );
+        }
     }
     let mod_x = l.modified_x() + 10;
-    p.text(&fonts.body, mod_x, baseline, "Modified", mod_color);
-    if state.sort == SortKey::Modified {
-        let w = p.text_width(&fonts.body, "Modified");
-        draw_svg_icon(
-            p,
-            sort_svg,
-            mod_x as f32 + w as f32 + 8.0,
-            sort_cy,
-            14.0,
-            2.0,
+    if l.columns.modified {
+        p.text_fit(
+            &fonts.body,
+            mod_x,
+            baseline,
+            "Modified",
+            MOD_W - 18,
             mod_color,
         );
+        if state.sort == SortKey::Modified {
+            let w = p.text_width(&fonts.body, "Modified");
+            draw_svg_icon(
+                p,
+                sort_svg,
+                mod_x as f32 + w as f32 + 8.0,
+                sort_cy,
+                14.0,
+                2.0,
+                mod_color,
+            );
+        }
     }
-    p.fill(
-        l.size_x() - 1,
-        l.header.y + 5,
-        1,
-        l.header.h as i32 - 10,
-        Color::rgb(235, 237, 241),
-    );
-    p.fill(
-        l.modified_x() - 1,
-        l.header.y + 5,
-        1,
-        l.header.h as i32 - 10,
-        Color::rgb(235, 237, 241),
-    );
+    for separator_x in [
+        l.columns.size.then(|| l.size_x() - 1),
+        l.columns.kind.then(|| l.type_x() - 1),
+        l.columns.modified.then(|| l.modified_x() - 1),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if separator_x > l.list.x {
+            p.fill(
+                separator_x,
+                l.header.y + 5,
+                1,
+                l.header.h as i32 - 10,
+                Color::rgb(235, 237, 241),
+            );
+        }
+    }
 
     if l.rows.w == 0 || l.rows.h == 0 {
         return;
@@ -3268,6 +3311,17 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                     indices,
                 );
             }
+            if l.columns.kind {
+                let kind = format::file_type(display, is_dir, false, false);
+                p.text_fit(
+                    &fonts.body,
+                    l.type_x() + 10,
+                    y + row_baseline_offset,
+                    kind.as_str(),
+                    TYPE_W - 18,
+                    MUTED,
+                );
+            }
         } else {
             let entry = state.entries.get(index);
             let Some(entry) = entry else { continue };
@@ -3322,27 +3376,47 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                     indices,
                 );
             }
-            if let Some(bytes) = entry.size {
-                let size = format::size(bytes);
-                p.text_fit_right(
+            if l.columns.size {
+                if let Some(bytes) = entry.size {
+                    let size = format::size(bytes);
+                    p.text_fit_right(
+                        &fonts.body,
+                        size_right,
+                        y + row_baseline_offset,
+                        size.as_str(),
+                        SIZE_W - 20,
+                        MUTED,
+                    );
+                }
+            }
+            if l.columns.kind {
+                let kind = format::file_type(
+                    display,
+                    entry.is_dir,
+                    entry.is_symlink,
+                    entry.broken,
+                );
+                p.text_fit(
                     &fonts.body,
-                    size_right,
+                    l.type_x() + 10,
                     y + row_baseline_offset,
-                    size.as_str(),
-                    SIZE_W - 20,
+                    kind.as_str(),
+                    TYPE_W - 18,
                     MUTED,
                 );
             }
-            if let Some(seconds) = entry.modified {
-                let stamp = format::modified(seconds);
-                p.text_fit(
-                    &fonts.small,
-                    mod_x,
-                    y + row_baseline_offset,
-                    stamp.as_str(),
-                    MOD_W - 18,
-                    MUTED,
-                );
+            if l.columns.modified {
+                if let Some(seconds) = entry.modified {
+                    let stamp = format::modified(seconds);
+                    p.text_fit(
+                        &fonts.small,
+                        mod_x,
+                        y + row_baseline_offset,
+                        stamp.as_str(),
+                        MOD_W - 18,
+                        MUTED,
+                    );
+                }
             }
         }
     }

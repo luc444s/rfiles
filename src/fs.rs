@@ -215,6 +215,15 @@ mod tests {
         sort_entries(&mut entries, SortKey::Size, false);
         let names: Vec<_> = entries.iter().map(|e| e.display()).collect();
         assert_eq!(names, ["Alpha", "Folder", "b.txt", "a.txt"]);
+        let mut typed = vec![
+            entry("z.png", false, Some(1)),
+            entry("a.txt", false, Some(1)),
+            entry("m.rs", false, Some(1)),
+            entry("Folder", true, None),
+        ];
+        sort_entries(&mut typed, SortKey::Type, false);
+        let names: Vec<_> = typed.iter().map(|e| e.display()).collect();
+        assert_eq!(names, ["Folder", "z.png", "m.rs", "a.txt"]);
     }
 
     #[test]

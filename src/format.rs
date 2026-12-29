@@ -48,6 +48,55 @@ pub fn size(bytes: u64) -> StackString {
     out
 }
 
+/// Human-readable file type shown in the list Type column.
+pub fn file_type(name: &str, is_dir: bool, is_symlink: bool, broken: bool) -> StackString {
+    let mut out = StackString::new();
+    if broken {
+        let _ = out.write_str("Broken link");
+        return out;
+    }
+    if is_symlink {
+        let _ = out.write_str("Symbolic link");
+        return out;
+    }
+    if is_dir {
+        let _ = out.write_str("Folder");
+        return out;
+    }
+    let label = match crate::file_icons::kind_for_name(name) {
+        Some(crate::file_icons::FileIconKind::Archive) => Some("Archive"),
+        Some(crate::file_icons::FileIconKind::Code) => Some("Source code"),
+        Some(crate::file_icons::FileIconKind::Config) => Some("Config"),
+        Some(crate::file_icons::FileIconKind::Doc) => Some("Document"),
+        Some(crate::file_icons::FileIconKind::Docx) => Some("Word doc"),
+        Some(crate::file_icons::FileIconKind::Pdf) => Some("PDF"),
+        Some(crate::file_icons::FileIconKind::Ppt) => Some("Presentation"),
+        Some(crate::file_icons::FileIconKind::Pptx) => Some("PowerPoint"),
+        Some(crate::file_icons::FileIconKind::Txt) => Some("Text"),
+        Some(crate::file_icons::FileIconKind::Xls) => Some("Spreadsheet"),
+        Some(crate::file_icons::FileIconKind::Xlsx) => Some("Excel"),
+        Some(crate::file_icons::FileIconKind::Image) => Some("Image"),
+        Some(crate::file_icons::FileIconKind::Generic) | None => None,
+    };
+    if let Some(label) = label {
+        let _ = out.write_str(label);
+        return out;
+    }
+    let extension = name
+        .rsplit_once('.')
+        .filter(|(stem, ext)| !stem.is_empty() && !ext.is_empty())
+        .map(|(_, ext)| ext);
+    if let Some(extension) = extension {
+        for ch in extension.chars().take(12) {
+            let _ = write!(&mut out, "{}", ch.to_ascii_uppercase());
+        }
+        let _ = out.write_str(" file");
+    } else {
+        let _ = out.write_str("File");
+    }
+    out
+}
+
 /// UTC timestamp `YYYY-MM-DD HH:MM`, deterministic and dependency-free.
 pub fn modified(seconds: u64) -> StackString {
     let mut out = StackString::new();
@@ -83,5 +132,18 @@ mod tests {
         assert_eq!(size(1_048_576).as_str(), "1 MB");
         assert_eq!(modified(0).as_str(), "1970-01-01 00:00");
         assert_eq!(modified(1_609_459_200).as_str(), "2021-01-01 00:00");
+    }
+
+    #[test]
+    fn file_type_labels_are_human_readable() {
+        assert_eq!(file_type("Docs", true, false, false).as_str(), "Folder");
+        assert_eq!(file_type("photo.png", false, false, false).as_str(), "Image");
+        assert_eq!(file_type("src.rs", false, false, false).as_str(), "Source code");
+        assert_eq!(file_type("notes.txt", false, false, false).as_str(), "Text");
+        assert_eq!(file_type("archive.tar.gz", false, false, false).as_str(), "Archive");
+        assert_eq!(file_type("firmware.bin", false, false, false).as_str(), "BIN file");
+        assert_eq!(file_type("README", false, false, false).as_str(), "Text");
+        assert_eq!(file_type("link", false, true, false).as_str(), "Symbolic link");
+        assert_eq!(file_type("link", false, true, true).as_str(), "Broken link");
     }
 }

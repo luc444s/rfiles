@@ -98,6 +98,7 @@ pub(crate) const SIDE_W: i32 = 212;
 pub(crate) const HEADER_H: i32 = 30;
 pub(crate) const ROW_H: i32 = 28;
 pub(crate) const SIZE_W: i32 = 82;
+pub(crate) const TYPE_W: i32 = 124;
 pub(crate) const MOD_W: i32 = 142;
 pub(crate) const MENU_W: i32 = 240;
 pub(crate) const SUBMENU_W: i32 = 220;
@@ -187,6 +188,57 @@ pub(crate) enum HistoryDirection {
     Redo,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ListColumns {
+    pub(crate) size: bool,
+    pub(crate) kind: bool,
+    pub(crate) modified: bool,
+}
+
+impl Default for ListColumns {
+    fn default() -> Self {
+        Self {
+            size: true,
+            kind: true,
+            modified: true,
+        }
+    }
+}
+
+impl ListColumns {
+    pub(crate) fn parse(text: &str) -> Self {
+        let mut columns = Self {
+            size: false,
+            kind: false,
+            modified: false,
+        };
+        for token in text.trim().split(',') {
+            match token.trim() {
+                "size" => columns.size = true,
+                "type" => columns.kind = true,
+                "modified" => columns.modified = true,
+                _ => {}
+            }
+        }
+        columns
+    }
+
+    pub(crate) fn encode(self) -> String {
+        let mut out = String::from("name");
+        if self.size {
+            out.push_str(",size");
+        }
+        if self.kind {
+            out.push_str(",type");
+        }
+        if self.modified {
+            out.push_str(",modified");
+        }
+        out.push('\n');
+        out
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Layout {
     pub(crate) width: i32,
@@ -197,6 +249,7 @@ pub(crate) struct Layout {
     pub(crate) status: Rect,
     pub(crate) header: Rect,
     pub(crate) rows: Rect,
+    pub(crate) columns: ListColumns,
     search_open: bool,
     pub(crate) sidebar_scroll: i32,
     pub(crate) this_pc_folders: usize,
@@ -242,6 +295,7 @@ impl Layout {
             status: Rect::new(0, height - status_h, width as u32, status_h as u32),
             header,
             rows,
+            columns: ListColumns::default(),
             search_open: false,
             sidebar_scroll: 0,
             this_pc_folders: 0,
@@ -400,14 +454,59 @@ impl Layout {
     pub(crate) fn name_x(&self) -> i32 {
         self.list.x + 38
     }
-    pub(crate) fn name_w(&self) -> i32 {
-        (self.list.w as i32 - 38 - SIZE_W - MOD_W - 8).max(0)
+    pub(crate) fn modified_x(&self) -> i32 {
+        (self.list.x + self.list.w as i32 - MOD_W).max(self.list.x)
+    }
+    pub(crate) fn type_x(&self) -> i32 {
+        let right = if self.columns.modified {
+            self.modified_x()
+        } else {
+            self.list.x + self.list.w as i32
+        };
+        (right - TYPE_W).max(self.list.x)
     }
     pub(crate) fn size_x(&self) -> i32 {
-        self.list.x + (self.list.w as i32 - MOD_W - SIZE_W).max(0)
+        let right = if self.columns.kind {
+            self.type_x()
+        } else if self.columns.modified {
+            self.modified_x()
+        } else {
+            self.list.x + self.list.w as i32
+        };
+        (right - SIZE_W).max(self.list.x)
     }
-    pub(crate) fn modified_x(&self) -> i32 {
-        self.list.x + (self.list.w as i32 - MOD_W).max(0)
+    fn columns_left_x(&self) -> i32 {
+        if self.columns.size {
+            self.size_x()
+        } else if self.columns.kind {
+            self.type_x()
+        } else if self.columns.modified {
+            self.modified_x()
+        } else {
+            self.list.x + self.list.w as i32
+        }
+    }
+    pub(crate) fn name_w(&self) -> i32 {
+        (self.columns_left_x() - self.name_x() - 8).max(0)
+    }
+    pub(crate) fn header_sort_key(&self, x: f64) -> Option<SortKey> {
+        let x = x as i32;
+        if x < self.list.x || x >= self.list.x + self.list.w as i32 {
+            return None;
+        }
+        if self.columns.modified
+            && x >= self.modified_x()
+            && x < self.modified_x() + MOD_W
+        {
+            return Some(SortKey::Modified);
+        }
+        if self.columns.kind && x >= self.type_x() && x < self.type_x() + TYPE_W {
+            return Some(SortKey::Type);
+        }
+        if self.columns.size && x >= self.size_x() && x < self.size_x() + SIZE_W {
+            return Some(SortKey::Size);
+        }
+        (x < self.columns_left_x()).then_some(SortKey::Name)
     }
     pub(crate) fn row_at(&self, x: f64, y: f64, scroll: i32, count: usize) -> Option<usize> {
         if !self.rows.contains(x, y) || x < self.rows.x as f64 {
@@ -555,6 +654,25 @@ pub(crate) fn menu_entries_background(paste: bool) -> Vec<MenuEntry> {
         },
     ]
 }
+pub(crate) fn menu_entries_columns(columns: ListColumns) -> Vec<MenuEntry> {
+    let toggle = |id, visible: bool, name: &str| MenuEntry {
+        id,
+        label: format!("{} {name}", if visible { "Hide" } else { "Show" }),
+        enabled: true,
+        submenu: false,
+        separator: false,
+    };
+    vec![
+        toggle(MenuItemId::ToggleColumnSize, columns.size, "Size"),
+        toggle(MenuItemId::ToggleColumnType, columns.kind, "Type"),
+        toggle(
+            MenuItemId::ToggleColumnModified,
+            columns.modified,
+            "Modified",
+        ),
+    ]
+}
+
 pub(crate) fn menu_entries_place() -> Vec<MenuEntry> {
     vec![
         MenuEntry {
@@ -805,6 +923,9 @@ pub(crate) enum MenuItemId {
     Restore,
     Trash,
     DeletePermanent,
+    ToggleColumnSize,
+    ToggleColumnType,
+    ToggleColumnModified,
     SelectAll,
     Properties,
 }
@@ -822,6 +943,7 @@ pub(crate) enum MenuTarget {
     Entries,
     Place,
     ThisPc,
+    Header,
 }
 pub(crate) struct Menu {
     pub(crate) x: i32,
@@ -1377,5 +1499,77 @@ mod tests {
         assert_eq!(labels("/root/Desktop"), ["Desktop"]);
         assert_eq!(labels("/root/Desktop/docs"), ["Desktop", "docs"]);
         assert_eq!(labels("/home/lucas"), ["sda4", "lucas"]);
+    }
+
+    #[test]
+    fn list_columns_preferences_roundtrip() {
+        let all = ListColumns::default();
+        assert_eq!(ListColumns::parse(&all.encode()), all);
+        assert_eq!(
+            ListColumns::parse("name,size\n"),
+            ListColumns {
+                size: true,
+                kind: false,
+                modified: false
+            }
+        );
+        let only_type = ListColumns {
+            size: false,
+            kind: true,
+            modified: false,
+        };
+        assert_eq!(ListColumns::parse(&only_type.encode()), only_type);
+    }
+
+    #[test]
+    fn list_columns_layout_and_header_hit_testing() {
+        let mut layout = Layout::new(900, 600, 0);
+        let right = layout.list.x + layout.list.w as i32;
+        assert_eq!(layout.modified_x(), right - MOD_W);
+        assert_eq!(layout.type_x(), layout.modified_x() - TYPE_W);
+        assert_eq!(layout.size_x(), layout.type_x() - SIZE_W);
+        assert!(layout.name_w() > 0);
+        assert_eq!(
+            layout.header_sort_key(layout.list.x as f64 + 4.0),
+            Some(SortKey::Name)
+        );
+        assert_eq!(
+            layout.header_sort_key(layout.size_x() as f64 + 4.0),
+            Some(SortKey::Size)
+        );
+        assert_eq!(
+            layout.header_sort_key(layout.type_x() as f64 + 4.0),
+            Some(SortKey::Type)
+        );
+        assert_eq!(
+            layout.header_sort_key(layout.modified_x() as f64 + 4.0),
+            Some(SortKey::Modified)
+        );
+        let before = layout.name_w();
+        layout.columns.size = false;
+        layout.columns.kind = false;
+        layout.columns.modified = false;
+        assert_eq!(layout.name_w(), layout.list.w as i32 - 38 - 8);
+        assert!(layout.name_w() > before);
+        assert_eq!(layout.header_sort_key(layout.list.x as f64 + 4.0), Some(SortKey::Name));
+        assert_eq!(layout.header_sort_key(layout.list.x as f64 + 1.0), Some(SortKey::Name));
+    }
+
+    #[test]
+    fn column_menu_labels_reflect_visibility() {
+        let labels: Vec<String> = menu_entries_columns(ListColumns::default())
+            .into_iter()
+            .map(|entry| entry.label)
+            .collect();
+        assert_eq!(labels, ["Hide Size", "Hide Type", "Hide Modified"]);
+        let labels: Vec<String> = menu_entries_columns(ListColumns {
+            size: false,
+            kind: true,
+            modified: false,
+        })
+        .into_iter()
+        .map(|entry| entry.label)
+        .collect();
+        assert_eq!(labels, ["Show Size", "Hide Type", "Show Modified"]);
     }
 }

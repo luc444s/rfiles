@@ -30,8 +30,8 @@ impl Entry {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SortKey { Name, Size, Modified }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortKey { Name, Size, Type, Modified }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaceKind {
@@ -172,6 +172,17 @@ pub fn sort_entries(entries: &mut [Entry], key: SortKey, descending: bool) {
             SortKey::Name => entry_name_order(a, b),
             SortKey::Size => a.size.unwrap_or(0).cmp(&b.size.unwrap_or(0))
                 .then_with(|| entry_name_order(a, b)),
+            SortKey::Type => {
+                let left = crate::format::file_type(
+                    a.display(), a.is_dir, a.is_symlink, a.broken,
+                );
+                let right = crate::format::file_type(
+                    b.display(), b.is_dir, b.is_symlink, b.broken,
+                );
+                left.as_str()
+                    .cmp(right.as_str())
+                    .then_with(|| entry_name_order(a, b))
+            }
             SortKey::Modified => a.modified.unwrap_or(0).cmp(&b.modified.unwrap_or(0))
                 .then_with(|| entry_name_order(a, b)),
         };

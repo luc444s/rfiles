@@ -452,6 +452,24 @@ impl Files {
         if self.dialog.is_some() || self.settings.is_some() {
             return;
         }
+        if self.active_view_mode() == ViewMode::List
+            && self.layout.header.contains(x, y)
+        {
+            self.menu = Some(Menu {
+                x: x as i32,
+                y: y as i32,
+                target: MenuTarget::Header,
+                paths: Vec::new(),
+                dir: self.current.clone().unwrap_or_default(),
+                items: menu_entries_columns(self.layout.columns),
+                submenu: Vec::new(),
+                submenu_open: false,
+                hover: None,
+                submenu_hover: None,
+            });
+            self.sync_overlay(app);
+            return;
+        }
         if let Some(index) = self.place_at(x, y) {
             let path = self.places[index].path.clone();
             let target = if self.places[index].kind == crate::fs::PlaceKind::ThisPc {
@@ -716,6 +734,18 @@ impl Files {
                 if !paths.is_empty() {
                     self.confirm_permanent_delete(app, paths);
                 }
+            }
+            MenuItemId::ToggleColumnSize => {
+                self.layout.columns.size = !self.layout.columns.size;
+                self.columns_changed(app);
+            }
+            MenuItemId::ToggleColumnType => {
+                self.layout.columns.kind = !self.layout.columns.kind;
+                self.columns_changed(app);
+            }
+            MenuItemId::ToggleColumnModified => {
+                self.layout.columns.modified = !self.layout.columns.modified;
+                self.columns_changed(app);
             }
             MenuItemId::SelectAll => {
                 self.selected.clear();
@@ -1380,6 +1410,23 @@ impl Files {
             app.request_repaint(self.layout.status);
         }
     }
+    fn columns_changed(&mut self, app: &mut App) {
+        if let Err(error) = view::save_columns_preference(self.layout.columns) {
+            self.error = Some(format!("Cannot save column settings: {error}"));
+            app.request_repaint(self.layout.status);
+        }
+        self.last_click = None;
+        self.clamp_scroll();
+        app.request_repaint(self.layout.list);
+        if self.trace {
+            eprintln!(
+                "rfiles columns size={} type={} modified={}",
+                self.layout.columns.size,
+                self.layout.columns.kind,
+                self.layout.columns.modified
+            );
+        }
+    }
     fn sort_by(&mut self, app: &mut App, key: SortKey) {
         if self.sort == key {
             self.descending = !self.descending;
@@ -1401,6 +1448,7 @@ impl Files {
                 match key {
                     SortKey::Name => "name",
                     SortKey::Size => "size",
+                    SortKey::Type => "type",
                     SortKey::Modified => "modified",
                 },
                 self.descending
@@ -2308,7 +2356,12 @@ impl Files {
         self.request_drag_repaint(app);
     }
     pub(crate) fn handle_right_click(&mut self, app: &mut App, x: f64, y: f64) {
-        if self.picker.is_some() || self.dialog.is_some() || self.settings.is_some() {
+        if self.dialog.is_some() || self.settings.is_some() {
+            return;
+        }
+        let header_columns = self.active_view_mode() == ViewMode::List
+            && self.layout.header.contains(x, y);
+        if self.picker.is_some() && !header_columns {
             return;
         }
         if self.inline_edit.is_some() {
@@ -2884,14 +2937,9 @@ impl Files {
             if self.search.open {
                 return;
             }
-            let key = if x >= self.layout.modified_x() as f64 {
-                SortKey::Modified
-            } else if x >= self.layout.size_x() as f64 {
-                SortKey::Size
-            } else {
-                SortKey::Name
-            };
-            self.sort_by(app, key);
+            if let Some(key) = self.layout.header_sort_key(x) {
+                self.sort_by(app, key);
+            }
             return;
         }
         if self.layout.sidebar.contains(x, y) {
@@ -3947,6 +3995,7 @@ impl Files {
         self.external_drag = None;
         let sidebar_scroll = self.layout.sidebar_scroll;
         let this_pc_folders = self.layout.this_pc_folders;
+        let columns = self.layout.columns;
         self.layout = Layout::with_picker(
             width,
             height,
@@ -3956,6 +4005,7 @@ impl Files {
         self.layout.sidebar_scroll = sidebar_scroll
             .clamp(0, self.layout.sidebar_max_scroll(self.places.len()));
         self.layout.this_pc_folders = this_pc_folders;
+        self.layout.columns = columns;
         self.layout.set_search_open(self.search.open);
         self.last_click = None;
         self.update_move_zone(app);
