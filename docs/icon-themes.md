@@ -25,8 +25,8 @@ La importación con `rgui-iconc import` admite directorios y archivos ZIP,
 tar, tar.gz y tar.xz; sigue `Inherits` entre temas hermanos del bundle y
 respeta aliases simbólicos contenidos en el tema.
 
-Settings muestra los paquetes instalados al abrirse y permite elegir
-**Native** o uno de ellos; la lista se pagina de tres en tres. La elección
+Settings muestra los paquetes instalados al abrirse en un desplegable y permite
+elegir **Native** o uno de ellos. La elección
 se guarda en `$XDG_CONFIG_HOME/rfiles/icon_pack` (o `~/.config/rfiles/icon_pack`)
 y se restaura al arrancar; `RFILES_ICON_PACK` tiene prioridad para pruebas sin
 guardar el cambio. `:icons use` y `:icons reset` también actualizan esa

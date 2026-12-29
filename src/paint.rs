@@ -2204,55 +2204,58 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
     crate::resize_mode::draw(p, r, fonts, state.resize_mode);
     let section = settings::icon_section_y(r);
     p.text(
-        &fonts.body,
+        &fonts.small,
         r.x + 24,
         section + 20,
-        "ICON PACKS (BETA)",
+        "ICON PACK (BETA)",
         TEXT,
     );
-    let selected = crate::external_icons::current();
-    let native = settings::icon_native_rect(r);
-    p.rounded(
-        native.x,
-        native.y,
-        native.w as i32,
-        native.h as i32,
+    let selected_index = settings::icon_selected_index(&modal);
+    let selected_label = if selected_index == 0 {
+        "Native".to_string()
+    } else {
+        modal.icon_packs[selected_index - 1]
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let control = settings::icon_control_rect(r);
+    p.rounded_border(
+        control.x,
+        control.y,
+        control.w as i32,
+        control.h as i32,
         0,
-        if selected.is_none() { SELECT } else { FIELD },
+        1,
+        if modal.icon_dropdown_open {
+            ACCENT
+        } else {
+            BORDER
+        },
+        if modal.icon_dropdown_open {
+            SELECT
+        } else {
+            FIELD
+        },
     );
-    p.text(&fonts.body, native.x + 10, native.y + 19, "Native", TEXT);
-    for row in 0..settings::ICON_ROWS {
-        if let Some(path) = modal.icon_packs.get(modal.icon_scroll + row) {
-            let rect = settings::icon_row_rect(r, row);
-            let active = selected
-                .as_ref()
-                .is_some_and(|current| *current == path.join("icons.rpack"));
-            p.rounded(
-                rect.x,
-                rect.y,
-                rect.w as i32,
-                rect.h as i32,
-                0,
-                if active { SELECT } else { FIELD },
-            );
-            if let Some(name) = path.file_name() {
-                p.text(
-                    &fonts.body,
-                    rect.x + 10,
-                    rect.y + 19,
-                    &name.to_string_lossy(),
-                    TEXT,
-                );
-            }
-        }
-    }
-    for (label, rect) in [
-        ("<", settings::icon_prev_rect(r)),
-        (">", settings::icon_next_rect(r)),
-    ] {
-        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
-        p.text(&fonts.body, rect.x + 26, rect.y + 19, label, TEXT);
-    }
+    p.text_fit(
+        &fonts.body,
+        control.x + 14,
+        control.y + 21,
+        &selected_label,
+        (control.w as i32 - 46).max(1),
+        TEXT,
+    );
+    draw_svg_icon(
+        p,
+        ICON_CHEVRON_DOWN,
+        (control.x + control.w as i32 - 18) as f32,
+        control.y as f32 + 16.0,
+        16.0,
+        2.0,
+        TEXT,
+    );
     p.region.y = saved_region_y;
     p.canvas.clip(Rect::new(
         0,
@@ -2368,6 +2371,51 @@ fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts
                 row.y + 19,
                 choice.label(),
                 row.w as i32 - 24,
+                TEXT,
+            );
+        }
+    }
+    if modal.icon_dropdown_open {
+        let total = settings::icon_option_count(&modal);
+        let popup = settings::icon_popup_rect(&state.layout, r, modal.scroll, total);
+        p.rounded_border(
+            popup.x,
+            popup.y,
+            popup.w as i32,
+            popup.h as i32,
+            0,
+            1,
+            BORDER,
+            surface,
+        );
+        for row in 0..total.min(settings::ICON_POPUP_ROWS) {
+            let index = modal.icon_list_offset + row;
+            let label = if index == 0 {
+                "Native".to_string()
+            } else {
+                modal.icon_packs[index - 1]
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            let option = settings::icon_popup_option_rect(popup, row);
+            if index == selected_index {
+                p.rounded(
+                    option.x,
+                    option.y,
+                    option.w as i32,
+                    option.h as i32,
+                    0,
+                    SELECT,
+                );
+            }
+            p.text_fit(
+                &fonts.body,
+                option.x + 12,
+                option.y + 19,
+                &label,
+                option.w as i32 - 24,
                 TEXT,
             );
         }

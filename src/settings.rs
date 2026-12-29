@@ -18,44 +18,72 @@ pub(crate) struct SettingsModal {
     pub(crate) scroll: i32,
     pub(crate) font_dropdown_open: bool,
     pub(crate) font_search: String,
-    pub(crate) icon_scroll: usize,
+    pub(crate) icon_dropdown_open: bool,
+    pub(crate) icon_list_offset: usize,
     pub(crate) icon_packs: std::sync::Arc<Vec<std::path::PathBuf>>,
 }
 
-pub(crate) const ICON_ROWS: usize = 3;
+pub(crate) const ICON_POPUP_ROWS: usize = 6;
 
 pub(crate) fn icon_section_y(modal: Rect) -> i32 {
     modal.y + if cfg!(windows) { 1206 } else { 1306 }
 }
 
-pub(crate) fn icon_native_rect(modal: Rect) -> Rect {
+pub(crate) fn icon_control_rect(modal: Rect) -> Rect {
     Rect::new(
         modal.x + 20,
         icon_section_y(modal) + 30,
         modal.w.saturating_sub(40),
-        28,
+        30,
     )
 }
 
-pub(crate) fn icon_row_rect(modal: Rect, index: usize) -> Rect {
-    Rect::new(
-        modal.x + 20,
-        icon_section_y(modal) + 62 + index as i32 * 30,
-        modal.w.saturating_sub(40),
-        28,
-    )
+pub(crate) fn icon_option_count(modal: &SettingsModal) -> usize {
+    1 + modal.icon_packs.len()
 }
 
-pub(crate) fn icon_prev_rect(modal: Rect) -> Rect {
-    Rect::new(modal.x + 20, icon_section_y(modal) + 154, 64, 28)
+pub(crate) fn icon_selected_index(modal: &SettingsModal) -> usize {
+    let current = crate::external_icons::current();
+    modal
+        .icon_packs
+        .iter()
+        .position(|path| current.as_ref() == Some(&path.join("icons.rpack")))
+        .map_or(0, |index| index + 1)
 }
 
-pub(crate) fn icon_next_rect(modal: Rect) -> Rect {
+pub(crate) fn icon_popup_rect(
+    layout: &Layout,
+    modal: Rect,
+    scroll: i32,
+    option_count: usize,
+) -> Rect {
+    let control = icon_control_rect(modal);
+    let anchor_y = control.y - scroll;
+    let row_h = 28;
+    let pad = 6;
+    let rows = option_count.clamp(1, ICON_POPUP_ROWS);
+    let height = pad * 2 + rows as i32 * row_h;
+    let width = control.w as i32;
+    let below = anchor_y + control.h as i32 + 4;
+    let above = anchor_y - 4 - height;
+    let max_y = (modal.y + modal.h as i32 - height - 10).min(layout.height - height - 10);
+    let min_y = modal.y + 10;
+    let y = if below <= max_y {
+        below
+    } else if above >= min_y {
+        above
+    } else {
+        below.clamp(min_y, max_y.max(min_y))
+    };
+    Rect::new(control.x, y, width.max(0) as u32, height.max(0) as u32)
+}
+
+pub(crate) fn icon_popup_option_rect(popup: Rect, row: usize) -> Rect {
     Rect::new(
-        modal.x + modal.w as i32 - 84,
-        icon_section_y(modal) + 154,
-        64,
-        28,
+        popup.x + 6,
+        popup.y + 6 + row as i32 * 28,
+        popup.w.saturating_sub(12),
+        26,
     )
 }
 
@@ -127,8 +155,9 @@ mod vim_settings_tests {
     }
 
     #[test]
-    fn icon_pack_rows_fit_inside_scrolled_content() {
-        let modal = modal_rect(&Layout::new(760, 720, 0));
+    fn icon_pack_dropdown_fits_inside_modal() {
+        let layout = Layout::new(760, 720, 0);
+        let modal = modal_rect(&layout);
         let section = icon_section_y(modal);
         #[cfg(not(windows))]
         assert!(
@@ -136,10 +165,11 @@ mod vim_settings_tests {
                 > crate::resize_mode::button_rect(modal, 0).y
                     + crate::resize_mode::button_rect(modal, 0).h as i32
         );
-        let last = icon_next_rect(modal);
-        assert!(last.y + last.h as i32 <= modal.y + CONTENT_BOTTOM);
-        let row = icon_row_rect(modal, 0);
-        assert!(row.y >= icon_native_rect(modal).y + icon_native_rect(modal).h as i32);
+        let control = icon_control_rect(modal);
+        assert!(control.y + control.h as i32 <= modal.y + CONTENT_BOTTOM);
+        let popup = icon_popup_rect(&layout, modal, 850, 12);
+        assert!(popup.y >= modal.y);
+        assert!(popup.y + popup.h as i32 <= modal.y + modal.h as i32);
     }
 }
 
@@ -298,6 +328,9 @@ pub(crate) fn overlay_rect(layout: &Layout, settings: Option<&SettingsModal>) ->
     if settings.font_dropdown_open {
         let popup = font_popup_rect(layout, modal, settings.scroll, FontChoice::ALL.len());
         Some(modal.union(popup))
+    } else if settings.icon_dropdown_open {
+        let popup = icon_popup_rect(layout, modal, settings.scroll, icon_option_count(settings));
+        Some(modal.union(popup))
     } else {
         Some(modal)
     }
@@ -340,7 +373,8 @@ impl Files {
             scroll: 0,
             font_dropdown_open: false,
             font_search: String::new(),
-            icon_scroll: 0,
+            icon_dropdown_open: false,
+            icon_list_offset: 0,
             icon_packs: std::sync::Arc::new(icon_packs),
         });
         self.sync_overlay(app);
@@ -556,6 +590,46 @@ impl Files {
             app.request_overlay_repaint();
             return;
         }
+        if modal.icon_dropdown_open {
+            let total = icon_option_count(&modal);
+            let visible = total.min(ICON_POPUP_ROWS);
+            let popup = icon_popup_rect(&self.layout, rect, modal.scroll, total);
+            for row in 0..visible {
+                if icon_popup_option_rect(popup, row).contains(x, y) {
+                    let choice = modal.icon_list_offset + row;
+                    let result = if choice == 0 {
+                        crate::external_icons::reset_native()
+                            .map(|()| "Icon pack: Native".to_owned())
+                    } else {
+                        let name = modal.icon_packs[choice - 1]
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned();
+                        crate::external_icons::select_installed(&name)
+                            .map(|()| format!("Icon pack: {name}"))
+                    };
+                    match result {
+                        Ok(message) => self.status_notice(app, &message),
+                        Err(error) => self.status_notice(app, &format!("icons: {error}")),
+                    }
+                    if let Some(current) = self.settings.as_mut() {
+                        current.icon_dropdown_open = false;
+                    }
+                    self.sync_overlay(app);
+                    app.request_repaint(self.layout.list);
+                    app.request_repaint(self.layout.sidebar);
+                    app.request_overlay_repaint();
+                    return;
+                }
+            }
+            if let Some(current) = self.settings.as_mut() {
+                current.icon_dropdown_open = false;
+            }
+            self.sync_overlay(app);
+            app.request_overlay_repaint();
+            return;
+        }
         if theme_list_rect(rect).contains(x, content_y) {
             if let Some(row) = (0..THEME_ROWS).find(|row| hit(theme_row_rect(rect, *row))) {
                 if let Some(theme) = Theme::at(modal.theme_scroll + row) {
@@ -707,44 +781,16 @@ impl Files {
             app.request_overlay_repaint();
             return;
         }
-        if hit(icon_native_rect(rect)) {
-            match crate::external_icons::reset_native() {
-                Ok(()) => self.status_notice(app, "Icon pack: Native"),
-                Err(error) => self.status_notice(app, &format!("icons: {error}")),
-            }
-            app.request_repaint(self.layout.list);
-            app.request_repaint(self.layout.sidebar);
-            app.request_overlay_repaint();
-            return;
-        }
-        for row in 0..ICON_ROWS {
-            if hit(icon_row_rect(rect, row)) {
-                if let Some(path) = modal.icon_packs.get(modal.icon_scroll + row) {
-                    let name = path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned();
-                    match crate::external_icons::select_installed(&name) {
-                        Ok(()) => self.status_notice(app, &format!("Icon pack: {name}")),
-                        Err(error) => self.status_notice(app, &format!("icons: {error}")),
-                    }
-                    app.request_repaint(self.layout.list);
-                    app.request_repaint(self.layout.sidebar);
-                    app.request_overlay_repaint();
-                }
-                return;
-            }
-        }
-        if hit(icon_prev_rect(rect)) || hit(icon_next_rect(rect)) {
-            let next = if hit(icon_prev_rect(rect)) {
-                modal.icon_scroll.saturating_sub(ICON_ROWS)
-            } else {
-                (modal.icon_scroll + ICON_ROWS).min(modal.icon_packs.len().saturating_sub(1))
-            };
+        if hit(icon_control_rect(rect)) {
             if let Some(current) = self.settings.as_mut() {
-                current.icon_scroll = next;
+                current.icon_dropdown_open = true;
+                let total = 1 + current.icon_packs.len();
+                let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
+                let selected = icon_selected_index(current);
+                current.icon_list_offset =
+                    selected.saturating_sub(ICON_POPUP_ROWS / 2).min(max_offset);
             }
+            self.sync_overlay(app);
             app.request_overlay_repaint();
         }
     }
@@ -805,6 +851,32 @@ impl Files {
             }
             return;
         }
+        if modal.icon_dropdown_open {
+            match code {
+                1 | 28 | 96 => {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.icon_dropdown_open = false;
+                    }
+                    self.sync_overlay(app);
+                    app.request_overlay_repaint();
+                }
+                103 | 108 => {
+                    let total = icon_option_count(&modal);
+                    let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
+                    let next = if code == 103 {
+                        modal.icon_list_offset.saturating_sub(1)
+                    } else {
+                        (modal.icon_list_offset + 1).min(max_offset)
+                    };
+                    if let Some(current) = self.settings.as_mut() {
+                        current.icon_list_offset = next;
+                    }
+                    app.request_overlay_repaint();
+                }
+                _ => {}
+            }
+            return;
+        }
         if code == 1 || code == 28 || code == 96 {
             self.close_settings(app);
             return;
@@ -849,6 +921,27 @@ impl Files {
         let rect = modal_rect(&self.layout);
         if !rect.contains(x, y) {
             return true;
+        }
+        if modal.icon_dropdown_open {
+            let total = icon_option_count(&modal);
+            let popup = icon_popup_rect(&self.layout, rect, modal.scroll, total);
+            if popup.contains(x, y) {
+                let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
+                let next = if dy > 0.0 {
+                    (modal.icon_list_offset + 1).min(max_offset)
+                } else if dy < 0.0 {
+                    modal.icon_list_offset.saturating_sub(1)
+                } else {
+                    modal.icon_list_offset
+                };
+                if next != modal.icon_list_offset {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.icon_list_offset = next;
+                    }
+                    app.request_overlay_repaint();
+                }
+                return true;
+            }
         }
         let theme_max = Theme::count().saturating_sub(THEME_ROWS);
         if theme_max > 0 && theme_list_rect(rect).contains(x, y + modal.scroll as f64) {
