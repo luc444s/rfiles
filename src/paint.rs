@@ -792,6 +792,16 @@ fn draw_flat_settings_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, color: Color
     p.circle(cx - 2, cy - 2, 4, color);
 }
 
+fn subtle_border(p: &Painter<'_, '_>) -> Color {
+    let faint = p.palette.faint;
+    let muted = p.palette.muted;
+    Color::rgb(
+        ((u16::from(faint.r) + u16::from(muted.r)) / 2) as u8,
+        ((u16::from(faint.g) + u16::from(muted.g)) / 2) as u8,
+        ((u16::from(faint.b) + u16::from(muted.b)) / 2) as u8,
+    )
+}
+
 pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Rect, scale: u32) {
     let l = state.layout;
     let fonts = state.fonts;
@@ -890,6 +900,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         let path = l.path_rect();
         if p.intersects(path.x, path.y, path.w as i32, path.h as i32) {
             let path_bg = LIST_BG;
+            let subtle = subtle_border(&p);
             p.rounded(
                 path.x,
                 path.y,
@@ -905,7 +916,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                 path.h as i32,
                 0,
                 1,
-                if state.editing { ACCENT } else { FAINT },
+                if state.editing { ACCENT } else { subtle },
                 path_bg,
             );
             if state.editing {
@@ -1068,9 +1079,10 @@ fn draw_tabs(state: &Files, p: &mut Painter<'_, '_>, layout: &Layout, fonts: &Fo
         let rect = layout.tab_rect(index, state.active_tab, state.tabs.len());
         if rect.w == 0 { continue; }
         let active = index == state.active_tab;
+        let subtle = subtle_border(p);
         p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0,
             if active { LIST_BG } else { FIELD });
-        p.fill(rect.x, rect.y + 4, 1, (rect.h as i32 - 8).max(1), FAINT);
+        p.fill(rect.x, rect.y + 4, 1, (rect.h as i32 - 8).max(1), subtle);
         if active {
             p.fill(rect.x + 5, rect.y + rect.h as i32 - 1,
                 (rect.w as i32 - 10).max(0), 2, LIST_BG);
@@ -1106,6 +1118,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
     let field = l.search_field_rect();
     if field.w > 0 {
         let field_bg = LIST_BG;
+        let subtle = subtle_border(p);
         p.rounded(
             field.x,
             field.y,
@@ -1121,7 +1134,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
             field.h as i32,
             0,
             1,
-            if state.search.open { ACCENT } else { FAINT },
+            if state.search.open { ACCENT } else { subtle },
             field_bg,
         );
         let text_x = field.x + 9;
@@ -3123,12 +3136,13 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         let row_baseline = l.status.y + l.status.h as i32 / 2 + 5;
         if picker.save {
             let field = l.picker_name_rect();
+            let subtle = subtle_border(p);
             let border = if state.error.is_some() {
                 Color::rgb(170, 52, 52)
             } else if picker.name_focused {
                 ACCENT
             } else {
-                FAINT
+                subtle
             };
             p.rounded_border(
                 field.x,
