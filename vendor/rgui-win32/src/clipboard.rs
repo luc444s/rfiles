@@ -11,6 +11,27 @@ fn to_wide(s: &str) -> Vec<u16> {
 }
 
 impl App {
+    /// Offer plain UTF-8 text on the Windows clipboard.
+    pub fn set_clipboard_text(&mut self, text: &str) -> bool {
+        !text.is_empty() && self.set_clipboard_uri_list(text.as_bytes())
+    }
+
+    /// Read plain UTF-8 text from the Windows clipboard.
+    pub fn clipboard_text(&mut self) -> Option<String> {
+        self.clipboard_uri_list()
+            .map(|bytes| rgui_core::clipboard::decode_text(&bytes))
+    }
+
+    /// Windows has no PRIMARY selection separate from the clipboard.
+    pub fn set_primary_text(&mut self, _text: &str) -> bool {
+        false
+    }
+
+    /// Windows has no PRIMARY selection separate from the clipboard.
+    pub fn primary_text(&mut self) -> Option<String> {
+        None
+    }
+
     /// Offer a `text/uri-list` (or other UTF-8 text) payload on the Windows
     /// clipboard. `data` must already use the requested URI/text format.
     pub fn set_clipboard_uri_list(&mut self, data: &[u8]) -> bool {

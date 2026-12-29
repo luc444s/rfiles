@@ -91,6 +91,7 @@ impl Dispatch<wl_touch::WlTouch, ()> for State {
                 y,
                 ..
             } => {
+                state.last_serial = Some(serial);
                 if state.touch_contact.is_none() {
                     state.touch_contact = Some((id, surface.clone()));
                     state.touch_events.push(TouchEvent::Down {
@@ -113,13 +114,18 @@ impl Dispatch<wl_touch::WlTouch, ()> for State {
                 }
             }
             wl_touch::Event::Up { id, .. } => {
-                if state.touch_contact.as_ref().is_some_and(|(active, _)| *active == id) {
+                if state
+                    .touch_contact
+                    .as_ref()
+                    .is_some_and(|(active, _)| *active == id)
+                {
                     state.touch_contact = None;
                     state.touch_events.push(TouchEvent::Up);
                 }
             }
             wl_touch::Event::Cancel => {
-                if state.touch_contact.take().is_some() {
+                let had_contact = state.touch_contact.take().is_some();
+                if had_contact {
                     state.touch_events.push(TouchEvent::Cancel);
                 }
             }
@@ -138,10 +144,12 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
     ) {
         match event {
             wl_keyboard::Event::Key {
+                serial,
                 key,
                 state: WEnum::Value(key_state),
                 ..
             } => {
+                state.last_serial = Some(serial);
                 let mods = state.modifiers;
                 let locked = state.locked_modifiers;
                 state.keys.push(KeyEvent {
@@ -152,6 +160,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
                     alt: mods & 8 != 0,
                     caps: locked & 2 != 0,
                 });
+            }
+            wl_keyboard::Event::Enter { serial, .. } => {
+                state.last_serial = Some(serial);
             }
             wl_keyboard::Event::Modifiers { mods_depressed, mods_locked, .. } => {
                 state.modifiers = mods_depressed;
@@ -179,6 +190,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 ..
             } => {
                 state.pointer_enter_serial = Some(serial);
+                state.last_serial = Some(serial);
                 if let Some(device) = state.cursor_shape_device.as_ref() {
                     device.set_shape(
                         serial,
@@ -226,19 +238,26 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                 button: 0x110,
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),
                 ..
-            } => state
-                .presses
-                .push((serial, state.pointer.0, state.pointer.1)),
+            } => {
+                state.last_serial = Some(serial);
+                state
+                    .presses
+                    .push((serial, state.pointer.0, state.pointer.1));
+            }
             wl_pointer::Event::Button {
                 button: 0x110,
                 state: WEnum::Value(wl_pointer::ButtonState::Released),
                 ..
             } => state.releases.push(state.pointer),
             wl_pointer::Event::Button {
+                serial,
                 button: 0x111,
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),
                 ..
-            } => state.right_presses.push((state.pointer.0, state.pointer.1)),
+            } => {
+                state.last_serial = Some(serial);
+                state.right_presses.push((state.pointer.0, state.pointer.1));
+            }
             _ => {}
         }
     }
@@ -267,7 +286,12 @@ impl App {
         }
     }
 
-    pub(super) fn touch_position(&self, surface: &wl_surface::WlSurface, x: f64, y: f64) -> Option<(f64, f64)> {
+    pub(super) fn touch_position(
+        &self,
+        surface: &wl_surface::WlSurface,
+        x: f64,
+        y: f64,
+    ) -> Option<(f64, f64)> {
         let origin = if surface == &self.surface {
             (0, 0)
         } else if let Some((_, rect)) = self
@@ -277,7 +301,11 @@ impl App {
             .filter(|(s, _)| s == surface)
         {
             (rect.x, rect.y)
-        } else if let Some(card) = self.solid_cards.iter().find(|card| &card.surface == surface) {
+        } else if let Some(card) = self
+            .solid_cards
+            .iter()
+            .find(|card| &card.surface == surface)
+        {
             (card.rect.x, card.rect.y)
         } else if let Some(rect) = self.solid_cards.iter().find_map(|card| {
             card.corners.iter().enumerate().find_map(|(index, plane)| {
@@ -301,15 +329,13 @@ impl App {
                 .find(|plane| &plane.surface == surface)
             {
                 (plane.bounds.x, plane.bounds.y)
-            } else if let Some(plane) = hybrid
-                .panels
-                .iter()
-                .flatten()
-                .find(|plane| &plane.surface == surface)
-            {
-                (plane.bounds.x, plane.bounds.y)
             } else {
-                return None;
+                let plane = hybrid
+                    .panels
+                    .iter()
+                    .flatten()
+                    .find(|plane| &plane.surface == surface)?;
+                (plane.bounds.x, plane.bounds.y)
             }
         } else {
             return None;
@@ -362,20 +388,19 @@ impl App {
                     ];
                     let count = if drop_fd.is_some() { 3 } else { 2 };
                     // SAFETY: fds is a valid poll array; entries with fd -1 are ignored by poll.
-                    let next_deadline = [
-                        self.wake_deadline,
-                        self.idle_release_deadline,
-                        self.resize.deadline(),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .min();
+                    let next_deadline = [self.wake_deadline, self.idle_release_deadline, self.resize.deadline()]
+                        .into_iter()
+                        .flatten()
+                        .min();
                     let timeout = next_deadline.map_or(-1, |deadline| {
                         let remaining = deadline.saturating_duration_since(Instant::now());
                         if remaining.is_zero() {
                             0
                         } else {
-                            remaining.as_millis().saturating_add(1).min(i32::MAX as u128) as i32
+                            remaining
+                                .as_millis()
+                                .saturating_add(1)
+                                .min(i32::MAX as u128) as i32
                         }
                     });
                     let ready = unsafe { libc::poll(fds.as_mut_ptr(), count, timeout) };
@@ -388,8 +413,7 @@ impl App {
                     }
                     if ready == 0 {
                         let now = Instant::now();
-                        let wake_due =
-                            self.wake_deadline.is_some_and(|deadline| now >= deadline);
+                        let wake_due = self.wake_deadline.is_some_and(|deadline| now >= deadline);
                         if wake_due {
                             self.wake_deadline = None;
                         }
@@ -469,11 +493,7 @@ impl App {
                 );
             }
             if let Some((x, y, accepts)) = self.state.drag_enter_event.take() {
-                on_event(
-                    state,
-                    InputEvent::DragEnter { x, y, accepts },
-                    &mut self,
-                );
+                on_event(state, InputEvent::DragEnter { x, y, accepts }, &mut self);
             }
             if let Some((x, y)) = self.state.drag_move_event.take() {
                 on_event(state, InputEvent::DragMove { x, y }, &mut self);
@@ -617,14 +637,15 @@ impl App {
             std::mem::swap(&mut self.state.touch_events, &mut self.touch_scratch);
             for i in 0..self.touch_scratch.len() {
                 match self.touch_scratch[i].clone() {
-                    TouchEvent::Down { serial, surface, x, y } => {
+                    TouchEvent::Down {
+                        serial,
+                        surface,
+                        x,
+                        y,
+                    } => {
                         if let Some((x, y)) = self.touch_position(&surface, x, y) {
                             if !self.handle_press(serial, x, y) {
-                                on_event(
-                                    state,
-                                    InputEvent::TouchDown { serial, x, y },
-                                    &mut self,
-                                );
+                                on_event(state, InputEvent::TouchDown { serial, x, y }, &mut self);
                             }
                         }
                     }
@@ -705,7 +726,13 @@ impl App {
             std::mem::swap(&mut self.state.presses, &mut self.press_scratch);
             std::mem::swap(&mut self.state.touch_events, &mut self.touch_scratch);
             for i in 0..self.touch_scratch.len() {
-                if let TouchEvent::Down { serial, surface, x, y } = self.touch_scratch[i].clone() {
+                if let TouchEvent::Down {
+                    serial,
+                    surface,
+                    x,
+                    y,
+                } = self.touch_scratch[i].clone()
+                {
                     if let Some((x, y)) = self.touch_position(&surface, x, y) {
                         if !self.handle_press(serial, x, y) {
                             on_click(&mut self, x, y);

@@ -63,36 +63,36 @@ impl App {
         self.close = true;
     }
 
-    /// Ask the window manager to iconify the window (ICCCM IconicState).
+    /// Ask the window manager to iconify this window.
     pub fn minimize(&mut self) {
-        self.send_window_state(self.atoms.wm_change_state, [3, 0, 0, 0, 0]);
+        let message = create::intern(self.conn, "WM_CHANGE_STATE").unwrap_or(0);
+        self.send_window_manager_message(message, [3, 0, 0, 0, 0]);
     }
 
-    /// EWMH toggle both maximized directions in one client message.
+    /// Toggle horizontal and vertical maximization through EWMH.
     pub fn toggle_maximize(&mut self) {
-        self.send_window_state(
-            self.atoms.net_wm_state,
-            [
-                2,
-                self.atoms.net_wm_state_maximized_horz,
-                self.atoms.net_wm_state_maximized_vert,
-                1,
-                0,
-            ],
-        );
+        let message = create::intern(self.conn, "_NET_WM_STATE").unwrap_or(0);
+        let horizontal = create::intern(self.conn, "_NET_WM_STATE_MAXIMIZED_HORZ").unwrap_or(0);
+        let vertical = create::intern(self.conn, "_NET_WM_STATE_MAXIMIZED_VERT").unwrap_or(0);
+        if horizontal == 0 || vertical == 0 {
+            return;
+        }
+        self.send_window_manager_message(message, [2, horizontal, vertical, 1, 0]);
     }
 
-    fn send_window_state(&self, atom: u32, data: [u32; 5]) {
+    fn send_window_manager_message(&self, message: u32, data: [u32; 5]) {
+        if message == 0 {
+            return;
+        }
         let event = xcb_client_message_event_t {
             response_type: XCB_CLIENT_MESSAGE,
             format: 32,
             sequence: 0,
             window: self.window,
-            type_: atom,
+            type_: message,
             data,
         };
         let mask = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
-        // SAFETY: live connection, root window, and 32-byte XCB client message.
         unsafe {
             xcb_send_event(
                 self.conn,

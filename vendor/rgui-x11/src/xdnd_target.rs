@@ -28,9 +28,11 @@ impl App {
         else {
             return false;
         };
-        bytes.chunks_exact(4).any(|chunk| {
-            u32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) == self.atoms.text_uri_list
-        })
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|chunk| u32::from_ne_bytes(*chunk) == self.atoms.text_uri_list)
     }
 
     pub(super) fn xdnd_handle_enter(&mut self, e: &xcb_client_message_event_t) {

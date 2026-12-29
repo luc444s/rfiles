@@ -1,3 +1,4 @@
+pub mod clipboard;
 mod regions;
 mod resize;
 mod scene;

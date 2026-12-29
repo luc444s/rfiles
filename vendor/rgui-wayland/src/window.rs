@@ -136,7 +136,13 @@ impl App {
             }
         }
     }
-    pub(super) fn draw_frame(canvas: &mut Canvas<'_>, width: u32, height: u32, title: &str, region: Rect) {
+    pub(super) fn draw_frame(
+        canvas: &mut Canvas<'_>,
+        width: u32,
+        height: u32,
+        title: &str,
+        region: Rect,
+    ) {
         let bounds = Rect::new(0, 0, width, height);
         canvas.fill(
             Rect::new(0, 0, width, Self::TITLE_HEIGHT.min(height)),
@@ -207,7 +213,12 @@ impl App {
         self.borderless_move_zone =
             zone.filter(|rect| rect.w > 0 && rect.h > 0 && rect.intersect(self.bounds()) == *rect);
     }
-    pub(super) fn new_inner(title: &str, width: u32, height: u32, borderless: bool) -> Result<Self> {
+    pub(super) fn new_inner(
+        title: &str,
+        width: u32,
+        height: u32,
+        borderless: bool,
+    ) -> Result<Self> {
         if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
             return Err("window dimensions must fit positive Wayland coordinates".into());
         }
@@ -254,6 +265,12 @@ impl App {
             state.globals.seat.as_ref(),
         ) {
             state.data_device = Some(manager.get_data_device(seat, &q, ()));
+        }
+        if let (Some(manager), Some(seat)) = (
+            state.globals.primary_selection_manager.as_ref(),
+            state.globals.seat.as_ref(),
+        ) {
+            state.primary_device = Some(manager.get_device(seat, &q, ()));
         }
         let (drop_reader, drop_writer) = UnixStream::pair()?;
         drop_reader.set_nonblocking(true)?;
@@ -339,6 +356,24 @@ impl App {
 impl Drop for App {
     fn drop(&mut self) {
         cleanup_drag_source(&mut self.state);
+        if let Some(ds) = self.state.clipboard_source.take() {
+            ds.source.destroy();
+        }
+        if let Some(offer) = self.state.clipboard_offer.take() {
+            offer.offer.destroy();
+        }
+        if let Some(ds) = self.state.primary_source.take() {
+            ds.source.destroy();
+        }
+        if let Some(offer) = self.state.primary_pending.take() {
+            offer.offer.destroy();
+        }
+        if let Some(offer) = self.state.primary_offer.take() {
+            offer.offer.destroy();
+        }
+        if let Some(device) = self.state.primary_device.take() {
+            device.destroy();
+        }
         if let Some(offer) = self.state.dnd_offer.take() {
             offer.offer.destroy();
         }

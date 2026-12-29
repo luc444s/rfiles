@@ -41,6 +41,12 @@ use wayland_protocols::{
         shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
     },
 };
+use wayland_protocols::wp::primary_selection::zv1::client::{
+    zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
+    zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1,
+    zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1,
+    zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1,
+};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 type CustomPainter<'a> = dyn FnMut(&mut Canvas<'_>, Rect, u32) + 'a;
@@ -56,6 +62,7 @@ struct Globals {
     subcompositor: Option<wl_subcompositor::WlSubcompositor>,
     decoration_manager: Option<ZxdgDecorationManagerV1>,
     data_device_manager: Option<wl_data_device_manager::WlDataDeviceManager>,
+    primary_selection_manager: Option<ZwpPrimarySelectionDeviceManagerV1>,
     cursor_shape_manager: Option<WpCursorShapeManagerV1>,
 }
 #[derive(Clone, Copy)]
@@ -193,6 +200,13 @@ struct State {
     outputs: Vec<OutputState>,
     pointer_left: bool,
     data_device: Option<wl_data_device::WlDataDevice>,
+    last_serial: Option<u32>,
+    clipboard_offer: Option<DropOfferState>,
+    clipboard_source: Option<ClipboardSource>,
+    primary_device: Option<ZwpPrimarySelectionDeviceV1>,
+    primary_pending: Option<PrimaryOfferState>,
+    primary_offer: Option<PrimaryOfferState>,
+    primary_source: Option<PrimarySource>,
     drag_source: Option<DragSourceState>,
     drag_action: Option<wl_data_device_manager::DndAction>,
     source_finished_event: Option<bool>,
@@ -217,6 +231,18 @@ struct DragSourceState {
     source: wl_data_source::WlDataSource,
     payload: Vec<(String, Vec<u8>)>,
     icon: Option<DragIcon>,
+}
+struct ClipboardSource {
+    source: wl_data_source::WlDataSource,
+    bytes: Vec<u8>,
+}
+struct PrimarySource {
+    source: ZwpPrimarySelectionSourceV1,
+    bytes: Vec<u8>,
+}
+struct PrimaryOfferState {
+    offer: ZwpPrimarySelectionOfferV1,
+    mimes: Vec<String>,
 }
 struct DragIcon {
     surface: wl_surface::WlSurface,
@@ -278,6 +304,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 "wl_data_device_manager" => {
                     g.data_device_manager = Some(registry.bind(name, version.min(3), q, ()))
                 }
+                "zwp_primary_selection_device_manager_v1" => {
+                    g.primary_selection_manager = Some(registry.bind(name, version.min(1), q, ()))
+                }
                 "wp_cursor_shape_manager_v1" => {
                     g.cursor_shape_manager = Some(registry.bind(name, version.min(2), q, ()))
                 }
@@ -301,19 +330,17 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
         match event {
             wl_output::Event::Scale { factor } => info.scale = factor.max(1),
             wl_output::Event::Mode {
-                flags,
+                flags: WEnum::Value(flags),
                 width,
                 height,
                 ..
             } => {
-                if let WEnum::Value(flags) = flags {
-                    let dimensions = (width.max(1), height.max(1));
-                    if flags.contains(wl_output::Mode::Current) {
-                        info.current_mode = Some(dimensions);
-                    }
-                    if flags.contains(wl_output::Mode::Preferred) {
-                        info.preferred_mode = Some(dimensions);
-                    }
+                let dimensions = (width.max(1), height.max(1));
+                if flags.contains(wl_output::Mode::Current) {
+                    info.current_mode = Some(dimensions);
+                }
+                if flags.contains(wl_output::Mode::Preferred) {
+                    info.preferred_mode = Some(dimensions);
                 }
             }
             _ => {}
@@ -567,6 +594,7 @@ impl App {
     const RESIZE_GRIP: f64 = 5.0;
 }
 
+mod clipboard;
 mod drag_drop;
 mod input;
 mod resize;

@@ -627,7 +627,7 @@ mod tests {
         // 2x1 image: transparent red on the left, opaque blue on the right.
         let data = [255, 0, 0, 0, 0, 0, 255, 255];
         let image = ImageView::new(&data, 2, 1, PixelFormat::Rgba8888).unwrap();
-        let mut pixels = [0u8; 4 * 1 * 4];
+        let mut pixels = [0u8; 4 * 4];
         let mut canvas = Canvas::new(&mut pixels, 4, 1).unwrap();
         canvas.fill(Rect::new(0, 0, 4, 1), Color::rgb(10, 20, 30));
         canvas.draw_image(image, Rect::new(0, 0, 4, 1), ScaleFilter::Nearest);
@@ -640,7 +640,7 @@ mod tests {
         assert_eq!(px(2), [0, 0, 255, 255]);
         assert_eq!(px(3), [0, 0, 255, 255]);
 
-        let mut blend = [0u8; 2 * 1 * 4];
+        let mut blend = [0u8; 2 * 4];
         let mut canvas = Canvas::new(&mut blend, 2, 1).unwrap();
         canvas.fill(Rect::new(0, 0, 2, 1), Color::rgb(30, 60, 90));
         let alpha = [255u8, 255, 255, 128];
@@ -652,7 +652,7 @@ mod tests {
         assert!(blend[2] > 135 && blend[2] < 150);
         assert_eq!(blend[3], 255);
 
-        let mut smooth = [0u8; 2 * 1 * 4];
+        let mut smooth = [0u8; 2 * 4];
         let mut canvas = Canvas::new(&mut smooth, 2, 1).unwrap();
         canvas.fill(Rect::new(0, 0, 2, 1), Color::rgb(0, 0, 0));
         let ramp = [0, 0, 0, 255, 255, 255, 255, 255];

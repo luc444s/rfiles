@@ -44,7 +44,7 @@ impl App {
         }
         // Keep the vector capacity with the slot and move it out only while
         // painting so the framebuffer and region list can be borrowed at once.
-        let mut pending = std::mem::replace(&mut self.slots[id].pending, Dirty::default());
+        let mut pending = std::mem::take(&mut self.slots[id].pending);
         if !self.slots[id].initialized {
             pending.content(bounds);
         }
@@ -109,7 +109,7 @@ impl App {
         };
         let bounds = self.bounds();
         let layout_invalid = self.dirty.layout_invalid();
-        let mut pending = std::mem::replace(&mut self.slots[id].pending, Dirty::default());
+        let mut pending = std::mem::take(&mut self.slots[id].pending);
         pending.clear();
         for &region in self.dirty.regions() {
             pending.content(region);

@@ -90,6 +90,8 @@ pub struct App {
     ghost_rect: Option<Rect>,
     paint_regions: Vec<Rect>,
     clipboard_data: Option<Vec<u8>>,
+    clipboard_text: Option<String>,
+    primary_text: Option<String>,
     pending_events: Vec<*mut xcb_generic_event_t>,
     xdnd: XdndState,
 }

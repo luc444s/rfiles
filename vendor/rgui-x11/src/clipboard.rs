@@ -1,5 +1,6 @@
-//! X11 CLIPBOARD selection (text/uri-list) support.
+//! X11 CLIPBOARD/PRIMARY selection support (plain text and `text/uri-list`).
 use super::*;
+use rgui_core::clipboard::{MAX_TEXT_BYTES, decode_text};
 
 impl App {
     fn selection_owner(&self, selection: u32) -> u32 {
@@ -34,7 +35,7 @@ impl App {
                 property,
                 0,
                 0,
-                (8 * 1024 * 1024 / 4).max(1),
+                (MAX_TEXT_BYTES / 4).max(1) as u32,
             )
         };
         let reply = unsafe { xcb_get_property_reply(self.conn, cookie, &mut err) };
@@ -90,29 +91,104 @@ impl App {
         }
     }
 
+    fn claim_selection(&self, selection: u32) {
+        unsafe {
+            xcb_set_selection_owner(self.conn, self.window, selection, 0);
+            xcb_flush(self.conn);
+        }
+    }
+
     /// Offer a `text/uri-list` (or other UTF-8 text) payload on CLIPBOARD.
     /// `data` must already use the requested URI/text format.
     pub fn set_clipboard_uri_list(&mut self, data: &[u8]) -> bool {
         if data.is_empty() {
             return false;
         }
+        self.clipboard_text = None;
         self.clipboard_data = Some(data.to_vec());
-        unsafe {
-            xcb_set_selection_owner(self.conn, self.window, self.atoms.clipboard, 0);
-            xcb_flush(self.conn);
+        self.claim_selection(self.atoms.clipboard);
+        true
+    }
+
+    /// Offer plain UTF-8 text on CLIPBOARD. Empty text is rejected; use
+    /// [`App::clear_clipboard`] to release ownership instead.
+    pub fn set_clipboard_text(&mut self, text: &str) -> bool {
+        if text.is_empty() {
+            return false;
         }
+        self.clipboard_data = None;
+        self.clipboard_text = Some(text.to_owned());
+        self.claim_selection(self.atoms.clipboard);
+        true
+    }
+
+    /// Offer plain UTF-8 text on the X11 PRIMARY selection.
+    pub fn set_primary_text(&mut self, text: &str) -> bool {
+        if text.is_empty() {
+            return false;
+        }
+        self.primary_text = Some(text.to_owned());
+        self.claim_selection(self.atoms.primary);
         true
     }
 
     pub fn clear_clipboard(&mut self) {
-        let was_owned = self.clipboard_data.is_some();
+        let was_owned = self.clipboard_data.is_some() || self.clipboard_text.is_some();
         self.clipboard_data = None;
+        self.clipboard_text = None;
         if was_owned {
             unsafe {
                 xcb_set_selection_owner(self.conn, 0, self.atoms.clipboard, 0);
                 xcb_flush(self.conn);
             }
         }
+    }
+
+    fn read_text_selection(&mut self, selection: u32) -> Option<String> {
+        for target in [
+            self.atoms.utf8_string,
+            self.atoms.text_plain_utf8,
+            self.atoms.text_plain,
+            XCB_ATOM_STRING,
+        ] {
+            if let Some(bytes) = self.read_selection_sync(
+                selection,
+                target,
+                self.atoms.selection_property,
+            ) {
+                return Some(decode_text(&bytes));
+            }
+        }
+        None
+    }
+
+    /// Read plain UTF-8 text from the X11 CLIPBOARD selection. If this
+    /// process owns the selection, its local text is returned directly.
+    pub fn clipboard_text(&mut self) -> Option<String> {
+        let owner = self.selection_owner(self.atoms.clipboard);
+        if owner == 0 {
+            return None;
+        }
+        if owner == self.window {
+            return self.clipboard_text.clone().or_else(|| {
+                self.clipboard_data
+                    .as_deref()
+                    .map(decode_text)
+            });
+        }
+        self.read_text_selection(self.atoms.clipboard)
+    }
+
+    /// Read plain UTF-8 text from the X11 PRIMARY selection.
+    pub fn primary_text(&mut self) -> Option<String> {
+        let owner = self.selection_owner(self.atoms.primary);
+        if owner == 0 {
+            return None;
+        }
+        if owner == self.window {
+            return self.primary_text.clone();
+        }
+        self.read_text_selection(self.atoms.primary)
     }
 
     /// Read URI list data from the X11 CLIPBOARD selection. If this process
@@ -123,7 +199,11 @@ impl App {
             return None;
         }
         if owner == self.window {
-            return self.clipboard_data.clone();
+            return self.clipboard_data.clone().or_else(|| {
+                self.clipboard_text
+                    .as_ref()
+                    .map(|text| text.as_bytes().to_vec())
+            });
         }
         for target in [self.atoms.text_uri_list, self.atoms.utf8_string] {
             if let Some(bytes) = self.read_selection_sync(
@@ -206,71 +286,117 @@ impl App {
         }
     }
 
+    fn serve_selection(
+        &self,
+        e: &xcb_selection_request_event_t,
+        property: u32,
+        data: &[u8],
+        uri_list: bool,
+    ) {
+        let mut served = true;
+        let mut reply_property = property;
+        if e.target == self.atoms.targets {
+            let mut targets = vec![self.atoms.targets];
+            if uri_list {
+                targets.push(self.atoms.text_uri_list);
+            }
+            targets.extend([
+                self.atoms.utf8_string,
+                self.atoms.text_plain_utf8,
+                self.atoms.text_plain,
+                XCB_ATOM_STRING,
+            ]);
+            let mut bytes = Vec::with_capacity(targets.len() * 4);
+            for atom in targets {
+                bytes.extend_from_slice(&atom.to_ne_bytes());
+            }
+            self.write_property(e.requestor, property, XCB_ATOM_ATOM, 32, &bytes);
+        } else if matches!(
+            e.target,
+            target if (uri_list && target == self.atoms.text_uri_list)
+                || target == self.atoms.utf8_string
+                || target == self.atoms.text_plain_utf8
+                || target == self.atoms.text_plain
+                || target == XCB_ATOM_STRING
+        ) {
+            let type_ = if e.target == XCB_ATOM_STRING {
+                self.atoms.utf8_string
+            } else {
+                e.target
+            };
+            self.write_property(e.requestor, property, type_, 8, data);
+        } else {
+            served = false;
+        }
+        if !served {
+            reply_property = 0;
+        }
+        let notify = xcb_selection_notify_event_t {
+            response_type: XCB_SELECTION_NOTIFY,
+            pad0: 0,
+            sequence: 0,
+            time: e.time,
+            requestor: e.requestor,
+            selection: e.selection,
+            target: e.target,
+            property: reply_property,
+        };
+        unsafe {
+            xcb_send_event(
+                self.conn,
+                0,
+                e.requestor,
+                0,
+                &notify as *const xcb_selection_notify_event_t as *const libc::c_char,
+            );
+            xcb_flush(self.conn);
+        }
+    }
+
     pub(super) fn handle_selection_request(&mut self, e: &xcb_selection_request_event_t) {
         let property = if e.property != 0 {
             e.property
         } else {
             e.target
         };
-        if e.selection == self.atoms.clipboard {
-            let mut served = true;
-            let mut reply_property = property;
-            if e.target == self.atoms.targets {
-                let targets = [
-                    self.atoms.targets,
-                    self.atoms.text_uri_list,
-                    self.atoms.utf8_string,
-                    self.atoms.text_plain_utf8,
-                    XCB_ATOM_STRING,
-                ];
-                let mut bytes = Vec::with_capacity(targets.len() * 4);
-                for atom in targets {
-                    bytes.extend_from_slice(&atom.to_ne_bytes());
-                }
-                self.write_property(e.requestor, property, XCB_ATOM_ATOM, 32, &bytes);
-            } else if matches!(
-                e.target,
-                target if target == self.atoms.text_uri_list
-                    || target == self.atoms.utf8_string
-                    || target == self.atoms.text_plain_utf8
-                    || target == XCB_ATOM_STRING
-            ) {
-                if let Some(data) = self.clipboard_data.as_deref() {
-                    let type_ = if e.target == XCB_ATOM_STRING {
-                        self.atoms.utf8_string
-                    } else {
-                        e.target
-                    };
-                    self.write_property(e.requestor, property, type_, 8, data);
-                } else {
-                    served = false;
-                }
+        if e.selection == self.atoms.clipboard || e.selection == self.atoms.primary {
+            let primary = e.selection == self.atoms.primary;
+            let text = if primary {
+                self.primary_text.as_deref()
             } else {
-                served = false;
-            }
-            if !served {
-                reply_property = 0;
-            }
-            let notify = xcb_selection_notify_event_t {
-                response_type: XCB_SELECTION_NOTIFY,
-                pad0: 0,
-                sequence: 0,
-                time: e.time,
-                requestor: e.requestor,
-                selection: e.selection,
-                target: e.target,
-                property: reply_property,
+                self.clipboard_text.as_deref()
             };
-            unsafe {
-                xcb_send_event(
-                    self.conn,
-                    0,
-                    e.requestor,
-                    0,
-                    &notify as *const xcb_selection_notify_event_t as *const libc::c_char,
-                );
-                xcb_flush(self.conn);
-            }
+            let payload = match (text, primary) {
+                (Some(text), _) => Some((text.as_bytes(), false)),
+                (None, false) => self.clipboard_data.as_deref().map(|data| (data, true)),
+                (None, true) => None,
+            };
+            let Some((data, uri_list)) = payload else {
+                // Still send a refusal SelectionNotify so the requester does
+                // not wait for its timeout.
+                let notify = xcb_selection_notify_event_t {
+                    response_type: XCB_SELECTION_NOTIFY,
+                    pad0: 0,
+                    sequence: 0,
+                    time: e.time,
+                    requestor: e.requestor,
+                    selection: e.selection,
+                    target: e.target,
+                    property: 0,
+                };
+                unsafe {
+                    xcb_send_event(
+                        self.conn,
+                        0,
+                        e.requestor,
+                        0,
+                        &notify as *const xcb_selection_notify_event_t as *const libc::c_char,
+                    );
+                    xcb_flush(self.conn);
+                }
+                return;
+            };
+            self.serve_selection(e, property, data, uri_list);
             return;
         }
         if e.selection == self.atoms.xdnd_selection {
@@ -279,8 +405,11 @@ impl App {
     }
 
     pub(super) fn handle_selection_clear(&mut self, e: &xcb_selection_clear_event_t) {
-        if e.selection == self.atoms.clipboard && e.owner == self.window {
+        if e.owner == self.window && e.selection == self.atoms.clipboard {
             self.clipboard_data = None;
+            self.clipboard_text = None;
+        } else if e.owner == self.window && e.selection == self.atoms.primary {
+            self.primary_text = None;
         }
     }
 

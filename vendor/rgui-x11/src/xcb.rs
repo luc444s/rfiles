@@ -322,6 +322,7 @@ pub struct xcb_client_message_event_t {
     pub data: [u32; 5],
 }
 
+pub const XCB_ATOM_PRIMARY: xcb_atom_t = 1;
 pub const XCB_ATOM_STRING: xcb_atom_t = 31;
 pub const XCB_ATOM_CARDINAL: xcb_atom_t = 6;
 pub const XCB_ATOM_WM_NAME: xcb_atom_t = 39;
