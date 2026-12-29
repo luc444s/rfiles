@@ -214,7 +214,21 @@ fn icon_pack_dir(os: &str, get_env: &dyn Fn(&str) -> Option<String>) -> Result<P
     Ok(user_data_home(os, get_env)?.join("rgui").join("icon-packs"))
 }
 
-fn install_desktop_integration(root: &Path, os: &str, dry_run: bool) -> Result<(), String> {
+fn desktop_exec_arg(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if raw.contains(' ') || raw.contains('\t') || raw.contains('"') || raw.contains('\\') {
+        format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        raw.into_owned()
+    }
+}
+
+fn install_desktop_integration(
+    root: &Path,
+    bin: Option<&Path>,
+    os: &str,
+    dry_run: bool,
+) -> Result<(), String> {
     if os == "windows" {
         return Ok(());
     }
@@ -226,8 +240,17 @@ fn install_desktop_integration(root: &Path, os: &str, dry_run: bool) -> Result<(
         .join("scalable")
         .join("apps")
         .join("rfiles.svg");
-    let desktop = fs::read(root.join("assets").join("rfiles.desktop"))
-        .map_err(|error| format!("cannot read assets/rfiles.desktop: {error}"))?;
+    let mut desktop = String::from_utf8(
+        fs::read(root.join("assets").join("rfiles.desktop"))
+            .map_err(|error| format!("cannot read assets/rfiles.desktop: {error}"))?,
+    )
+    .map_err(|error| format!("invalid assets/rfiles.desktop: {error}"))?;
+    if let Some(bin) = bin {
+        desktop = desktop.replace(
+            "Exec=rfiles %U",
+            &format!("Exec={} %U", desktop_exec_arg(bin)),
+        );
+    }
     let icon = fs::read(root.join("assets").join("logo.svg"))
         .map_err(|error| format!("cannot read assets/logo.svg: {error}"))?;
     if dry_run {
@@ -243,7 +266,7 @@ fn install_desktop_integration(root: &Path, os: &str, dry_run: bool) -> Result<(
         fs::create_dir_all(parent)
             .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
     }
-    fs::write(&desktop_target, desktop)
+    fs::write(&desktop_target, desktop.as_bytes())
         .map_err(|error| format!("cannot write {}: {error}", desktop_target.display()))?;
     fs::write(&icon_target, icon)
         .map_err(|error| format!("cannot write {}: {error}", icon_target.display()))?;
@@ -476,9 +499,10 @@ fn run() -> Result<(), (String, i32)> {
         install_bundled_packs(&root, os, options.dry_run).map_err(|error| (error, 1))?;
     }
     if !options.pack_only {
-        install_desktop_integration(&root, os, options.dry_run)
+        let bin = installed_bin_path();
+        install_desktop_integration(&root, bin.as_deref(), os, options.dry_run)
             .map_err(|error| (error, 1))?;
-        if let Some(bin) = installed_bin_path() {
+        if let Some(bin) = bin {
             install_portal_integration(&root, &bin, os, options.dry_run)
                 .map_err(|error| (error, 1))?;
         }

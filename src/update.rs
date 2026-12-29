@@ -248,7 +248,19 @@ fn update_desktop_integration(source: &Path, dry_run: bool) -> Result<(), String
             println!("update: project icon -> {}", icon_target.display());
             return Ok(());
         }
-        let desktop = fs::read(&desktop_source).map_err(|error| error.to_string())?;
+        let mut desktop = fs::read_to_string(&desktop_source).map_err(|error| error.to_string())?;
+        if let Some(bin) = installed_bin_path()
+            .filter(|path| path.is_file())
+            .or_else(|| env::current_exe().ok())
+        {
+            let raw = bin.to_string_lossy();
+            let arg = if raw.contains(' ') || raw.contains('\t') || raw.contains('"') || raw.contains('\\') {
+                format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\""))
+            } else {
+                raw.into_owned()
+            };
+            desktop = desktop.replace("Exec=rfiles %U", &format!("Exec={arg} %U"));
+        }
         let icon = fs::read(&icon_source).map_err(|error| error.to_string())?;
         if let Some(parent) = desktop_target.parent() {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -256,7 +268,7 @@ fn update_desktop_integration(source: &Path, dry_run: bool) -> Result<(), String
         if let Some(parent) = icon_target.parent() {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
-        fs::write(&desktop_target, desktop).map_err(|error| error.to_string())?;
+        fs::write(&desktop_target, desktop.as_bytes()).map_err(|error| error.to_string())?;
         fs::write(&icon_target, icon).map_err(|error| error.to_string())?;
         println!("update: updated desktop entry and project icon");
         Ok(())
