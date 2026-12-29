@@ -793,7 +793,11 @@ fn draw_flat_settings_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, color: Color
 }
 
 fn subtle_border(p: &Painter<'_, '_>) -> Color {
-    p.palette.border
+    let border = p.palette.border;
+    let lift = |value: u8| -> u8 {
+        (u16::from(value) + (255 - u16::from(value)) / 10) as u8
+    };
+    Color::rgb(lift(border.r), lift(border.g), lift(border.b))
 }
 
 pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Rect, scale: u32) {
