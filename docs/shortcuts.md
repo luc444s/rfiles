@@ -25,4 +25,5 @@ Estado: implementados en rfiles. Lista mínima, sin edición inline.
 | Flechas / `PageUp` / `PageDown` / `Home` / `End` | Mover cursor; con `Shift`, extender selección |
 | `Espacio` | Alternar selección del cursor |
 | `Ctrl+F` | Abrir/enfocar la búsqueda (barra junto a la ruta) |
+| `Ctrl+P` | Abrir el buscador universal (modal centrado, fuzzy, en todos los discos) |
 | `Esc` | Limpiar selección, cerrar búsqueda, cerrar menú/diálogo o cancelar el selector de archivos |

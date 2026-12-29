@@ -6,6 +6,7 @@ use rfiles::rsearch;
 use crate::state::*;
 use crate::view::{self, ViewMode};
 use crate::gui::App;
+use rgui_core::Rect;
 use std::{
     path::PathBuf,
     sync::{
@@ -13,6 +14,32 @@ use std::{
         Arc,
     },
 };
+
+pub(crate) const UNIVERSAL_ROW_H: i32 = 32;
+
+pub(crate) fn universal_rect(layout: &Layout) -> Rect {
+    let w = 640.min((layout.width - 32).max(220));
+    let h = 420.min((layout.height - 32).max(160));
+    Rect::new(
+        (layout.width - w) / 2,
+        ((layout.height - h) / 2).max(0),
+        w as u32,
+        h as u32,
+    )
+}
+
+pub(crate) fn universal_input_rect(modal: Rect) -> Rect {
+    Rect::new(modal.x + 12, modal.y + 12, (modal.w as i32 - 24).max(1) as u32, 36)
+}
+
+pub(crate) fn universal_rows_rect(modal: Rect) -> Rect {
+    Rect::new(
+        modal.x + 8,
+        modal.y + 58,
+        (modal.w as i32 - 16).max(1) as u32,
+        (modal.h as i32 - 58 - 24).max(0) as u32,
+    )
+}
 
 impl Files {
     fn cancel_search_job(&mut self) {
@@ -37,6 +64,9 @@ impl Files {
     }
 
     pub(crate) fn open_search(&mut self, app: &mut App) {
+        if self.search.universal {
+            self.close_universal_search(app);
+        }
         if self.search.open {
             app.request_repaint(self.layout.top);
             return;
@@ -66,6 +96,9 @@ impl Files {
         }
         self.cancel_search_job();
         self.search.open = false;
+        self.search.universal = false;
+        self.search.universal_selected = 0;
+        self.search.universal_scroll = 0;
         self.layout.set_search_open(false);
         self.search.query = String::new();
         self.search.error = None;
@@ -98,7 +131,12 @@ impl Files {
     }
 
     pub(crate) fn search_query_changed(&mut self, app: &mut App) {
-        self.clear_search_selection();
+        if self.search.universal {
+            self.search.universal_selected = 0;
+            self.search.universal_scroll = 0;
+        } else {
+            self.clear_search_selection();
+        }
         self.search.error = None;
         self.search.matcher.set_query(&self.search.query);
         if self.search.query.is_empty() {
@@ -110,10 +148,13 @@ impl Files {
         self.sync_thumbnails(app);
         self.repaint_search(app);
         app.request_repaint(view::viewport(&self.layout, self.active_view_mode()));
+        if self.search.universal {
+            app.request_overlay_repaint();
+        }
     }
 
     fn search_roots(&self) -> Vec<PathBuf> {
-        if !self.this_pc_view() {
+        if !self.search.universal && !self.this_pc_view() {
             return self.current.clone().into_iter().collect();
         }
         let mut roots = Vec::new();
@@ -151,7 +192,7 @@ impl Files {
         let roots = self.search_roots();
         if roots.is_empty() {
             self.search.searching = false;
-            self.search.error = Some(if self.this_pc_view() {
+            self.search.error = Some(if self.search.universal || self.this_pc_view() {
                 "No partitions to search".into()
             } else {
                 "No folder to search".into()
@@ -283,10 +324,18 @@ impl Files {
             self.search.searching = false;
             self.search.recursive.query = result.query;
             self.search.recursive.show_hidden = self.show_hidden;
-            self.clear_search_selection();
+            if self.search.universal {
+                self.search.universal_selected = 0;
+                self.search.universal_scroll = 0;
+            } else {
+                self.clear_search_selection();
+            }
         }
         self.repaint_search(app);
         app.request_repaint(view::viewport(&self.layout, self.active_view_mode()));
+        if self.search.universal {
+            app.request_overlay_repaint();
+        }
     }
 
     /// Called after the current directory is reloaded or navigated while the
@@ -485,7 +534,7 @@ impl Files {
     // ----- Virtual view helpers shared by normal list and search results -----
 
     pub(crate) fn recursive_search_active(&self) -> bool {
-        self.search.open && !self.search.query.is_empty()
+        self.search.open && !self.search.universal && !self.search.query.is_empty()
     }
 
     pub(crate) fn view_len(&self) -> usize {
@@ -552,5 +601,187 @@ impl Files {
             }
         }
         false
+    }
+
+    // ----- Universal Ctrl+P modal search across all roots -----
+
+    fn universal_visible_rows(&self) -> usize {
+        let modal = universal_rect(&self.layout);
+        let rows = universal_rows_rect(modal);
+        ((rows.h as i32) / UNIVERSAL_ROW_H).max(1) as usize
+    }
+
+    fn universal_move_selection(&mut self, delta: i32) {
+        let len = self.search.recursive.ranked.len();
+        if len == 0 {
+            self.search.universal_selected = 0;
+            self.search.universal_scroll = 0;
+            return;
+        }
+        let current = self.search.universal_selected.min(len - 1) as i32;
+        let next = (current + delta).clamp(0, len as i32 - 1) as usize;
+        self.search.universal_selected = next;
+        let visible = self.universal_visible_rows();
+        if next < self.search.universal_scroll {
+            self.search.universal_scroll = next;
+        } else if next >= self.search.universal_scroll + visible {
+            self.search.universal_scroll = next + 1 - visible;
+        }
+    }
+
+    pub(crate) fn open_universal_search(&mut self, app: &mut App) {
+        if self.settings.is_some() || self.dialog.is_some() || self.menu.is_some() {
+            return;
+        }
+        if self.search.open && !self.search.universal {
+            self.close_search(app);
+        }
+        self.cancel_search_job();
+        self.search.open = true;
+        self.search.universal = true;
+        self.search.universal_selected = 0;
+        self.search.universal_scroll = 0;
+        self.search.query.clear();
+        self.search.error = None;
+        self.search.searching = false;
+        self.search.recursive = RecursiveSearch::default();
+        self.search.matcher = rsearch::FuzzyMatcher::new();
+        self.search_highlight.clear();
+        self.sync_overlay(app);
+        app.request_overlay_repaint();
+    }
+
+    pub(crate) fn close_universal_search(&mut self, app: &mut App) {
+        if !self.search.universal {
+            return;
+        }
+        self.cancel_search_job();
+        self.search.open = false;
+        self.search.universal = false;
+        self.search.universal_selected = 0;
+        self.search.universal_scroll = 0;
+        self.search.query.clear();
+        self.search.error = None;
+        self.search.searching = false;
+        self.search.recursive = RecursiveSearch::default();
+        self.search.matcher = rsearch::FuzzyMatcher::new();
+        self.search_highlight.clear();
+        self.overlay_rect = None;
+        app.set_overlay(None);
+        app.request_overlay_repaint();
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.status);
+    }
+
+    fn open_universal_result(&mut self, app: &mut App, row: usize) {
+        let Some((corpus, source)) = self.search.recursive.match_row(row) else {
+            return;
+        };
+        let Some(path) = corpus.path(source) else {
+            return;
+        };
+        let is_dir = corpus.is_dir(source);
+        let name = corpus
+            .file_name(source)
+            .map(|name| name.to_string_lossy().into_owned())
+            .or_else(|| corpus.display(source).map(str::to_owned))
+            .unwrap_or_else(|| path.display().to_string());
+        self.close_universal_search(app);
+        if is_dir {
+            self.navigate(app, path, Action::Normal);
+        } else {
+            match crate::files::open_with_default(&path) {
+                Ok(()) => {
+                    self.error = None;
+                    self.notice = Some(format!("Opened {name}"));
+                }
+                Err(error) => {
+                    self.error = Some(format!("Cannot open {name}: {error}"));
+                    self.notice = None;
+                }
+            }
+            app.request_repaint(self.layout.status);
+        }
+    }
+
+    pub(crate) fn handle_universal_click(&mut self, app: &mut App, x: f64, y: f64) {
+        let modal = universal_rect(&self.layout);
+        if !modal.contains(x, y) {
+            self.close_universal_search(app);
+            return;
+        }
+        let rows = universal_rows_rect(modal);
+        if rows.contains(x, y) {
+            let row = self.search.universal_scroll + ((y as i32 - rows.y) / UNIVERSAL_ROW_H).max(0) as usize;
+            if row < self.search.recursive.ranked.len() {
+                self.search.universal_selected = row;
+                self.open_universal_result(app, row);
+            }
+        }
+        app.request_overlay_repaint();
+    }
+
+    pub(crate) fn handle_universal_key(
+        &mut self,
+        app: &mut App,
+        code: u32,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+    ) {
+        match code {
+            1 => self.close_universal_search(app),
+            103 if !ctrl && !alt => self.universal_move_selection(-1),
+            108 if !ctrl && !alt => self.universal_move_selection(1),
+            104 if !ctrl && !alt => self.universal_move_selection(-(self.universal_visible_rows() as i32)),
+            109 if !ctrl && !alt => self.universal_move_selection(self.universal_visible_rows() as i32),
+            28 | 96 => {
+                if self.search.universal_selected < self.search.recursive.ranked.len() {
+                    let row = self.search.universal_selected;
+                    self.open_universal_result(app, row);
+                }
+            }
+            14 if !ctrl && !alt => {
+                if self.search.query.pop().is_some() {
+                    self.search_query_changed(app);
+                }
+            }
+            22 if ctrl => {
+                if !self.search.query.is_empty() {
+                    self.search.query.clear();
+                    self.search_query_changed(app);
+                }
+            }
+            _ if !ctrl && !alt => {
+                if let Some(ch) = self.text_char(code, shift) {
+                    self.search.query.push(ch);
+                    self.search_query_changed(app);
+                }
+            }
+            _ => {}
+        }
+        app.request_overlay_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn universal_modal_geometry_fits_inside_small_and_normal_windows() {
+        for (w, h) in [(320, 200), (760, 500), (1600, 1000)] {
+            let layout = Layout::new(w, h, 0);
+            let modal = universal_rect(&layout);
+            assert!(modal.x >= 0 && modal.y >= 0);
+            assert!(modal.x + modal.w as i32 <= w as i32);
+            assert!(modal.y + modal.h as i32 <= h as i32);
+            let input = universal_input_rect(modal);
+            let rows = universal_rows_rect(modal);
+            assert!(input.x >= modal.x && input.x + input.w as i32 <= modal.x + modal.w as i32);
+            assert!(rows.y > input.y + input.h as i32);
+            assert!(rows.x >= modal.x && rows.x + rows.w as i32 <= modal.x + modal.w as i32);
+            assert!(rows.y + rows.h as i32 <= modal.y + modal.h as i32);
+        }
     }
 }

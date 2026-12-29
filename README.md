@@ -27,7 +27,9 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux (Wayland an
   [rsearch](https://github.com/luc444s/rsearch) crate in a responsive bar next
   to the path field (`Ctrl+F`): empty query lists the current directory, first
   typed character starts a cancellable recursive scan in one short-lived worker
-  thread, with match highlighting and result count.
+  thread, with match highlighting and result count. `Ctrl+P` opens a centered
+  universal search modal across all drives with fuzzy matching, keyboard
+  navigation and direct open on click/Enter.
 - Internal drag-and-drop with ghost icon, drop onto folders or sidebar places,
   `Ctrl` to copy, multi-selection support.
 - Wayland drag-and-drop (`wl_data_device`) with `text/uri-list` both as source

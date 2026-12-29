@@ -154,6 +154,9 @@ impl Default for RecursiveSearch {
 
 pub(crate) struct SearchState {
     pub(crate) open: bool,
+    pub(crate) universal: bool,
+    pub(crate) universal_selected: usize,
+    pub(crate) universal_scroll: usize,
     pub(crate) query: String,
     pub(crate) recursive: RecursiveSearch,
     pub(crate) matcher: FuzzyMatcher,
@@ -165,6 +168,9 @@ impl Default for SearchState {
     fn default() -> Self {
         Self {
             open: false,
+            universal: false,
+            universal_selected: 0,
+            universal_scroll: 0,
             query: String::new(),
             recursive: RecursiveSearch::default(),
             matcher: FuzzyMatcher::new(),

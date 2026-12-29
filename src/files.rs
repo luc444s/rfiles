@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn open_with_default(path: &Path) -> std::io::Result<()> {
+pub(crate) fn open_with_default(path: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     let command = {
         let mut command = Command::new("cmd");
@@ -155,6 +155,8 @@ impl Files {
     pub(crate) fn sync_overlay(&mut self, app: &mut App) {
         let rect = if self.settings.is_some() {
             crate::settings::overlay_rect(&self.layout, self.settings.as_ref())
+        } else if self.search.open && self.search.universal {
+            Some(crate::search::universal_rect(&self.layout))
         } else if let Some(menu) = &self.menu {
             let (main, sub) = menu_rects(menu, &self.layout);
             Some(sub.map_or(main, |sub| main.union(sub)))
@@ -1110,7 +1112,7 @@ impl Files {
         self.restore_this_pc(app);
         self.invalidate_thumbnails(true);
     }
-    fn navigate(&mut self, app: &mut App, path: PathBuf, action: Action) {
+    pub(crate) fn navigate(&mut self, app: &mut App, path: PathBuf, action: Action) {
         self.editing = false;
         self.inline_edit = None;
         if is_this_pc_path(&path) {
@@ -2364,7 +2366,7 @@ impl Files {
         self.request_drag_repaint(app);
     }
     pub(crate) fn handle_right_click(&mut self, app: &mut App, x: f64, y: f64) {
-        if self.dialog.is_some() || self.settings.is_some() {
+        if self.dialog.is_some() || self.settings.is_some() || self.search.universal {
             return;
         }
         let header_columns = self.active_view_mode() == ViewMode::List
@@ -2860,6 +2862,10 @@ impl Files {
             self.handle_menu_click(app, x, y);
             return;
         }
+        if self.search.open && self.search.universal {
+            self.handle_universal_click(app, x, y);
+            return;
+        }
         if self.handle_picker_click(app, x, y) {
             return;
         }
@@ -3333,6 +3339,10 @@ impl Files {
             self.handle_menu_key(app, code);
             return;
         }
+        if self.search.open && self.search.universal {
+            self.handle_universal_key(app, code, ctrl, shift, alt);
+            return;
+        }
         if self.picker.as_ref().is_some_and(|picker| picker.save && picker.name_focused)
             && self.handle_picker_name_key(app, code, ctrl, shift, alt)
         {
@@ -3364,6 +3374,10 @@ impl Files {
         }
         if ctrl && !alt && code == 33 {
             self.open_search(app); // Ctrl+F
+            return;
+        }
+        if ctrl && !shift && !alt && code == 25 {
+            self.open_universal_search(app); // Ctrl+P
             return;
         }
         if self.search.open && !self.editing {
@@ -4060,6 +4074,9 @@ impl Files {
         self.scrollbar_visible_until = None;
         self.arm_key_wake(app);
         self.touch = None;
+        if self.search.universal {
+            self.close_universal_search(app);
+        }
         self.close_popups(app);
         self.drag = None;
         self.clear_ghost(app);
