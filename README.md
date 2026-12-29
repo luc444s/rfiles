@@ -83,8 +83,12 @@ Requires Rust (edition 2021). Install with the one-run Rust installer, which
 detects Linux Wayland/X11 or Windows and builds the matching backend:
 
 ```sh
-# Works on Linux and Windows; detects the platform/backend automatically
+# Works on Linux and Windows; detects the platform/backend automatically.
+# It also installs the bundled RFiles RPACK icon pack for the current user.
 cargo install-rfiles
+
+# Install only the bundled RFiles RPACK icon pack
+cargo install-rfiles-pack
 
 # Same without the cargo alias
 cargo run --release --manifest-path tools/installer/Cargo.toml
@@ -121,7 +125,11 @@ The required rGUI library crates are vendored under `vendor/` so the repository
 builds standalone. To publish changes in both independent repositories, keep
 `rfiles` and `rGUI` as siblings and run `./scripts/sync-rgui.sh "commit message"`.
 The native SVG icon compiler is `vendor/rgui-iconc`; it originates in rGUI.
-An opt-in beta RPACK v2 pack preview (archive import is still pending) is documented in
+The bundled **RFiles** RPACK v2 icon pack (source in `themes/rfiles-icons/`,
+compiled as `themes/rfiles.rpack`, 24 icons) is installed by
+`cargo install-rfiles` or `cargo install-rfiles-pack`; select it in Settings →
+Appearance → Icon pack or with `:icons use RFiles`. The opt-in beta RPACK v2
+preview and archive import are documented in
 [`docs/icon-themes.md`](docs/icon-themes.md); native icons remain the default.
 It synchronizes source files, commits only the shared source in each repository,
 and pushes both. If the same file was changed differently in both repositories,

@@ -1,7 +1,19 @@
 # Iconos externos en rfiles — beta opt-in
 
 **Estado: beta opt-in.** El comportamiento predeterminado **no cambia**: rfiles usa los iconos nativos.
-Para probar un paquete RPACK v2:
+El primer paquete incluido es **RFiles** (`themes/rfiles.rpack`, 24 iconos,
+fuente en `themes/rfiles-icons/`). Se instala en el directorio de paquetes del
+usuario con:
+
+```sh
+cargo install-rfiles-pack
+```
+
+`cargo install-rfiles` también lo instala junto con el binario; `--no-pack`
+lo omite. Luego se puede elegir en Settings → Appearance → Icon pack o con
+`:icons use RFiles`.
+
+Para probar un paquete RPACK v2 directamente sin instalarlo:
 
 ```sh
 RFILES_ICON_PACK=/ruta/al/archivo/icons.rpack rfiles
@@ -26,7 +38,15 @@ aplica inmediatamente. La eliminación se niega si el directorio contiene
 archivos inesperados.
 La importación con `rgui-iconc import` admite directorios y archivos ZIP,
 tar, tar.gz y tar.xz; sigue `Inherits` entre temas hermanos del bundle y
-respeta aliases simbólicos contenidos en el tema.
+respeta aliases simbólicos contenidos en el tema. El paquete RFiles incluido
+se regenera con el compilador nativo:
+
+```sh
+cargo run --release --manifest-path vendor/rgui-iconc/Cargo.toml --bin rgui-iconc -- \
+  compile themes/rfiles-icons --license LICENSE --license-id MIT \
+  --title "RFiles Icons" --size 48 --scale 1 --current-color '#58a6e0' \
+  -o themes/rfiles.rpack
+```
 
 Settings muestra los paquetes instalados al abrirse en un desplegable y permite
 elegir **Native** o uno de ellos. La elección
