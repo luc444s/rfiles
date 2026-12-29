@@ -694,7 +694,11 @@ impl Files {
             }
             SettingsSection::Update => {
                 if hit(updates::update_button_rect(rect)) {
-                    self.trigger_update_check(app);
+                    if matches!(&self.update_status, crate::update::UpdateStatus::Available { .. }) {
+                        self.trigger_update_now(app);
+                    } else {
+                        self.trigger_update_check(app);
+                    }
                 }
             }
             SettingsSection::Window => {

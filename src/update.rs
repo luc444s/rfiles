@@ -136,8 +136,58 @@ fn is_git_checkout(path: &Path) -> bool {
     path.join(".git").exists()
 }
 
+fn find_cargo() -> Result<PathBuf, String> {
+    let name = if cfg!(windows) { "cargo.exe" } else { "cargo" };
+    if let Some(cargo) = env::var_os("CARGO") {
+        let path = PathBuf::from(cargo);
+        if path.is_file() {
+            return Ok(path);
+        }
+    }
+    if let Some(path) = env::var_os("PATH") {
+        for dir in env::split_paths(&path) {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+    }
+    let mut dirs = Vec::new();
+    if let Some(home) = env::var_os("CARGO_HOME") {
+        dirs.push(PathBuf::from(home).join("bin"));
+    }
+    if let Some(home) = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")) {
+        dirs.push(PathBuf::from(home).join(".cargo").join("bin"));
+    }
+    dirs.push(PathBuf::from("/usr/local/cargo/bin"));
+    dirs.push(PathBuf::from("/usr/local/bin"));
+    dirs.push(PathBuf::from("/usr/bin"));
+    for dir in dirs {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+    Err("cargo was not found in PATH or standard Cargo locations".into())
+}
+
+fn cargo_command() -> Result<Command, String> {
+    let cargo = find_cargo()?;
+    let mut command = Command::new(&cargo);
+    if let Some(dir) = cargo.parent() {
+        let mut paths = vec![dir.to_path_buf()];
+        if let Some(existing) = env::var_os("PATH") {
+            paths.extend(env::split_paths(&existing));
+        }
+        if let Ok(joined) = env::join_paths(paths) {
+            command.env("PATH", joined);
+        }
+    }
+    Ok(command)
+}
+
 fn install_binary(source: &Path, backend: Backend, dry_run: bool) -> Result<(), String> {
-    let mut command = Command::new("cargo");
+    let mut command = cargo_command()?;
     command
         .arg("install")
         .arg("--path")
@@ -413,7 +463,8 @@ pub(crate) enum UpdateStatus {
     Available { current: String, latest: String },
     Updating { latest: String, message: String },
     Updated { latest: String },
-    Error(String),
+    CheckError(String),
+    UpdateError(String),
 }
 
 impl Default for UpdateStatus {
@@ -512,7 +563,7 @@ fn perform_update_gui(progress: &mut dyn FnMut(&str)) -> Result<String, String> 
         run_quiet(&mut pull, "git pull")?;
     }
     progress("Building and installing rfiles...");
-    let mut cargo = Command::new("cargo");
+    let mut cargo = cargo_command()?;
     cargo
         .arg("install")
         .arg("--path")
@@ -551,7 +602,7 @@ fn notify(sender: &Sender<UpdateEvent>, wake: &crate::wake::WakeWriter, status: 
     let _ = (&*wake).write(&[1]);
 }
 
-pub(crate) fn spawn_update_task(
+fn spawn_check_task(
     sender: Sender<UpdateEvent>,
     wake: crate::wake::WakeWriter,
     current_override: Option<String>,
@@ -561,7 +612,7 @@ pub(crate) fn spawn_update_task(
         let latest = match latest_commit() {
             Ok(latest) => latest,
             Err(error) => {
-                notify(&sender, &wake, UpdateStatus::Error(error));
+                notify(&sender, &wake, UpdateStatus::CheckError(error));
                 return;
             }
         };
@@ -572,16 +623,22 @@ pub(crate) fn spawn_update_task(
                 &wake,
                 UpdateStatus::UpToDate { current, latest },
             );
-            return;
+        } else {
+            notify(
+                &sender,
+                &wake,
+                UpdateStatus::Available { current, latest },
+            );
         }
-        notify(
-            &sender,
-            &wake,
-            UpdateStatus::Available {
-                current: current.clone(),
-                latest: latest.clone(),
-            },
-        );
+    });
+}
+
+fn spawn_apply_task(
+    sender: Sender<UpdateEvent>,
+    wake: crate::wake::WakeWriter,
+    latest: String,
+) {
+    thread::spawn(move || {
         notify(
             &sender,
             &wake,
@@ -602,7 +659,7 @@ pub(crate) fn spawn_update_task(
         });
         match result {
             Ok(commit) => notify(&sender, &wake, UpdateStatus::Updated { latest: commit }),
-            Err(error) => notify(&sender, &wake, UpdateStatus::Error(error)),
+            Err(error) => notify(&sender, &wake, UpdateStatus::UpdateError(error)),
         }
     });
 }
@@ -614,7 +671,7 @@ impl crate::state::Files {
         }
         let Ok(wake) = self.wake_writer.try_clone() else {
             self.update_status =
-                UpdateStatus::Error("Could not create update wake channel".into());
+                UpdateStatus::CheckError("Could not create update wake channel".into());
             app.request_overlay_repaint();
             return;
         };
@@ -624,7 +681,29 @@ impl crate::state::Files {
         };
         self.update_status = UpdateStatus::Checking;
         app.request_overlay_repaint();
-        spawn_update_task(self.update_sender.clone(), wake, current_override);
+        spawn_check_task(self.update_sender.clone(), wake, current_override);
+    }
+
+    pub(crate) fn trigger_update_now(&mut self, app: &mut crate::gui::App) {
+        if self.update_status.busy() {
+            return;
+        }
+        let UpdateStatus::Available { latest, .. } = &self.update_status else {
+            return;
+        };
+        let latest = latest.clone();
+        let Ok(wake) = self.wake_writer.try_clone() else {
+            self.update_status =
+                UpdateStatus::UpdateError("Could not create update wake channel".into());
+            app.request_overlay_repaint();
+            return;
+        };
+        self.update_status = UpdateStatus::Updating {
+            latest: latest.clone(),
+            message: "Starting update...".into(),
+        };
+        app.request_overlay_repaint();
+        spawn_apply_task(self.update_sender.clone(), wake, latest);
     }
 
     pub(crate) fn handle_update_event(
@@ -688,7 +767,8 @@ mod tests {
         assert!(!UpdateStatus::Idle.busy());
         assert!(UpdateStatus::Checking.busy());
         assert!(UpdateStatus::Updating { latest: "abc".into(), message: "x".into() }.busy());
-        assert!(!UpdateStatus::Error("x".into()).busy());
+        assert!(!UpdateStatus::CheckError("x".into()).busy());
+        assert!(!UpdateStatus::UpdateError("x".into()).busy());
         assert_eq!(short_commit("0123456789abcdef"), "0123456");
         assert_eq!(build_commit(), env!("RFILES_BUILD_COMMIT"));
     }

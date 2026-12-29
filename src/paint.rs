@@ -2293,7 +2293,7 @@ fn draw_settings_section_updates(
             "Not checked yet".to_string(),
             "Compare the installed build with the latest main commit.".to_string(),
             TEXT,
-            "Check & update",
+            "Check for updates",
             true,
         ),
         crate::update::UpdateStatus::Checking => (
@@ -2317,13 +2317,13 @@ fn draw_settings_section_updates(
         crate::update::UpdateStatus::Available { current, latest } => (
             "Update available".to_string(),
             format!(
-                "Installed {} · latest {}",
+                "Installed {} · latest {} · confirm with Update now",
                 crate::update::short_commit(current),
                 crate::update::short_commit(latest)
             ),
             ACCENT,
-            "Updating...",
-            false,
+            "Update now",
+            true,
         ),
         crate::update::UpdateStatus::Updating { latest, message } => (
             "Updating...".to_string(),
@@ -2342,7 +2342,14 @@ fn draw_settings_section_updates(
             "Check again",
             true,
         ),
-        crate::update::UpdateStatus::Error(error) => (
+        crate::update::UpdateStatus::CheckError(error) => (
+            "Check failed".to_string(),
+            error.clone(),
+            Color::rgb(170, 52, 52),
+            "Try again",
+            true,
+        ),
+        crate::update::UpdateStatus::UpdateError(error) => (
             "Update failed".to_string(),
             error.clone(),
             Color::rgb(170, 52, 52),
@@ -2364,7 +2371,11 @@ fn draw_settings_section_updates(
         status_rect.y + 80,
         &detail,
         status_rect.w as i32 - 28,
-        if title_is_error(&state.update_status) {
+        if matches!(
+            &state.update_status,
+            crate::update::UpdateStatus::CheckError(_)
+                | crate::update::UpdateStatus::UpdateError(_)
+        ) {
             Color::rgb(170, 52, 52)
         } else {
             MUTED
@@ -2409,14 +2420,10 @@ fn draw_settings_section_updates(
         &fonts.small,
         x,
         button.y + 54,
-        "Checks the latest main commit and updates from source when needed.",
+        "Checks the latest main commit and asks for confirmation before updating.",
         w,
         MUTED,
     );
-}
-
-fn title_is_error(status: &crate::update::UpdateStatus) -> bool {
-    matches!(status, crate::update::UpdateStatus::Error(_))
 }
 
 fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
