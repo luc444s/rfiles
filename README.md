@@ -95,7 +95,7 @@ The required rGUI library crates are vendored under `vendor/` so the repository
 builds standalone. To publish changes in both independent repositories, keep
 `rfiles` and `rGUI` as siblings and run `./scripts/sync-rgui.sh "commit message"`.
 The native SVG icon compiler is `vendor/rgui-iconc`; it originates in rGUI.
-An opt-in RPACK v2 pack preview (archive import is still pending) is documented in
+An opt-in beta RPACK v2 pack preview (archive import is still pending) is documented in
 [`docs/icon-themes.md`](docs/icon-themes.md); native icons remain the default.
 It synchronizes source files, commits only the shared source in each repository,
 and pushes both. If the same file was changed differently in both repositories,

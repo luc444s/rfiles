@@ -1,4 +1,4 @@
-//! Explicit, bounded opt-in for provisional RPACK icon previews.
+//! Explicit, bounded opt-in for beta RPACK icon previews.
 //! Native icons remain the default and fallback.
 use crate::{file_icons::FileIconKind, icon_geometry::draw_op, paint::Painter};
 use rgui_draw::icon::IconOp;

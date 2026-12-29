@@ -1,6 +1,6 @@
-# Iconos externos en rfiles — vista previa opt-in
+# Iconos externos en rfiles — beta opt-in
 
-El comportamiento predeterminado **no cambia**: rfiles usa los iconos nativos.
+**Estado: beta opt-in.** El comportamiento predeterminado **no cambia**: rfiles usa los iconos nativos.
 Para probar un paquete RPACK v2:
 
 ```sh
@@ -29,4 +29,4 @@ Settings muestra los paquetes instalados al abrirse y permite elegir
 **Native** o uno de ellos; la lista se pagina de tres en tres. La instalación
 exige el CLI `rgui-iconc install/import` y una licencia explícita;
 no hay `:icons install` todavía. No presentar
-esta vista previa como compatibilidad completa con temas FreeDesktop.
+esta beta como compatibilidad completa con temas FreeDesktop.

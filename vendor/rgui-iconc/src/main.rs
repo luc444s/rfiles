@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             metadata.scale = scale;
             let bytes = rgui_iconc::compile_pack_with(&refs, &[], &metadata)?;
             fs::write(Path::new(&output), bytes)?;
-            eprintln!("RPACK v2 written with embedded viewBox, size and license");
+            eprintln!("RPACK v2 (beta) written with embedded viewBox, size and license");
             Ok(())
         }
         Some("compile-theme") => {
@@ -110,7 +110,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &text,
             )?;
             fs::write(output, bytes)?;
-            eprintln!("Selected FreeDesktop geometry compiled into RPACK v2");
+            eprintln!("Selected FreeDesktop geometry compiled into RPACK v2 (beta)");
             Ok(())
         }
         Some("import") => {
@@ -149,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             let pack = rgui_icons::IconPack::open(path)?;
             println!(
-                "valid RPACK v2: {} icons, {} aliases, title {:?}, license {:?}, embedded text {}",
+                "valid RPACK v2 (beta): {} icons, {} aliases, title {:?}, license {:?}, embedded text {}",
                 pack.len(),
                 pack.alias_count(),
                 pack.title(),
