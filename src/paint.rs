@@ -890,7 +890,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         }
         let path = l.path_rect();
         if p.intersects(path.x, path.y, path.w as i32, path.h as i32) {
-            let path_bg = if state.editing { p.palette.surface } else { FIELD };
+            let path_bg = LIST_BG;
             p.rounded(
                 path.x,
                 path.y,
@@ -1105,7 +1105,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
     }
     let field = l.search_field_rect();
     if field.w > 0 {
-        let field_bg = if state.search.open { p.palette.surface } else { FIELD };
+        let field_bg = LIST_BG;
         p.rounded(
             field.x,
             field.y,

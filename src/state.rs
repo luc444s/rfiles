@@ -86,7 +86,7 @@ pub(crate) fn breadcrumb_trail(
     segments
 }
 
-pub(crate) const TOP_H: i32 = 76;
+pub(crate) const TOP_H: i32 = 80;
 pub(crate) const TABS_H: i32 = 36;
 pub(crate) const TOOLBAR_OFFSET: i32 = 6;
 pub(crate) const TAB_W: i32 = 152;
