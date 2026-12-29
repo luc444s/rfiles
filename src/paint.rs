@@ -738,6 +738,9 @@ fn flat_triangle_right(
 }
 
 fn draw_side_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, kind: PlaceKind) {
+    if crate::external_icons::draw_place(p, x, y, 16, kind) {
+        return;
+    }
     let cut = p.palette.surface;
     match kind {
         PlaceKind::Home => {
@@ -2763,12 +2766,18 @@ fn draw_inline_textbox(
 }
 
 fn draw_home_folder_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32, kind: PlaceKind) {
+    if crate::external_icons::draw_place(p, x, y, size, kind) {
+        return;
+    }
     if !crate::folder_icons::draw(p, x, y, size, kind) {
         draw_grid_icon(p, x + size / 2, y, size, "", true, false, false);
     }
 }
 
 fn draw_drive_icon(p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32) {
+    if crate::external_icons::draw_place(p, x, y, size, PlaceKind::Partition) {
+        return;
+    }
     let px = |v: i32| x + (v * size + 24) / 48;
     let py = |v: i32| y + (v * size + 24) / 48;
     let sz = |v: i32| ((v * size + 24) / 48).max(1);

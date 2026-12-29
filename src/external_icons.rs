@@ -1,6 +1,6 @@
 //! Explicit, bounded opt-in for beta RPACK icon previews.
 //! Native icons remain the default and fallback.
-use crate::{file_icons::FileIconKind, icon_geometry::draw_op, paint::Painter};
+use crate::{file_icons::FileIconKind, fs::PlaceKind, icon_geometry::draw_op, paint::Painter};
 use rgui_draw::icon::IconOp;
 use rgui_icons::{IconPack, PreparedIcon};
 use std::{
@@ -29,6 +29,33 @@ const FILE_NAMES: [&[&str]; 13] = [
     &["image-x-generic", "file-earmark-image"],
 ];
 const FOLDER_NAME: &str = "folder";
+const PLACE_NAMES: [&[&str]; 10] = [
+    &["user-home", "house", "house-door"],
+    &["user-desktop", "desktop", "display"],
+    &["folder-documents", "folder-document", "file-earmark-text"],
+    &["folder-download", "folder-downloads", "download"],
+    &["folder-pictures", "folder-picture", "image"],
+    &["folder-music", "music-note"],
+    &["folder-videos", "folder-video", "camera-video", "film"],
+    &["user-trash", "trash", "trash3"],
+    &["computer", "pc-display"],
+    &["drive-harddisk", "hdd", "hdd-network"],
+];
+
+fn place_index(kind: PlaceKind) -> usize {
+    match kind {
+        PlaceKind::Home => 0,
+        PlaceKind::Desktop => 1,
+        PlaceKind::Documents => 2,
+        PlaceKind::Downloads => 3,
+        PlaceKind::Pictures => 4,
+        PlaceKind::Music => 5,
+        PlaceKind::Videos => 6,
+        PlaceKind::RecycleBin => 7,
+        PlaceKind::ThisPc => 8,
+        PlaceKind::Partition => 9,
+    }
+}
 
 struct Resolved {
     icon: PreparedIcon<'static>,
@@ -56,6 +83,7 @@ struct ExternalIcons {
     path: PathBuf,
     files: [Option<Resolved>; FILE_NAMES.len()],
     folder: Option<Resolved>,
+    places: [Option<Resolved>; PLACE_NAMES.len()],
 }
 
 impl ExternalIcons {
@@ -69,6 +97,11 @@ impl ExternalIcons {
                     .find_map(|name| Resolved::from_pack(&pack, name))
             }),
             folder: Resolved::from_pack(&pack, FOLDER_NAME),
+            places: std::array::from_fn(|index| {
+                PLACE_NAMES[index]
+                    .iter()
+                    .find_map(|name| Resolved::from_pack(&pack, name))
+            }),
         })
     }
 }
@@ -199,6 +232,25 @@ pub(crate) fn draw_file(
 pub(crate) fn draw_folder(p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32) -> bool {
     SELECTED.with_borrow(|selected| {
         let Some(icon) = selected.as_ref().and_then(|icons| icons.folder.as_ref()) else {
+            return false;
+        };
+        icon.draw(p, x, y, size);
+        true
+    })
+}
+
+pub(crate) fn draw_place(
+    p: &mut Painter<'_, '_>,
+    x: i32,
+    y: i32,
+    size: i32,
+    kind: PlaceKind,
+) -> bool {
+    SELECTED.with_borrow(|selected| {
+        let Some(icon) = selected
+            .as_ref()
+            .and_then(|icons| icons.places[place_index(kind)].as_ref())
+        else {
             return false;
         };
         icon.draw(p, x, y, size);
