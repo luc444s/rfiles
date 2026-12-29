@@ -9,20 +9,24 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const FILE_NAMES: [&str; 13] = [
-    "file-archive",
-    "file-code",
-    "file-config",
-    "file-doc",
-    "file-docx",
-    "file-generic",
-    "file-pdf",
-    "file-ppt",
-    "file-pptx",
-    "file-txt",
-    "file-xls",
-    "file-xlsx",
-    "image-x-generic",
+const FILE_NAMES: [&[&str]; 13] = [
+    &["file-archive", "file-earmark-zip"],
+    &["file-code", "file-earmark-code"],
+    &["file-config", "file-earmark-code"],
+    &["file-doc", "file-earmark-word", "file-earmark-text"],
+    &["file-docx", "file-earmark-word", "file-earmark-text"],
+    &["file-generic", "file-earmark"],
+    &["file-pdf", "file-earmark-pdf"],
+    &["file-ppt", "file-earmark-ppt"],
+    &["file-pptx", "file-earmark-ppt"],
+    &["file-txt", "file-earmark-text"],
+    &["file-xls", "file-earmark-excel", "file-earmark-spreadsheet"],
+    &[
+        "file-xlsx",
+        "file-earmark-excel",
+        "file-earmark-spreadsheet",
+    ],
+    &["image-x-generic", "file-earmark-image"],
 ];
 const FOLDER_NAME: &str = "folder";
 
@@ -59,7 +63,11 @@ impl ExternalIcons {
         let pack = IconPack::open(path).ok()?;
         Some(Self {
             path: path.to_owned(),
-            files: std::array::from_fn(|index| Resolved::from_pack(&pack, FILE_NAMES[index])),
+            files: std::array::from_fn(|index| {
+                FILE_NAMES[index]
+                    .iter()
+                    .find_map(|name| Resolved::from_pack(&pack, name))
+            }),
             folder: Resolved::from_pack(&pack, FOLDER_NAME),
         })
     }

@@ -403,8 +403,10 @@ fn draw_icon_flags(
     broken: bool,
 ) {
     if is_dir {
-        p.rounded(x + 1, y + 2, 8, 5, 0, FOLDER_TAB);
-        p.rounded(x, y + 4, 16, 10, 0, FOLDER);
+        if !crate::external_icons::draw_folder(p, x, y, 16) {
+            p.rounded(x + 1, y + 2, 8, 5, 0, FOLDER_TAB);
+            p.rounded(x, y + 4, 16, 10, 0, FOLDER);
+        }
     } else {
         crate::file_icons::draw(
             p,
@@ -2440,23 +2442,25 @@ fn draw_grid_icon(
         }
     }
     if is_dir {
-        p.rounded(
-            x + size / 16,
-            top + size / 10,
-            size * 17 / 32,
-            size * 10 / 32,
-            0,
-            FOLDER_TAB,
-        );
-        p.rounded(x, top + size / 4, size, size * 22 / 32, 0, FOLDER);
-        p.rounded(
-            x + size / 8,
-            top + size * 9 / 32,
-            size * 24 / 32,
-            (size / 32).max(2),
-            0,
-            FOLDER_TAB,
-        );
+        if !crate::external_icons::draw_folder(p, x, top, size) {
+            p.rounded(
+                x + size / 16,
+                top + size / 10,
+                size * 17 / 32,
+                size * 10 / 32,
+                0,
+                FOLDER_TAB,
+            );
+            p.rounded(x, top + size / 4, size, size * 22 / 32, 0, FOLDER);
+            p.rounded(
+                x + size / 8,
+                top + size * 9 / 32,
+                size * 24 / 32,
+                (size / 32).max(2),
+                0,
+                FOLDER_TAB,
+            );
+        }
     } else {
         p.rounded(
             x + size * 5 / 32,
