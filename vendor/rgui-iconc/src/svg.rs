@@ -256,6 +256,12 @@ impl Reader<'_> {
 }
 
 pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
+    let _ = parse_path_checked(data, segments);
+}
+
+/// Parse the supported path subset without silently accepting a partial path.
+/// The legacy `parse_path` API retains its original best-effort behavior.
+pub fn parse_path_checked(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) -> bool {
     let mut reader = Reader {
         bytes: data.as_bytes(),
         index: 0,
@@ -270,7 +276,7 @@ pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
             reader.index += 1;
         }
         let Some(cmd) = command else {
-            break;
+            return false;
         };
         if cmd == b'Z' || cmd == b'z' {
             segments.push((current.0, current.1, subpath.0, subpath.1));
@@ -296,7 +302,7 @@ pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
         match upper {
             b'M' => {
                 let Some(point) = read_point(&mut reader) else {
-                    break;
+                    return false;
                 };
                 current = point;
                 subpath = point;
@@ -304,14 +310,14 @@ pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
             }
             b'L' => {
                 let Some(point) = read_point(&mut reader) else {
-                    break;
+                    return false;
                 };
                 segments.push((current.0, current.1, point.0, point.1));
                 current = point;
             }
             b'H' => {
                 let Some(x) = reader.number() else {
-                    break;
+                    return false;
                 };
                 let point = (if relative { current.0 + x } else { x }, current.1);
                 segments.push((current.0, current.1, point.0, point.1));
@@ -319,7 +325,7 @@ pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
             }
             b'V' => {
                 let Some(y) = reader.number() else {
-                    break;
+                    return false;
                 };
                 let point = (current.0, if relative { current.1 + y } else { y });
                 segments.push((current.0, current.1, point.0, point.1));
@@ -340,7 +346,7 @@ pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
                         x.and_then(|x| reader.number().map(|y| (x, y)))
                     },
                 ) else {
-                    break;
+                    return false;
                 };
                 let control = |p: (f32, f32)| {
                     if relative {
@@ -373,7 +379,7 @@ pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
             b'S' => {
                 let (Some(c2), Some(end)) = (read_point(&mut reader), read_point(&mut reader))
                 else {
-                    break;
+                    return false;
                 };
                 let c1 = last_cubic.map_or(current, |control| {
                     (2.0 * current.0 - control.0, 2.0 * current.1 - control.1)
@@ -402,7 +408,7 @@ pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
             b'Q' => {
                 let (Some(control), Some(end)) = (read_point(&mut reader), read_point(&mut reader))
                 else {
-                    break;
+                    return false;
                 };
                 let start = current;
                 let mut prev = start;
@@ -420,25 +426,25 @@ pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
             }
             b'A' => {
                 let Some(rx) = reader.number() else {
-                    break;
+                    return false;
                 };
                 let Some(ry) = reader.number() else {
-                    break;
+                    return false;
                 };
                 let Some(rotation) = reader.number() else {
-                    break;
+                    return false;
                 };
                 let Some(large_arc) = reader.number() else {
-                    break;
+                    return false;
                 };
                 let Some(sweep) = reader.number() else {
-                    break;
+                    return false;
                 };
                 let Some(x) = reader.number() else {
-                    break;
+                    return false;
                 };
                 let Some(y) = reader.number() else {
-                    break;
+                    return false;
                 };
                 let end = if relative {
                     (base.0 + x, base.1 + y)
@@ -459,9 +465,10 @@ pub fn parse_path(data: &str, segments: &mut Vec<(f32, f32, f32, f32)>) {
                 );
                 current = end;
             }
-            _ => break,
+            _ => return false,
         }
     }
+    true
 }
 
 #[allow(clippy::too_many_arguments)]

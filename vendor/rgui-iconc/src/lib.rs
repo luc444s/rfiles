@@ -5,4 +5,4 @@ mod compiler;
 mod svg;
 
 pub use compiler::{compile_file, compile_directory};
-pub use svg::{parse_path, SvgIcon};
+pub use svg::{parse_path, parse_path_checked, SvgIcon};
