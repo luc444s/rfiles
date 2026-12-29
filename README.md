@@ -6,6 +6,14 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux (Wayland an
 
 ![rfiles showing the filesystem in list view](assets/screenshot.png)
 
+## Screenshots
+
+| Grid view (dark) | Grid view (light) |
+|---|---|
+| ![rfiles grid view in the dark theme](assets/screenshots/grid-dark.png) | ![rfiles grid view in the light theme](assets/screenshots/grid-light.png) |
+| **Alternate icon pack (dark)** | **Path editing (dark)** |
+| ![rfiles grid view with an alternate icon pack](assets/screenshots/grid-icon-pack.png) | ![rfiles with the path bar in edit mode](assets/screenshots/path-edit.png) |
+
 ## Features
 
 - List view with sortable name/size/modified columns, hidden files, sidebar
