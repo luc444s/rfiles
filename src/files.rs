@@ -34,7 +34,7 @@ impl Files {
     }
     pub(crate) fn active_view_mode(&self) -> ViewMode {
         if self.this_pc_view() {
-            if self.search.open && !self.search.query.is_empty() {
+            if self.recursive_search_active() {
                 self.view_mode
             } else {
                 ViewMode::ThisPc
@@ -1013,7 +1013,7 @@ impl Files {
         if !self.this_pc_view() {
             return false;
         }
-        if self.search.open && !self.search.query.is_empty() {
+        if self.recursive_search_active() {
             return true;
         }
         let viewport = view::viewport(&self.layout, ViewMode::ThisPc);

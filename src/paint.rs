@@ -1184,6 +1184,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
         return;
     }
     let field = l.search_field_rect();
+    let top_search_open = state.search.open && !state.search.universal;
     if field.w > 0 {
         let field_bg = LIST_BG;
         let subtle = subtle_border(p);
@@ -1202,7 +1203,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
             field.h as i32,
             0,
             1,
-            if state.search.open { ACCENT } else { subtle },
+            if top_search_open { ACCENT } else { subtle },
             field_bg,
         );
         let icon_cx = field.x + 15;
@@ -1214,12 +1215,12 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
             icon_cy as f32,
             15.0,
             1.8,
-            if state.search.open { TEXT } else { MUTED },
+            if top_search_open { TEXT } else { MUTED },
         );
         let text_x = field.x + 36;
         let baseline = field.y + field.h as i32 / 2 + 5;
         let max_w = (field.x + field.w as i32 - 8 - text_x).max(0);
-        if state.search.open {
+        if top_search_open {
             let cursor = "|";
             if state.search.query.is_empty() {
                 p.text(&fonts.body, text_x, baseline, cursor, TEXT);
@@ -2944,7 +2945,7 @@ fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
     let total = state.view_len();
     if total == 0 && !state.loading {
         crate::marquee::paint_marquee(state, p);
-        let message = if state.search.open && !state.search.query.is_empty() {
+        let message = if state.recursive_search_active() {
             if state.search.searching {
                 "Searching..."
             } else if state.search.error.is_some() {
@@ -2965,7 +2966,7 @@ fn draw_grid(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         );
         return;
     }
-    let query_active = state.search.open && !state.search.query.is_empty();
+    let query_active = state.recursive_search_active();
     let range = view::visible_range(l, ViewMode::Grid, state.scroll, total, state.grid_zoom);
     for index in range {
         let cell = view::item_rect(l, ViewMode::Grid, index, state.scroll, state.grid_zoom);
@@ -3416,7 +3417,7 @@ fn draw_list_header(state: &Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
     } else {
         idle
     };
-    let name_header = if state.search.open && !state.search.query.is_empty() {
+    let name_header = if state.recursive_search_active() {
         "Path"
     } else {
         "Name"
@@ -3429,7 +3430,7 @@ fn draw_list_header(state: &Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
     let sort_cy = baseline as f32 - 5.0;
     let name_x = l.list.x + 12;
     p.text(&fonts.body, name_x, baseline, name_header, name_color);
-    if state.sort == SortKey::Name && !state.search.open {
+    if state.sort == SortKey::Name && (!state.search.open || state.search.universal) {
         let w = p.text_width(&fonts.body, name_header);
         draw_svg_icon(
             p,
@@ -3617,8 +3618,8 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
                 SELECT,
             );
         }
-        let query_active = state.search.open && !state.search.query.is_empty();
-        if state.search.open && !state.search.query.is_empty() {
+        let query_active = state.recursive_search_active();
+        if query_active {
             let Some((corpus, source)) = state.search.recursive.match_row(index) else {
                 continue;
             };
@@ -3791,7 +3792,7 @@ fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &Fon
         }
     }
     if total == 0 && !state.loading {
-        let message = if state.search.open && !state.search.query.is_empty() {
+        let message = if state.recursive_search_active() {
             if state.search.searching {
                 "Searching..."
             } else if state.search.error.is_some() {
@@ -4032,7 +4033,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         );
         return;
     }
-    if state.search.open {
+    if state.search.open && !state.search.universal {
         if let Some(error) = &state.search.error {
             p.text_fit(
                 &fonts.status,

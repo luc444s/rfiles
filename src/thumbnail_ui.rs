@@ -44,7 +44,7 @@ impl Files {
             }
             return;
         }
-        let query_active = self.search.open && !self.search.query.is_empty();
+        let query_active = self.recursive_search_active();
         if self.view_mode != ViewMode::Grid || query_active {
             if !self.thumb_view.is_empty() {
                 self.thumb_view.clear();
