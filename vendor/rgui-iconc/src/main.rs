@@ -17,11 +17,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match args.next().as_deref() {
         Some("compile") => {
             let directory = args.next().ok_or(
-                "usage: rgui-iconc compile DIR --license FILE [--license-id ID] [--title NAME] [--size N] [--scale N] [--current-color #rrggbb] -o OUT.rpack",
+                "usage: rgui-iconc compile DIR --license FILE [--license-id ID] [--title NAME] [--size N] [--scale N] [--current-color #rrggbb] [--tint] -o OUT.rpack",
             )?;
             let (mut output, mut license, mut license_id, mut title) = (None, None, None, None);
             let (mut size, mut scale) = (48u16, 1u16);
             let mut current_color = rgui_core::Color::rgb(0, 0, 0);
+            let mut tint = false;
             while let Some(option) = args.next() {
                 match option.as_str() {
                     "-o" => output = Some(args.next().ok_or("missing output")?),
@@ -34,6 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         current_color =
                             parse_hex_color(&args.next().ok_or("missing current color")?)?;
                     }
+                    "--tint" => tint = true,
                     _ => return Err(format!("unknown compile option: {option}").into()),
                 }
             }
@@ -88,6 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .license_text(rgui_iconc::install::read_license_text(Path::new(&license))?);
             metadata.size = size;
             metadata.scale = scale;
+            metadata.tint = tint;
             let bytes = rgui_iconc::compile_pack_with_color(&refs, &[], &metadata, current_color)?;
             fs::write(Path::new(&output), bytes)?;
             eprintln!("RPACK v2 (beta) written with embedded viewBox, size and license");

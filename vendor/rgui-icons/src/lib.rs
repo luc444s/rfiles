@@ -26,12 +26,13 @@ pub const MAX_OPS: usize = 4_096;
 pub const MAX_EDGES: usize = 8_192;
 pub const MAX_TEXT: usize = 64 * 1024;
 pub const MAX_NAME: usize = 255;
-const KNOWN_KEYS: [&str; 6] = [
+const KNOWN_KEYS: [&str; 7] = [
     "author",
     "description",
     "license",
     "license-text",
     "source",
+    "tint",
     "title",
 ];
 
@@ -224,7 +225,7 @@ impl IconPack {
                 return Err(invalid());
             }
             let key = text(&bytes, key_at, key_len, bytes.len(), 32)?;
-            text(&bytes, value_at, value_len, bytes.len(), MAX_TEXT)?;
+            let value = text(&bytes, value_at, value_len, bytes.len(), MAX_TEXT)?;
             if !KNOWN_KEYS.contains(&key) || previous_key.is_some_and(|p| key <= p) {
                 return Err(invalid());
             }
@@ -236,6 +237,9 @@ impl IconPack {
             }
             if key == "license" {
                 has_license = true;
+            }
+            if key == "tint" && value != "foreground" {
+                return Err(invalid());
             }
             previous_key = Some(key);
         }
@@ -290,6 +294,10 @@ impl IconPack {
     }
     pub fn metadata_value(&self, key: &str) -> Option<&str> {
         self.metadata().find_map(|(k, v)| (k == key).then_some(v))
+    }
+    /// True when monochrome geometry should inherit the host theme text color.
+    pub fn tint(&self) -> bool {
+        self.metadata_value("tint") == Some("foreground")
     }
 
     pub fn resolve(&self, name: &str) -> Option<Icon<'_>> {

@@ -20,6 +20,7 @@ pub struct PackMetadata {
     pub source: Option<String>,
     pub size: u16,
     pub scale: u16,
+    pub tint: bool,
 }
 
 impl PackMetadata {
@@ -33,6 +34,7 @@ impl PackMetadata {
             source: None,
             size: 48,
             scale: 1,
+            tint: false,
         }
     }
     pub fn license_text(mut self, text: impl Into<String>) -> Self {
@@ -56,6 +58,9 @@ impl PackMetadata {
         values.insert("license", self.license.as_str());
         if !self.license_text.is_empty() {
             values.insert("license-text", self.license_text.as_str());
+        }
+        if self.tint {
+            values.insert("tint", "foreground");
         }
         for (key, value) in [
             ("author", self.author.as_deref()),
@@ -405,10 +410,11 @@ mod tests {
     fn rpack_roundtrip_uses_metadata_viewbox_aliases_and_dedup() {
         let svg = r##"<svg viewBox="0 0 24 24"><rect x="1" y="2" width="3" height="4" fill="#112233"/>
             <path d="M0 0L4 4" fill="none" stroke="#ffffff"/></svg>"##;
-        let metadata = PackMetadata::new("Demo", "CC0-1.0")
+        let mut metadata = PackMetadata::new("Demo", "CC0-1.0")
             .license_text("License body")
             .author("Example")
             .source("fixture");
+        metadata.tint = true;
         let bytes =
             compile_pack_with(&[("a", svg), ("b", svg)], &[("alias", "b")], &metadata).unwrap();
         let pack = rgui_icons::IconPack::from_bytes(bytes).unwrap();
@@ -417,6 +423,7 @@ mod tests {
         assert_eq!(pack.title(), "Demo");
         assert_eq!(pack.license(), "CC0-1.0");
         assert_eq!(pack.license_text(), Some("License body"));
+        assert!(pack.tint());
         assert!(pack.resolve("missing").is_none());
         let resolved = pack.resolve("a").unwrap();
         assert_eq!(resolved.view_box(), [0.0, 0.0, 24.0, 24.0]);

@@ -1,6 +1,7 @@
 //! Explicit, bounded opt-in for beta RPACK icon previews.
 //! Native icons remain the default and fallback.
 use crate::{file_icons::FileIconKind, fs::PlaceKind, icon_geometry::draw_op, paint::Painter};
+use rgui_core::Color;
 use rgui_draw::icon::IconOp;
 use rgui_icons::{IconPack, PreparedIcon};
 use std::{
@@ -60,6 +61,29 @@ fn place_index(kind: PlaceKind) -> usize {
 struct Resolved {
     icon: PreparedIcon<'static>,
     view_box: [f32; 4],
+    tint: bool,
+}
+
+fn recolor(op: IconOp<'_>, color: Color) -> IconOp<'_> {
+    match op {
+        IconOp::Rect { x, y, w, h, r, .. } => IconOp::Rect {
+            x,
+            y,
+            w,
+            h,
+            r,
+            color,
+        },
+        IconOp::Circle { x, y, r, .. } => IconOp::Circle { x, y, r, color },
+        IconOp::Path {
+            edges, fill, width, ..
+        } => IconOp::Path {
+            edges,
+            fill,
+            width,
+            color,
+        },
+    }
 }
 
 impl Resolved {
@@ -69,13 +93,17 @@ impl Resolved {
         Some(Self {
             icon: resolved.prepare_owned(),
             view_box,
+            tint: pack.tint(),
         })
     }
 
     fn draw(&self, p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32) {
         let [view_x, view_y, view_w, view_h] = self.view_box;
-        self.icon
-            .visit(|op| draw_op(p, x, y, size, view_x, view_y, view_w, view_h, op));
+        let tint = self.tint.then_some(p.text_color());
+        self.icon.visit(|op| {
+            let op = tint.map_or(op, |color| recolor(op, color));
+            draw_op(p, x, y, size, view_x, view_y, view_w, view_h, op);
+        });
     }
 }
 

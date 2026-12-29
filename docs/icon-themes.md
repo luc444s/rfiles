@@ -15,7 +15,10 @@ el render ni se lanzan procesos o hilos adicionales.
 Los nombres reconocidos actualmente son `file-archive`, `file-code`,
 `file-config`, `file-doc`, `file-docx`, `file-generic`, `file-pdf`, `file-ppt`,
 `file-pptx`, `file-txt`, `file-xls`, `file-xlsx`, `image-x-generic` y `folder`.
-La vista previa usa el viewBox, tamaño y escala incrustados en RPACK v2.
+La vista previa usa el viewBox, tamaño y escala incrustados en RPACK v2. Si el
+paquete está marcado `tint=foreground` (por ejemplo Bootstrap), los iconos
+monocromos adoptan el color de texto del tema activo para funcionar en modo
+claro y oscuro.
 Desde el intérprete Vim existente se admiten
 `:icons`, `:icons list`, `:icons use NOMBRE`, `:icons info NOMBRE`,
 `:icons reload`, `:icons remove NOMBRE` y `:icons reset`; el cambio se

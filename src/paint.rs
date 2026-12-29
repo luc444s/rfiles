@@ -25,6 +25,9 @@ impl Painter<'_, '_> {
         y.saturating_sub(self.region.y)
             .saturating_mul(self.scale as i32)
     }
+    pub(crate) fn text_color(&self) -> Color {
+        self.palette.text
+    }
     fn intersects(&self, x: i32, y: i32, w: i32, h: i32) -> bool {
         if w <= 0 || h <= 0 {
             return false;
