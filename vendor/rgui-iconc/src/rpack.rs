@@ -60,6 +60,7 @@ pub fn compile_pack(sources: &[(&str, &str)]) -> Result<Vec<u8>, Box<dyn Error>>
     let mut out = vec![0; data_start];
     let mut entries = Vec::with_capacity(sources.len());
     let mut dedup = BTreeMap::<Vec<u8>, (usize, usize)>::new();
+    let mut compiled = BTreeMap::<&str, (Vec<u8>, usize)>::new();
     let mut previous: Option<&str> = None;
     for &(name, svg) in sources {
         if name.is_empty()
@@ -72,18 +73,27 @@ pub fn compile_pack(sources: &[(&str, &str)]) -> Result<Vec<u8>, Box<dyn Error>>
         previous = Some(name);
         let name_at = out.len();
         out.extend(name.as_bytes());
-        let mut bytes = Vec::new();
-        let mut oversized = false;
-        let count = compile_with(svg, |op| {
-            if let IconOp::Path { edges, .. } = op {
-                if edges.len() > MAX_EDGES {
-                    oversized = true;
-                    return;
+        let (bytes, count) = if let Some((bytes, count)) = compiled.get(svg) {
+            (bytes.clone(), *count)
+        } else {
+            let mut bytes = Vec::new();
+            let mut oversized = false;
+            let count = compile_with(svg, |op| {
+                if let IconOp::Path { edges, .. } = op {
+                    if edges.len() > MAX_EDGES {
+                        oversized = true;
+                        return;
+                    }
                 }
+                record(&mut bytes, op);
+            })?;
+            if oversized {
+                return Err("icon exceeds geometry limits".into());
             }
-            record(&mut bytes, op);
-        })?;
-        if oversized || count > MAX_OPS || bytes.len() > 4 * 1024 * 1024 {
+            compiled.insert(svg, (bytes.clone(), count));
+            (bytes, count)
+        };
+        if count > MAX_OPS || bytes.len() > 4 * 1024 * 1024 {
             return Err("icon exceeds geometry limits".into());
         }
         let (geometry_at, geometry_len) = if let Some(&location) = dedup.get(&bytes) {

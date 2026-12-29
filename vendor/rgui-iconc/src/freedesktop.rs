@@ -130,6 +130,60 @@ pub fn system_icon_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// Compile one explicitly chosen theme at a requested size and scale.
+/// This does not install it, read archives, or compile inherited themes.
+pub fn compile_theme(root: &Path, size: u32, scale: u32) -> Result<Vec<u8>> {
+    if size == 0 || scale == 0 || size > 4096 || scale > 16 {
+        return Err("invalid icon size or scale".into());
+    }
+    let index_path = root.join("index.theme");
+    if fs::metadata(&index_path)?.len() > 256 * 1024 {
+        return Err("index.theme exceeds size limit".into());
+    }
+    let index = ThemeIndex::parse(&fs::read_to_string(index_path)?)?;
+    let canonical = root.canonicalize()?;
+    let mut names = BTreeSet::new();
+    for directory in &index.directories {
+        let candidate = canonical.join(&directory.path);
+        let Ok(actual) = candidate.canonicalize() else {
+            continue;
+        };
+        if !actual.starts_with(&canonical) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(actual) else {
+            continue;
+        };
+        for entry in entries.take(65_536).flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|ext| ext != "svg") {
+                continue;
+            }
+            let Some(name) = path.file_stem().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if safe_component(name) && !name.contains('/') && name.len() <= 255 {
+                names.insert(name.to_owned());
+            }
+        }
+    }
+    if names.is_empty() || names.len() > 65_535 {
+        return Err("no supported SVG icons".into());
+    }
+    let mut icons = Vec::new();
+    for name in names {
+        let Some(path) = index.resolve_svg(&canonical, &name, size, scale) else {
+            continue;
+        };
+        icons.push((name, fs::read_to_string(path)?));
+    }
+    let borrowed: Vec<_> = icons
+        .iter()
+        .map(|(name, svg)| (name.as_str(), svg.as_str()))
+        .collect();
+    crate::compile_pack(&borrowed)
+}
+
 fn names(input: &str) -> Vec<String> {
     input
         .split(',')
@@ -403,5 +457,36 @@ mod tests {
         fs::remove_dir(declared).unwrap();
         fs::remove_dir(root.join("16x16")).unwrap();
         fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn compiles_only_declared_svg_into_provisional_pack() {
+        let root = PathBuf::from("/tmp/opencode").join(format!(
+            "rgui-theme-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let declared = root.join("16x16/apps");
+        fs::create_dir_all(&declared).unwrap();
+        fs::write(root.join("index.theme"), SAMPLE).unwrap();
+        fs::write(
+            declared.join("folder.svg"),
+            r##"<svg><rect width="2" height="2" fill="#ffffff"/></svg>"##,
+        )
+        .unwrap();
+        fs::write(
+            root.join("outside.svg"),
+            r##"<svg><rect width="2" height="2" fill="#ffffff"/></svg>"##,
+        )
+        .unwrap();
+        fs::write(declared.join("raster.png"), b"not an SVG").unwrap();
+        let pack = rgui_icons::IconPack::from_bytes(compile_theme(&root, 16, 1).unwrap()).unwrap();
+        assert_eq!(pack.len(), 1);
+        assert!(pack.resolve("folder").is_some());
+        assert!(pack.resolve("outside").is_none());
+        fs::remove_dir_all(root).unwrap();
     }
 }

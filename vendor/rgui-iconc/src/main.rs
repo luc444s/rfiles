@@ -48,6 +48,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("RPACK geometry written; format is provisional and lacks licenses/metadata");
             Ok(())
         }
+        Some("compile-theme") => {
+            let directory = args
+                .next()
+                .ok_or("usage: rgui-iconc compile-theme DIR --size N --scale N -o OUT.rpack")?;
+            if args.next().as_deref() != Some("--size") {
+                return Err("missing --size".into());
+            }
+            let size: u32 = args.next().ok_or("missing size")?.parse()?;
+            if args.next().as_deref() != Some("--scale") {
+                return Err("missing --scale".into());
+            }
+            let scale: u32 = args.next().ok_or("missing scale")?.parse()?;
+            if args.next().as_deref() != Some("-o") {
+                return Err("missing -o".into());
+            }
+            let output = args.next().ok_or("missing output")?;
+            if args.next().is_some() {
+                return Err("unexpected argument".into());
+            }
+            let bytes = rgui_iconc::freedesktop::compile_theme(Path::new(&directory), size, scale)?;
+            fs::write(output, bytes)?;
+            eprintln!(
+                "Selected FreeDesktop SVG geometry compiled; metadata/variants are not embedded"
+            );
+            Ok(())
+        }
         Some("verify") => {
             let path = args.next().ok_or("usage: rgui-iconc verify FILE.rpack")?;
             if args.next().is_some() {
