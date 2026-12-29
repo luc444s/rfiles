@@ -144,6 +144,7 @@ pub(crate) struct SearchState {
     pub(crate) saved: Option<SavedView>,
     pub(crate) searching: bool,
     pub(crate) error: Option<String>,
+    pub(crate) this_pc_base: Option<(Arc<Vec<Entry>>, usize)>,
 }
 impl Default for SearchState {
     fn default() -> Self {
@@ -155,6 +156,7 @@ impl Default for SearchState {
             saved: None,
             searching: false,
             error: None,
+            this_pc_base: None,
         }
     }
 }

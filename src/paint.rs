@@ -2895,13 +2895,17 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
             );
         }
         let margin = ((14.0 * scale).round() as i32).max(6);
+        let Some(entry) = state.entries.get(index) else {
+            continue;
+        };
         if index < visible_folders {
             let Some(label) = state.view_display(index) else {
                 continue;
             };
             let kind = state
                 .home_children
-                .get(index)
+                .iter()
+                .find(|place| place.path.as_os_str() == entry.name.as_os_str())
                 .map(|place| place.kind)
                 .unwrap_or(PlaceKind::Home);
             let icon_size = ((view::THIS_PC_BASE_ICON as f32) * scale).round().max(20.0) as i32;
@@ -2920,7 +2924,11 @@ fn draw_this_pc(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &
             );
             continue;
         }
-        let Some(drive) = state.drives.get(index - visible_folders) else {
+        let Some(drive) = state
+            .drives
+            .iter()
+            .find(|drive| drive.path.as_os_str() == entry.name.as_os_str())
+        else {
             continue;
         };
         let drive_icon = ((view::THIS_PC_BASE_DRIVE_ICON as f32) * scale)

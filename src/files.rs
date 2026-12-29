@@ -848,6 +848,11 @@ impl Files {
     fn refresh_path(&mut self, app: &mut App) {
         if self.this_pc_view() {
             self.refresh_drives(app);
+            if self.search.open {
+                self.search.this_pc_base =
+                    Some((self.entries.clone(), self.layout.this_pc_folders));
+                self.filter_this_pc_search();
+            }
             app.request_repaint(self.layout.list);
             app.request_repaint(self.layout.status);
             return;
@@ -937,6 +942,9 @@ impl Files {
     fn handle_this_pc_section_click(&mut self, app: &mut App, x: f64, y: f64) -> bool {
         if !self.this_pc_view() {
             return false;
+        }
+        if self.search.open && !self.search.query.is_empty() {
+            return true;
         }
         let viewport = view::viewport(&self.layout, ViewMode::ThisPc);
         if !viewport.contains(x, y) {

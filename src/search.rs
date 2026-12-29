@@ -37,9 +37,6 @@ impl Files {
     }
 
     pub(crate) fn open_search(&mut self, app: &mut App) {
-        if self.this_pc_view() {
-            return;
-        }
         if self.search.open {
             app.request_repaint(self.layout.top);
             return;
@@ -57,6 +54,11 @@ impl Files {
         self.search.searching = false;
         self.search.recursive = RecursiveSearch::default();
         self.search.matcher = rsearch::FuzzyMatcher::new();
+        self.search.this_pc_base = if self.this_pc_view() {
+            Some((self.entries.clone(), self.layout.this_pc_folders))
+        } else {
+            None
+        };
         self.search_highlight.clear();
         self.clear_search_selection();
         self.repaint_search(app);
@@ -75,6 +77,10 @@ impl Files {
         self.search.searching = false;
         self.search.recursive = RecursiveSearch::default();
         self.search.matcher = rsearch::FuzzyMatcher::new();
+        if let Some((entries, folders)) = self.search.this_pc_base.take() {
+            self.entries = entries;
+            self.layout.this_pc_folders = folders;
+        }
         self.search_highlight = Vec::new();
         if let Some(saved) = self.search.saved.take() {
             self.selected = saved.selected;
@@ -104,7 +110,11 @@ impl Files {
         self.clear_search_selection();
         self.search.error = None;
         self.search.matcher.set_query(&self.search.query);
-        if self.search.query.is_empty() {
+        if self.this_pc_view() {
+            self.cancel_search_job();
+            self.search.recursive = RecursiveSearch::default();
+            self.filter_this_pc_search();
+        } else if self.search.query.is_empty() {
             self.cancel_search_job();
             self.search.recursive = RecursiveSearch::default();
         } else {
@@ -113,6 +123,35 @@ impl Files {
         self.sync_thumbnails(app);
         self.repaint_search(app);
         app.request_repaint(view::viewport(&self.layout, self.active_view_mode()));
+    }
+
+    pub(crate) fn filter_this_pc_search(&mut self) {
+        let Some((base, base_folders)) = self.search.this_pc_base.clone() else {
+            return;
+        };
+        if self.search.query.is_empty() {
+            self.entries = base;
+            self.layout.this_pc_folders = base_folders;
+            return;
+        }
+        let mut folders = Vec::new();
+        let mut drives = Vec::new();
+        let mut marks = Vec::new();
+        for (index, entry) in base.iter().enumerate() {
+            marks.clear();
+            if self.search.matcher.match_indices(entry.display(), &mut marks) {
+                if index < base_folders {
+                    folders.push(entry.clone());
+                } else {
+                    drives.push(entry.clone());
+                }
+            }
+        }
+        let folder_count = folders.len();
+        folders.extend(drives);
+        self.entries = Arc::new(folders);
+        self.layout.this_pc_folders = folder_count;
+        self.clamp_scroll();
     }
 
     fn schedule_recursive_search(&mut self, app: &mut App) {
@@ -235,6 +274,7 @@ impl Files {
         }
         self.cancel_search_job();
         self.search.saved = None;
+        self.search.this_pc_base = None;
         self.search.recursive = RecursiveSearch::default();
         self.search.error = None;
         self.clear_search_selection();
@@ -418,7 +458,7 @@ impl Files {
     // ----- Virtual view helpers shared by normal list and search results -----
 
     pub(crate) fn recursive_search_active(&self) -> bool {
-        self.search.open && !self.search.query.is_empty()
+        self.search.open && !self.search.query.is_empty() && !self.this_pc_view()
     }
 
     pub(crate) fn view_len(&self) -> usize {
