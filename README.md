@@ -47,29 +47,24 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux (Wayland an
 
 ## Benchmarks
 
-Idle memory snapshots with the release binary (`2,636,576 bytes`, ~2.52 MiB),
-measured about two seconds after opening each directory on Linux 6.6.118-4k
-(AArch64) under Wayland, logical window 1584×1020 at 2× output scale, after
-idle SHM buffers are released:
+Idle memory snapshot of the current release binary (`7,934,648 bytes`, ~7.57 MiB)
+on Linux 6.6.118-4k (AArch64) under GNOME Wayland, taken from a running normal
+window after idle SHM buffers are released:
 
-| Directory | RSS | PSS | PSS_Anon | PSS_File | PSS_Shmem |
-|---|---:|---:|---:|---:|---:|
-| `/tmp/opencode` | 1,856 KiB | 1,222 KiB | 280 KiB | 942 KiB | 0 KiB |
-| `rfiles/src` | 1,788 KiB | 1,154 KiB | 224 KiB | 930 KiB | 0 KiB |
-| rGUI repository root | 1,792 KiB | 1,158 KiB | 224 KiB | 934 KiB | 0 KiB |
-
-All three runs used 1 thread, 8 open descriptors and 0 live SHM mappings;
-`VmHWM` (active peak while painting the window before the idle release) was
-26,564–26,880 KiB. Before the graphics memory audit, the same geometry held
-four ARGB8888 SHM buffers: RSS ~27,056 KiB, PSS ~13,794 KiB and
-`PSS_Shmem` ~12,628 KiB. The old ~14 MiB RSS / ~7 MiB PSS snapshot corresponded
-to a half-width 788×1020 logical window with ~6,284 KiB of `PSS_Shmem`; window
-area doubles all panel buffers, so compare only at equal logical geometry and
-scale.
+| Metric | Value |
+|---|---:|
+| RSS | 2,836 KiB |
+| PSS | 2,127 KiB |
+| PSS_Anon | 524 KiB |
+| PSS_File | 1,603 KiB |
+| PSS_Shmem | 0 KiB |
+| VmHWM (active peak) | 40,776 KiB |
+| Threads | 1 |
+| Open descriptors | 9 |
 
 RSS counts shared memory in full; PSS apportions it across processes. These
 are single process-only snapshots, not peak usage or compositor-inclusive
-measurements. Results vary by system and workload. See the
+measurements. Results vary by system and workload. See the historical
 [memory audit](docs/memory-audit.md) and
 [measurement notes](https://github.com/luc444s/rGUI/blob/main/docs/measurements.md)
 for methodology, buffer accounting, stress results, latency and limitations.

@@ -407,6 +407,14 @@ fn write_terminal_preference(id: &str) -> io::Result<()> {
     Ok(())
 }
 
+pub(crate) fn spawn_reaped(mut command: Command) -> io::Result<()> {
+    let mut child = command.spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 fn terminal_eligible(app: &DesktopApp) -> bool {
     !app.no_display
         && app.categories.iter().any(|category| category == "TerminalEmulator")
@@ -523,8 +531,7 @@ impl DefaultApps {
         for path in paths {
             command.arg(path);
         }
-        command
-            .spawn()
+        spawn_reaped(command)
             .map_err(|error| format!("Cannot launch {}: {error}", app.name))?;
         Ok(app.name.clone())
     }
@@ -682,8 +689,7 @@ impl DefaultApps {
         {
             let mut command = Command::new("gio");
             command.arg("launch").arg(&app.path).current_dir(cwd);
-            command
-                .spawn()
+            spawn_reaped(command)
                 .map_err(|error| format!("Cannot launch {}: {error}", app.name))?;
             return Ok(app.name.clone());
         }
@@ -691,9 +697,9 @@ impl DefaultApps {
         let program = std::env::var_os("TERMINAL").unwrap_or_else(|| "wt.exe".into());
         #[cfg(not(windows))]
         let program = std::env::var_os("TERMINAL").unwrap_or_else(|| "x-terminal-emulator".into());
-        Command::new(program)
-            .current_dir(cwd)
-            .spawn()
+        let mut command = Command::new(program);
+        command.current_dir(cwd);
+        spawn_reaped(command)
             .map_err(|error| format!("Cannot launch terminal: {error}"))?;
         Ok("Terminal".into())
     }

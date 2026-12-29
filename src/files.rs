@@ -12,18 +12,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn open_with_default(path: &Path) -> std::io::Result<std::process::Child> {
+fn open_with_default(path: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
-    {
-        Command::new("cmd")
-            .args(["/C", "start", ""])
-            .arg(path)
-            .spawn()
-    }
+    let command = {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "start", ""]).arg(path);
+        command
+    };
     #[cfg(not(windows))]
-    {
-        Command::new("xdg-open").arg(path).spawn()
-    }
+    let command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(path);
+        command
+    };
+    crate::default_apps::spawn_reaped(command)
 }
 
 impl Files {
@@ -377,7 +379,7 @@ impl Files {
         if let Some(parent) = path.parent() {
             command.current_dir(parent);
         }
-        match command.spawn() {
+        match crate::default_apps::spawn_reaped(command) {
             Ok(_) => {
                 self.notice = Some(format!("Started {}", path.display()));
                 self.error = None;
@@ -1935,7 +1937,7 @@ impl Files {
                 command.arg(dir);
             }
         }
-        match command.spawn() {
+        match crate::default_apps::spawn_reaped(command) {
             Ok(_) => self.status_notice(app, "Opened new window"),
             Err(error) => {
                 self.error = Some(format!("Cannot open new window: {error}"));
