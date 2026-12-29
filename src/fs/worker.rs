@@ -42,11 +42,22 @@ pub(super) fn rename_path(from: &Path, to: &Path) -> Result<String, (PathBuf, St
 // External processes and scheduling order remain outside this guarantee.
 static OPERATION_LOCK: Mutex<()> = Mutex::new(());
 
+#[allow(dead_code)]
 pub fn spawn_task(
     sender: Sender<TaskResult>,
     wake: crate::wake::WakeWriter,
     id: u64,
     task: Task,
+) {
+    spawn_task_with_progress(sender, wake, id, task, None);
+}
+
+pub fn spawn_task_with_progress(
+    sender: Sender<TaskResult>,
+    wake: crate::wake::WakeWriter,
+    id: u64,
+    task: Task,
+    progress: Option<Sender<TaskProgress>>,
 ) {
     std::thread::spawn(move || {
         let _serial = OPERATION_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -93,6 +104,10 @@ pub fn spawn_task(
                 });
                 (outcome.map(|(message, _)| message), undo)
             }
+            Task::DeletePermanent { paths } => {
+                (super::permanent::delete_permanent(&paths, id, progress.as_ref(), Some(&wake)), None)
+            }
+            Task::Restore { paths } => (restore_from_trash(&paths), None),
             Task::Compress { dir, names, archive } => {
                 let result = compress(&dir, &names, &archive);
                 let undo = result.as_ref().ok().and_then(|_| {

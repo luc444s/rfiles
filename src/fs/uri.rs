@@ -49,7 +49,7 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-fn percent_decode(bytes: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn percent_decode(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {

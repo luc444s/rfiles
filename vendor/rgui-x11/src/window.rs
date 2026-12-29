@@ -30,10 +30,93 @@ impl App {
         Self::new_inner(title, width, height, false)
     }
 
+    /// Fixed-size dialog window centered on the X11 screen.
+    pub fn new_fixed_centered(title: &str, width: u32, height: u32) -> Result<Self> {
+        Self::new_inner_with(title, width, height, false, true)
+    }
+
+    pub(super) fn write_dialog_fixed_hints(&self, x: i16, y: i16) {
+        let normal_hints = create::intern(self.conn, "WM_NORMAL_HINTS").unwrap_or(0);
+        let size_hints = create::intern(self.conn, "WM_SIZE_HINTS").unwrap_or(0);
+        if normal_hints != 0 && size_hints != 0 {
+            // USPosition | USSize | PMinSize | PMaxSize
+            let flags = 1u32 | 2 | 16 | 32;
+            let data: [u32; 18] = [
+                flags,
+                x.max(0) as u32,
+                y.max(0) as u32,
+                self.width,
+                self.height,
+                self.width,
+                self.height,
+                self.width,
+                self.height,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ];
+            unsafe {
+                xcb_change_property(
+                    self.conn,
+                    XCB_PROP_MODE_REPLACE,
+                    self.window,
+                    normal_hints,
+                    size_hints,
+                    32,
+                    data.len() as u32,
+                    data.as_ptr() as *const c_void,
+                );
+            }
+        }
+        let window_type = create::intern(self.conn, "_NET_WM_WINDOW_TYPE").unwrap_or(0);
+        let dialog = create::intern(self.conn, "_NET_WM_WINDOW_TYPE_DIALOG").unwrap_or(0);
+        if window_type != 0 && dialog != 0 {
+            unsafe {
+                xcb_change_property(
+                    self.conn,
+                    XCB_PROP_MODE_REPLACE,
+                    self.window,
+                    window_type,
+                    XCB_ATOM_ATOM,
+                    32,
+                    1,
+                    &dialog as *const u32 as *const c_void,
+                );
+            }
+        }
+        let state = create::intern(self.conn, "_NET_WM_STATE").unwrap_or(0);
+        let modal = create::intern(self.conn, "_NET_WM_STATE_MODAL").unwrap_or(0);
+        if state != 0 && modal != 0 {
+            unsafe {
+                xcb_change_property(
+                    self.conn,
+                    XCB_PROP_MODE_REPLACE,
+                    self.window,
+                    state,
+                    XCB_ATOM_ATOM,
+                    32,
+                    1,
+                    &modal as *const u32 as *const c_void,
+                );
+            }
+        }
+    }
+
     /// A frameless window. The application provides its own close control;
     /// edges remain resizable and an optional drag zone can move it.
     pub fn new_borderless(width: u32, height: u32) -> Result<Self> {
         Self::new_inner("", width, height, true)
+    }
+
+    /// Frameless window with its title set before the initial map.
+    pub fn new_borderless_titled(title: &str, width: u32, height: u32) -> Result<Self> {
+        Self::new_inner(title, width, height, true)
     }
 
     pub fn set_window_title(&mut self, title: &str) {

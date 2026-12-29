@@ -194,10 +194,21 @@ impl App {
     pub fn new(title: &str, width: u32, height: u32) -> Result<Self> {
         Self::new_inner(title, width, height, false)
     }
+
+    /// Fixed-size dialog window. Wayland compositors own placement.
+    pub fn new_fixed_centered(title: &str, width: u32, height: u32) -> Result<Self> {
+        Self::new_inner_with(title, width, height, false, true)
+    }
     /// A frameless xdg_toplevel. The app must provide its own close control;
     /// edges remain resizable and an optional drag region can move the window.
     pub fn new_borderless(width: u32, height: u32) -> Result<Self> {
         Self::new_inner("", width, height, true)
+    }
+
+    /// Frameless window that already advertises its real title in the initial
+    /// commit, before compositor window-created rules inspect it.
+    pub fn new_borderless_titled(title: &str, width: u32, height: u32) -> Result<Self> {
+        Self::new_inner(title, width, height, true)
     }
     /// Set compositor metadata without adding a visible titlebar.
     pub fn set_window_title(&mut self, title: &str) {
@@ -218,6 +229,16 @@ impl App {
         width: u32,
         height: u32,
         borderless: bool,
+    ) -> Result<Self> {
+        Self::new_inner_with(title, width, height, borderless, false)
+    }
+
+    pub(super) fn new_inner_with(
+        title: &str,
+        width: u32,
+        height: u32,
+        borderless: bool,
+        fixed_size: bool,
     ) -> Result<Self> {
         if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
             return Err("window dimensions must fit positive Wayland coordinates".into());
@@ -240,14 +261,24 @@ impl App {
         let toplevel = xdg_surface.get_toplevel(&q, ());
         toplevel.set_title(title.to_owned());
         toplevel.set_app_id("rgui".to_owned());
+        if fixed_size {
+            toplevel.set_min_size(width as i32, height as i32);
+            toplevel.set_max_size(width as i32, height as i32);
+        }
         let decoration = state
             .globals
             .decoration_manager
             .as_ref()
-            .filter(|_| !borderless)
             .map(|manager| {
                 let decoration = manager.get_toplevel_decoration(&toplevel, &q, ());
-                decoration.set_mode(zxdg_toplevel_decoration_v1::Mode::ServerSide);
+                // Borderless windows still negotiate a decoration object in
+                // ClientSide mode: compositors keep them frameless (rfiles
+                // paints its own bar) while treating them as resizable.
+                decoration.set_mode(if borderless {
+                    zxdg_toplevel_decoration_v1::Mode::ClientSide
+                } else {
+                    zxdg_toplevel_decoration_v1::Mode::ServerSide
+                });
                 decoration
             });
         let viewport = state

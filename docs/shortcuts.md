@@ -18,7 +18,8 @@ Estado: implementados en rfiles. Lista mínima, sin edición inline.
 | `Ctrl+Shift+N` | Nueva carpeta |
 | `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` | Deshacer / rehacer |
 | `F2` | Renombrar el único elemento seleccionado |
-| `Delete` | Mover la selección a la papelera |
+| `Delete` | Mover la selección a la papelera (en la Papelera, eliminar permanentemente) |
+| `Shift+Delete` | Eliminar permanentemente la selección tras confirmar |
 | `F5` | Recargar |
 | `Menú` / `Shift+F10` | Menú contextual |
 | Flechas / `PageUp` / `PageDown` / `Home` / `End` | Mover cursor; con `Shift`, extender selección |

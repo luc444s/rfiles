@@ -61,6 +61,16 @@ impl App {
         height: u32,
         borderless: bool,
     ) -> Result<Self> {
+        Self::new_inner_with(title, width, height, borderless, false)
+    }
+
+    pub(super) fn new_inner_with(
+        title: &str,
+        width: u32,
+        height: u32,
+        borderless: bool,
+        fixed_centered: bool,
+    ) -> Result<Self> {
         if width == 0 || height == 0 || width > u16::MAX as u32 || height > u16::MAX as u32 {
             return Err("window dimensions must fit positive X11 coordinates".into());
         }
@@ -130,6 +140,16 @@ impl App {
         let shm = query_shm(conn);
 
         let window = unsafe { xcb_generate_id(conn) };
+        let (pos_x, pos_y) = if fixed_centered {
+            let screen_w = i32::from(unsafe { (*screen).width_in_pixels });
+            let screen_h = i32::from(unsafe { (*screen).height_in_pixels });
+            (
+                ((screen_w - width as i32) / 2).max(0) as i16,
+                ((screen_h - height as i32) / 2).max(0) as i16,
+            )
+        } else {
+            (0, 0)
+        };
         let event_mask = XCB_EVENT_MASK_KEY_PRESS
             | XCB_EVENT_MASK_KEY_RELEASE
             | XCB_EVENT_MASK_BUTTON_PRESS
@@ -153,8 +173,8 @@ impl App {
                 0,
                 window,
                 (*screen).root,
-                0,
-                0,
+                pos_x,
+                pos_y,
                 width as u16,
                 height as u16,
                 0,
@@ -272,6 +292,9 @@ impl App {
         }
         app.write_title();
         app.write_app_id();
+        if fixed_centered {
+            app.write_dialog_fixed_hints(pos_x, pos_y);
+        }
         app.xdnd_advertise();
         unsafe {
             xcb_map_window(conn, window);

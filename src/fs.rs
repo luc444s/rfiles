@@ -25,6 +25,9 @@ mod trash_impl;
 mod trash_impl;
 #[path = "fs/worker.rs"]
 mod worker;
+mod permanent;
+#[path = "fs/restore.rs"]
+mod restore;
 #[path = "fs/undo.rs"]
 mod undo;
 #[path = "fs/browse.rs"]
@@ -32,12 +35,15 @@ mod browse;
 #[path = "fs/properties.rs"]
 mod properties_impl;
 pub use uri::{parse_uri_list, uri_list};
-pub use worker::{spawn_properties, spawn_task};
+#[allow(unused_imports)]
+pub use worker::{spawn_properties, spawn_task, spawn_task_with_progress};
+pub use permanent::is_in_trash;
 #[allow(unused_imports)]
 pub use browse::{Entry, SortKey, Place, PlaceKind, DriveInfo, DirData, LoadResult, spawn_load, sort_entries, places, drive_infos};
 #[cfg(test)]
 use browse::{scan, xdg_value};
 use trash_impl::trash;
+use restore::restore_from_trash;
 #[cfg(test)]
 use trash_impl::trash_with_data;
 use worker::rename_path;
@@ -65,6 +71,12 @@ pub enum Task {
         cut: bool,
     },
     Trash {
+        paths: Vec<PathBuf>,
+    },
+    DeletePermanent {
+        paths: Vec<PathBuf>,
+    },
+    Restore {
         paths: Vec<PathBuf>,
     },
     Compress {
@@ -132,6 +144,13 @@ pub struct TaskResult {
     pub id: u64,
     pub result: Result<String, (PathBuf, String)>,
     pub undo: Option<UndoOp>,
+}
+
+#[derive(Clone, Copy)]
+pub struct TaskProgress {
+    pub id: u64,
+    pub current: u64,
+    pub total: u64,
 }
 
 pub struct PropertyResult {

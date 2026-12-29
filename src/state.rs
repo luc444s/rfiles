@@ -594,8 +594,8 @@ pub(crate) fn menu_entries_place() -> Vec<MenuEntry> {
         },
     ]
 }
-pub(crate) fn menu_entries_files() -> Vec<MenuEntry> {
-    vec![
+pub(crate) fn menu_entries_files(in_trash: bool) -> Vec<MenuEntry> {
+    let mut entries = vec![
         MenuEntry {
             id: MenuItemId::OpenDefault,
             label: "Open With".into(),
@@ -646,8 +646,8 @@ pub(crate) fn menu_entries_files() -> Vec<MenuEntry> {
             separator: true,
         },
         MenuEntry {
-            id: MenuItemId::Trash,
-            label: "Move to Trash".into(),
+            id: if in_trash { MenuItemId::DeletePermanent } else { MenuItemId::Trash },
+            label: if in_trash { "Delete Permanently" } else { "Move to Trash" }.into(),
             enabled: true,
             submenu: false,
             separator: true,
@@ -659,7 +659,20 @@ pub(crate) fn menu_entries_files() -> Vec<MenuEntry> {
             submenu: false,
             separator: false,
         },
-    ]
+    ];
+    if in_trash {
+        entries.insert(
+            1,
+            MenuEntry {
+                id: MenuItemId::Restore,
+                label: "Restore".into(),
+                enabled: true,
+                submenu: false,
+                separator: true,
+            },
+        );
+    }
+    entries
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -789,7 +802,9 @@ pub(crate) enum MenuItemId {
     CopyTo,
     Rename,
     Compress,
+    Restore,
     Trash,
+    DeletePermanent,
     SelectAll,
     Properties,
 }
@@ -956,6 +971,12 @@ pub(crate) struct Files {
     pub(crate) task_id: u64,
     pub(crate) task_sender: Sender<fs::TaskResult>,
     pub(crate) task_receiver: Receiver<fs::TaskResult>,
+    pub(crate) task_progress_sender: Sender<fs::TaskProgress>,
+    pub(crate) task_progress_receiver: Receiver<fs::TaskProgress>,
+    pub(crate) task_progress: Option<fs::TaskProgress>,
+    pub(crate) confirm_sender: Sender<crate::confirm::ConfirmResult>,
+    pub(crate) confirm_receiver: Receiver<crate::confirm::ConfirmResult>,
+    pub(crate) pending_confirm: Option<crate::confirm::PendingConfirm>,
     pub(crate) prop_id: u64,
     pub(crate) prop_sender: Sender<fs::PropertyResult>,
     pub(crate) prop_receiver: Receiver<fs::PropertyResult>,
@@ -1108,7 +1129,7 @@ mod tests {
             target: MenuTarget::Entries,
             paths: Vec::new(),
             dir: PathBuf::from("/"),
-            items: menu_entries_files(),
+            items: menu_entries_files(false),
             submenu: vec![
                 MenuEntry {
                     id: MenuItemId::OpenDefault,
@@ -1159,6 +1180,13 @@ mod tests {
                 "Properties"
             ]
         );
+        let files: Vec<_> = menu_entries_files(false).iter().map(|e| e.label.clone()).collect();
+        assert!(files.iter().any(|label| label == "Move to Trash"));
+        assert!(!files.iter().any(|label| label == "Delete Permanently"));
+        let trash: Vec<_> = menu_entries_files(true).iter().map(|e| e.label.clone()).collect();
+        assert!(trash.iter().any(|label| label == "Restore"));
+        assert!(trash.iter().any(|label| label == "Delete Permanently"));
+        assert!(!trash.iter().any(|label| label == "Move to Trash"));
     }
     #[test]
     fn settings_footer_and_places_do_not_overlap() {

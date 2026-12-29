@@ -205,8 +205,21 @@ impl Files {
             app.request_repaint(self.layout.status);
             return None;
         };
-        fs::spawn_task(self.task_sender.clone(), wake, id, task);
-        self.notice = Some("Working...".into());
+        let progress = self.task_progress_sender.clone();
+        let working = if matches!(&task, fs::Task::DeletePermanent { .. }) {
+            "Deleting permanently..."
+        } else {
+            "Working..."
+        };
+        fs::spawn_task_with_progress(
+            self.task_sender.clone(),
+            wake,
+            id,
+            task,
+            Some(progress),
+        );
+        self.task_progress = None;
+        self.notice = Some(working.into());
         self.error = None;
         app.request_repaint(self.layout.status);
         Some(id)
@@ -214,8 +227,15 @@ impl Files {
     fn spawn_task(&mut self, app: &mut App, task: fs::Task) {
         let _ = self.queue_task(app, task);
     }
+    pub(crate) fn handle_task_progress(&mut self, app: &mut App, progress: fs::TaskProgress) {
+        self.task_progress = Some(progress);
+        app.request_repaint(self.layout.status);
+    }
     pub(crate) fn handle_task_result(&mut self, app: &mut App, result: fs::TaskResult) {
         let id = result.id;
+        if self.task_progress.is_some_and(|progress| progress.id == id) {
+            self.task_progress = None;
+        }
         let is_error = result.result.is_err();
         let mut refreshed_history = result.undo;
         let (message, confirm_message) = match result.result {
@@ -508,13 +528,14 @@ impl Files {
             }
             let run_enabled = indices.len() == 1 && self.view_executable(indices[0]);
             let submenu = self.open_with_submenu(&paths[0], Some(run_enabled));
+            let in_trash = fs::is_in_trash(&dir);
             self.menu = Some(Menu {
                 x: x as i32,
                 y: y as i32,
                 target: MenuTarget::Entries,
                 paths,
                 dir,
-                items: menu_entries_files(),
+                items: menu_entries_files(in_trash),
                 submenu,
                 submenu_open: false,
                 hover: None,
@@ -681,9 +702,19 @@ impl Files {
                     ));
                 }
             }
+            MenuItemId::Restore => {
+                if !paths.is_empty() {
+                    self.spawn_task(app, fs::Task::Restore { paths });
+                }
+            }
             MenuItemId::Trash => {
                 if !paths.is_empty() {
-                    self.spawn_task(app, fs::Task::Trash { paths });
+                    self.confirm_move_to_trash(app, paths);
+                }
+            }
+            MenuItemId::DeletePermanent => {
+                if !paths.is_empty() {
+                    self.confirm_permanent_delete(app, paths);
                 }
             }
             MenuItemId::SelectAll => {
@@ -1908,7 +1939,96 @@ impl Files {
             self.status_notice(app, "Nothing selected");
             return;
         }
-        self.spawn_task(app, fs::Task::Trash { paths });
+        if self.current.as_deref().is_some_and(fs::is_in_trash) {
+            self.confirm_permanent_delete(app, paths);
+            return;
+        }
+        self.confirm_move_to_trash(app, paths);
+    }
+    fn permanent_delete_selection(&mut self, app: &mut App) {
+        if self.this_pc_view() {
+            return;
+        }
+        let paths = self.selected_paths();
+        if paths.is_empty() {
+            self.status_notice(app, "Nothing selected");
+            return;
+        }
+        self.confirm_permanent_delete(app, paths);
+    }
+    fn confirm_move_to_trash(&mut self, app: &mut App, paths: Vec<PathBuf>) {
+        self.confirm_action(app, paths, crate::confirm::ConfirmOperation::MoveToTrash);
+    }
+    fn confirm_permanent_delete(&mut self, app: &mut App, paths: Vec<PathBuf>) {
+        self.confirm_action(app, paths, crate::confirm::ConfirmOperation::DeletePermanently);
+    }
+    fn confirm_action(
+        &mut self,
+        app: &mut App,
+        paths: Vec<PathBuf>,
+        operation: crate::confirm::ConfirmOperation,
+    ) {
+        if self.pending_confirm.is_some() {
+            return;
+        }
+        let Ok(wake) = self.wake_writer.try_clone() else {
+            self.error = Some("Could not create confirmation wake channel".into());
+            self.notice = None;
+            app.request_repaint(self.layout.status);
+            return;
+        };
+        match crate::confirm::spawn_confirm_window(
+            operation,
+            paths.clone(),
+            self.layout.width.max(1) as u32,
+            self.layout.height.max(1) as u32,
+            self.confirm_sender.clone(),
+            wake,
+        ) {
+            Ok(()) => {
+                self.pending_confirm =
+                    Some(crate::confirm::PendingConfirm { paths, operation });
+                self.error = None;
+                self.notice = Some("Waiting for confirmation...".into());
+            }
+            Err(error) => {
+                self.error = Some(format!("Cannot open confirmation window: {error}"));
+                self.notice = None;
+            }
+        }
+        app.request_repaint(self.layout.status);
+    }
+    pub(crate) fn handle_confirm_result(
+        &mut self,
+        app: &mut App,
+        result: crate::confirm::ConfirmResult,
+    ) {
+        let Some(pending) = self.pending_confirm.take() else {
+            return;
+        };
+        if result.confirmed && !pending.paths.is_empty() {
+            let task = match pending.operation {
+                crate::confirm::ConfirmOperation::MoveToTrash => {
+                    fs::Task::Trash { paths: pending.paths }
+                }
+                crate::confirm::ConfirmOperation::DeletePermanently => {
+                    fs::Task::DeletePermanent { paths: pending.paths }
+                }
+            };
+            self.spawn_task(app, task);
+        } else {
+            self.error = None;
+            self.notice = Some(
+                match pending.operation {
+                    crate::confirm::ConfirmOperation::MoveToTrash => "Move to Trash cancelled",
+                    crate::confirm::ConfirmOperation::DeletePermanently => {
+                        "Permanent deletion cancelled"
+                    }
+                }
+                .into(),
+            );
+            app.request_repaint(self.layout.status);
+        }
     }
     fn new_folder_dialog(&mut self, app: &mut App) {
         if self.this_pc_view() {
@@ -3242,7 +3362,11 @@ impl Files {
             return;
         }
         if code == 111 && !ctrl && !alt {
-            self.trash_selection(app); // Delete
+            if shift {
+                self.permanent_delete_selection(app); // Shift+Delete
+            } else {
+                self.trash_selection(app); // Delete
+            }
             return;
         }
         if (code == 14 && !ctrl && !alt) || (alt && code == 103) {

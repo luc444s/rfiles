@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use rfiles::rthumb;
 mod clipboard;
+mod confirm;
 mod default_apps;
 mod defaults;
 mod external_icons;
@@ -59,7 +60,7 @@ fn create_app(
         if bar.is_native() {
             App::new(title, 760, 500)
         } else {
-            App::new_borderless(760, 500)
+            App::new_borderless_titled(title, 760, 500)
         }
     }
     #[cfg(not(windows))]
@@ -67,7 +68,7 @@ fn create_app(
         if bar.is_native() {
             App::new(title, 760, 500)
         } else {
-            App::new_borderless(760, 500)
+            App::new_borderless_titled(title, 760, 500)
         }
     }
 }
@@ -89,6 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let mut trace = false;
     let mut portal_mode = false;
+    let mut confirm_delete = false;
     let mut start_this_pc = false;
     let mut picker_mode = false;
     let mut picker_output: Option<PathBuf> = None;
@@ -104,6 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--trace" => trace = true,
             "--portal" => portal_mode = true,
+            "--confirm-delete" => confirm_delete = true,
             "--this-pc" => start_this_pc = true,
             "--picker" => picker_mode = true,
             "--multiple" => picker_multiple = true,
@@ -142,6 +145,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+    }
+    if confirm_delete {
+        if portal_mode
+            || picker_mode
+            || picker_output.is_some()
+            || initial_arg.is_some()
+            || start_this_pc
+            || trace
+        {
+            return Err("--confirm-delete cannot be combined with other options".into());
+        }
+        let confirmed = confirm::run_confirm_window()?;
+        std::process::exit(if confirmed { 0 } else { 1 });
     }
     if portal_mode {
         if picker_mode || picker_output.is_some() {
@@ -234,6 +250,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     wake_reader.set_nonblocking(true)?;
     let (sender, receiver) = mpsc::channel();
     let (task_sender0, task_receiver0) = mpsc::channel();
+    let (task_progress_sender0, task_progress_receiver0) = mpsc::channel();
+    let (confirm_sender0, confirm_receiver0) = mpsc::channel();
     let (prop_sender0, prop_receiver0) = mpsc::channel();
     let (search_sender0, search_receiver0) = mpsc::channel();
     let home = sys::home_dir();
@@ -337,6 +355,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         task_id: 0,
         task_sender: task_sender0,
         task_receiver: task_receiver0,
+        task_progress_sender: task_progress_sender0,
+        task_progress_receiver: task_progress_receiver0,
+        task_progress: None,
+        confirm_sender: confirm_sender0,
+        confirm_receiver: confirm_receiver0,
+        pending_confirm: None,
         prop_id: 0,
         prop_sender: prop_sender0,
         prop_receiver: prop_receiver0,
@@ -370,7 +394,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.run_state(
         &mut state,
         Some(wake_fd),
-        |state, event, app| match event {
+        |state, event, app| {
+            if state.pending_confirm.is_some()
+                && !matches!(&event, InputEvent::Resize { .. })
+            {
+                return;
+            }
+            match event {
             InputEvent::PointerDown {
                 serial,
                 x,
@@ -413,6 +443,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 caps,
             } => state.handle_key_event(app, code, pressed, ctrl, shift, alt, caps),
             InputEvent::Resize { width, height } => state.handle_resize(app, width, height),
+            }
         },
         |state, app| {
             state.handle_key_repeat_timeout(app);
@@ -429,6 +460,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             while let Ok(result) = state.receiver.try_recv() {
                 state.apply_result(app, result);
+            }
+            while let Ok(progress) = state.task_progress_receiver.try_recv() {
+                state.handle_task_progress(app, progress);
+            }
+            while let Ok(result) = state.confirm_receiver.try_recv() {
+                state.handle_confirm_result(app, result);
             }
             while let Ok(result) = state.task_receiver.try_recv() {
                 state.handle_task_result(app, result);

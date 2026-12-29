@@ -82,6 +82,11 @@ impl App {
         Self::new_inner("", width, height, true)
     }
 
+    /// Frameless window with its real title supplied at creation time.
+    pub fn new_borderless_titled(title: &str, width: u32, height: u32) -> Result<Self> {
+        Self::new_inner(title, width, height, true)
+    }
+
     pub fn set_window_title(&mut self, title: &str) {
         self.title = title.to_owned();
         let text = wide(&self.title);
