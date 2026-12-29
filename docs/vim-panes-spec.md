@@ -14,7 +14,7 @@ teclas. Los movimientos no recorren de nuevo el directorio.
 
 Estado comprobable en esta entrega: parser de `gg`, `G`, `N G`, `N j/k`,
 `yy`, `dd`, `N yy/dd`, `p`, `h`, `j`, `k`, `l` (en lista abre,
-en cuadrícula se desplaza), `Enter`, `Backspace`, `r`, `u`,
+en cuadrícula se desplaza), `Enter`, `Backspace`, `r` (renombrar), `u`,
 `gl`, `gi`, `gt`, `gT`, `N gt`, `g.`, `/`, `v`, `V`, `Space`,
 `Ctrl+D`, `Ctrl+U` y Escape. `G`, `gg`, `N G`, `Ctrl+D` y `Ctrl+U`
 extienden la selección en modo visual. `V` todavía usa selección

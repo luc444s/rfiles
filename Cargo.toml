@@ -3,7 +3,7 @@ name = "rfiles"
 version = "0.0.1"
 edition = "2021"
 license = "MIT"
-description = "Native lightweight Wayland file manager built with rGUI"
+description = "Native lightweight file manager for Wayland, X11 and Windows built with rGUI"
 build = "build.rs"
 
 [dependencies]

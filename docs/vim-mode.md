@@ -28,7 +28,6 @@ para procesar teclas ni recorre de nuevo el directorio en cada movimiento.
 | `N G` | Elemento `N` (sin contar desde cero) |
 | `Enter` | Abrir el elemento bajo el cursor |
 | `Backspace` | Subir al directorio padre |
-| `r` | Recargar el directorio |
 | `u` | Deshacer |
 | `Ctrl+D` / `Ctrl+U` | Media página abajo / arriba |
 | `Esc` | Volver a modo normal y cancelar prefijos |
@@ -62,7 +61,7 @@ directorio, pestaña o abrir un menú/diálogo se cancela el estado visual.
 | `N yy` / `N dd` | Seleccionar un rango de `N` elementos y copiarlo/cortarlo |
 | `p` | Pegar |
 | `D` / `dD` (Shift+D tras `d`) | Mover la selección a la papelera |
-| `r` | Renombrar (acción clásica solo si hay un elemento) |
+| `r` | Renombrar el único elemento seleccionado |
 | `/` | Abrir la búsqueda |
 | `gl` / `gi` | Vista Lista / Cuadrícula |
 | `gt` / `gT` / `N gt` | Pestaña siguiente / anterior / ir a la pestaña `N` |

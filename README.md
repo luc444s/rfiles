@@ -2,7 +2,7 @@
 
 ### Ultra-lightweight file management, without the overhead.
 
-Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux + Wayland.
+Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux (Wayland and X11) and Windows (Win32).
 
 ![rfiles showing the filesystem in list view](assets/screenshot.png)
 
@@ -76,21 +76,24 @@ for methodology, buffer accounting, stress results, latency and limitations.
 
 ## Install
 
-Requires Rust (edition 2021), a Wayland compositor and Linux. Runtime helpers
-used by file actions: `xdg-open`, `tar`, XDG user directories and a trash
-implementation at `$XDG_DATA_HOME/Trash`.
+Requires Rust (edition 2021). The default build targets Linux with Wayland;
+X11 and Win32 are optional backend features:
 
 ```sh
-cargo install --git https://github.com/luc444s/rfiles
-```
-
-Or from a local checkout:
-
-```sh
-git clone https://github.com/luc444s/rfiles
-cd rfiles
+# Linux Wayland (default)
 cargo install --path .
+
+# Linux X11
+cargo install --path . --no-default-features --features x11
+
+# Windows (Win32)
+cargo install --path . --no-default-features --features win32
 ```
+
+From a Git checkout instead of a local one, use
+`cargo install --git https://github.com/luc444s/rfiles` with the same feature
+flags. On Linux, file actions use runtime helpers such as `xdg-open`, `tar`,
+XDG user directories and a trash implementation at `$XDG_DATA_HOME/Trash`.
 
 This installs `rfiles` into Cargo's bin directory (`~/.cargo/bin` normally).
 The required rGUI library crates are vendored under `vendor/` so the repository

@@ -1,6 +1,6 @@
 # rfiles — Atajos de teclado
 
-Estado: implementados en rfiles v1.3. Lista mínima, sin edición inline.
+Estado: implementados en rfiles. Lista mínima, sin edición inline.
 
 | Atajo | Acción |
 |---|---|
