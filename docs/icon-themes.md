@@ -16,6 +16,11 @@ Los nombres reconocidos actualmente son `file-archive`, `file-code`,
 `file-config`, `file-doc`, `file-docx`, `file-generic`, `file-pdf`, `file-ppt`,
 `file-pptx`, `file-txt`, `file-xls`, `file-xlsx`, `image-x-generic` y `folder`.
 El formato RPACK actual no lleva viewBox ni tamaños: la vista previa estima
-los límites desde la geometría. Aún no hay selector en Settings, cambio en
-caliente ni comandos Vim `:icons`; no presentar esta vista previa como
-compatibilidad completa con temas FreeDesktop.
+los límites desde la geometría. Desde el intérprete Vim existente se admiten
+`:icons`, `:icons list`, `:icons use NOMBRE`, `:icons info NOMBRE`,
+`:icons reload`, `:icons remove NOMBRE` y `:icons reset`; el cambio se
+aplica inmediatamente. La eliminación se niega si el directorio contiene
+archivos inesperados.
+La instalación exige el CLI `rgui-iconc install` y una licencia explícita;
+no hay selector en Settings ni `:icons install` todavía. No presentar
+esta vista previa como compatibilidad completa con temas FreeDesktop.

@@ -3476,6 +3476,7 @@ impl Files {
     fn execute_vim_command(&mut self, app: &mut App, command: &str) {
         let (verb, arg) = crate::vim::commands::parse(command);
         match verb {
+            "icons" => crate::icon_commands::execute(self, app, arg),
             "cd" => {
                 if arg == "-" {
                     self.go_back(app);

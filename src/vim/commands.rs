@@ -26,5 +26,7 @@ mod tests {
             ("tabnew", "/ruta con espacios")
         );
         assert_eq!(parse("pwd"), ("pwd", ""));
+        assert_eq!(parse("icons use Papirus"), ("icons", "use Papirus"));
+        assert_eq!(parse("icons info \"My Pack\""), ("icons", "info \"My Pack\""));
     }
 }

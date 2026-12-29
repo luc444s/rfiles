@@ -177,6 +177,49 @@ pub fn installed_at(root: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(packs)
 }
 
+/// Remove only the three expected files from an installed package. Refuse
+/// unexpected contents rather than recursively deleting user-owned data.
+pub fn remove_at(root: &Path, name: &str) -> Result<()> {
+    if !valid_name(name) {
+        return Err("invalid pack name".into());
+    }
+    let dir = root.join(name);
+    if !fs::symlink_metadata(&dir)?.file_type().is_dir() {
+        return Err("pack path is not a directory".into());
+    }
+    let expected = ["icons.rpack", "manifest.json", "licenses"];
+    let entries: Vec<_> = fs::read_dir(&dir)?
+        .map(|entry| entry.map(|e| e.file_name()))
+        .collect::<io::Result<_>>()?;
+    if entries.len() != expected.len()
+        || entries
+            .iter()
+            .any(|entry| !expected.iter().any(|name| entry == name))
+    {
+        return Err("pack contains unexpected files; refusing removal".into());
+    }
+    for file in ["icons.rpack", "manifest.json", "licenses/LICENSE"] {
+        let path = dir.join(file);
+        if !fs::symlink_metadata(&path)?.file_type().is_file() {
+            return Err("pack contains a non-regular file".into());
+        }
+    }
+    if !fs::symlink_metadata(dir.join("licenses"))?
+        .file_type()
+        .is_dir()
+        || fs::read_dir(dir.join("licenses"))?.count() != 1
+    {
+        return Err("license directory contains unexpected files".into());
+    }
+    IconPack::open(dir.join("icons.rpack"))?;
+    fs::remove_file(dir.join("icons.rpack"))?;
+    fs::remove_file(dir.join("manifest.json"))?;
+    fs::remove_file(dir.join("licenses/LICENSE"))?;
+    fs::remove_dir(dir.join("licenses"))?;
+    fs::remove_dir(dir)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,6 +259,11 @@ mod tests {
         fs::write(&pack_path, "corrupt").unwrap();
         assert!(install_at(&root, "New", &pack_path, &license).is_err());
         assert!(!root.join("New").exists());
+        fs::write(installed.join("notes.txt"), "user content").unwrap();
+        assert!(remove_at(&root, "Example").is_err());
+        fs::remove_file(installed.join("notes.txt")).unwrap();
+        remove_at(&root, "Example").unwrap();
+        assert!(!installed.exists());
         fs::remove_dir_all(root).unwrap();
     }
 }

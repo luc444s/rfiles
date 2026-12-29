@@ -130,6 +130,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(())
         }
+        Some("remove") => {
+            let name = args.next().ok_or("usage: rgui-iconc remove NAME")?;
+            if args.next().is_some() {
+                return Err("unexpected argument".into());
+            }
+            rgui_iconc::install::remove_at(&rgui_iconc::install::default_pack_dir()?, &name)?;
+            Ok(())
+        }
         Some("inspect") => {
             let name = args.next().ok_or("usage: rgui-iconc inspect NAME")?;
             if args.next().is_some() {

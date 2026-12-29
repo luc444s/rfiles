@@ -13,6 +13,7 @@ mod font;
 mod format;
 mod fs;
 mod icon_geometry;
+mod icon_commands;
 mod key_repeat;
 mod location;
 mod rfs;

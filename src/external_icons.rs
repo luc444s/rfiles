@@ -3,7 +3,10 @@
 use crate::{file_icons::FileIconKind, icon_geometry::draw_op, paint::Painter};
 use rgui_draw::icon::IconOp;
 use rgui_icons::{IconPack, PreparedIcon};
-use std::{cell::RefCell, path::Path, sync::OnceLock};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+};
 
 const FILE_NAMES: [&str; 13] = [
     "file-archive",
@@ -62,6 +65,7 @@ impl Resolved {
 }
 
 struct ExternalIcons {
+    path: PathBuf,
     files: [Option<Resolved>; FILE_NAMES.len()],
     folder: Option<Resolved>,
 }
@@ -70,13 +74,13 @@ impl ExternalIcons {
     fn open(path: &Path) -> Option<Self> {
         let pack = IconPack::open(path).ok()?;
         Some(Self {
+            path: path.to_owned(),
             files: std::array::from_fn(|index| Resolved::from_pack(&pack, FILE_NAMES[index])),
             folder: Resolved::from_pack(&pack, FOLDER_NAME),
         })
     }
 }
 
-static ENABLED: OnceLock<bool> = OnceLock::new();
 thread_local! {
     static SELECTED: RefCell<Option<ExternalIcons>> = RefCell::new(
         std::env::var_os("RFILES_ICON_PACK")
@@ -84,8 +88,25 @@ thread_local! {
     );
 }
 
-fn enabled() -> bool {
-    *ENABLED.get_or_init(|| std::env::var_os("RFILES_ICON_PACK").is_some())
+pub(crate) fn select(path: &Path) -> Result<(), &'static str> {
+    let icons = ExternalIcons::open(path).ok_or("Invalid or unreadable icon pack")?;
+    SELECTED.with_borrow_mut(|selected| *selected = Some(icons));
+    Ok(())
+}
+
+pub(crate) fn reset() {
+    SELECTED.with_borrow_mut(|selected| *selected = None);
+}
+
+pub(crate) fn reload() -> Result<(), &'static str> {
+    let path = SELECTED
+        .with_borrow(|selected| selected.as_ref().map(|icons| icons.path.clone()))
+        .ok_or("No icon pack selected")?;
+    select(&path)
+}
+
+pub(crate) fn current() -> Option<PathBuf> {
+    SELECTED.with_borrow(|selected| selected.as_ref().map(|icons| icons.path.clone()))
 }
 
 pub(crate) fn draw_file(
@@ -95,9 +116,6 @@ pub(crate) fn draw_file(
     size: i32,
     kind: FileIconKind,
 ) -> bool {
-    if !enabled() {
-        return false;
-    }
     SELECTED.with_borrow(|selected| {
         let Some(icon) = selected
             .as_ref()
@@ -111,9 +129,6 @@ pub(crate) fn draw_file(
 }
 
 pub(crate) fn draw_folder(p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32) -> bool {
-    if !enabled() {
-        return false;
-    }
     SELECTED.with_borrow(|selected| {
         let Some(icon) = selected.as_ref().and_then(|icons| icons.folder.as_ref()) else {
             return false;
@@ -144,5 +159,31 @@ mod tests {
             }
         });
         assert!(seen);
+    }
+
+    #[test]
+    fn repeated_theme_switches_release_the_previous_selection() {
+        let source = r##"<svg><rect width="24" height="24" fill="#112233"/></svg>"##;
+        let path = std::path::PathBuf::from("/tmp/opencode").join(format!(
+            "rfiles-icon-switch-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            rgui_iconc::compile_pack(&[("folder", source)]).unwrap(),
+        )
+        .unwrap();
+        for _ in 0..100 {
+            select(&path).unwrap();
+            assert_eq!(current(), Some(path.clone()));
+            reload().unwrap();
+            reset();
+            assert!(current().is_none());
+        }
+        std::fs::remove_file(path).unwrap();
     }
 }
