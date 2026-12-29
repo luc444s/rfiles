@@ -74,6 +74,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             Ok(())
         }
+        Some("import") => {
+            let source = args.next().ok_or(
+                "usage: rgui-iconc import DIR --license FILE [--theme NAME] [--size N] [--scale N]",
+            )?;
+            let (mut theme, mut license, mut size, mut scale) = (None, None, 48u32, 1u32);
+            while let Some(option) = args.next() {
+                match option.as_str() {
+                    "--theme" => theme = Some(args.next().ok_or("missing theme name")?),
+                    "--license" => license = Some(args.next().ok_or("missing license file")?),
+                    "--size" => size = args.next().ok_or("missing size")?.parse()?,
+                    "--scale" => scale = args.next().ok_or("missing scale")?.parse()?,
+                    _ => return Err(format!("unknown import option: {option}").into()),
+                }
+            }
+            let license = license.ok_or("import requires --license FILE")?;
+            let path = rgui_iconc::importer::import_directory(
+                Path::new(&source),
+                theme.as_deref(),
+                Path::new(&license),
+                size,
+                scale,
+                &rgui_iconc::install::default_pack_dir()?,
+            )?;
+            println!("{}", path.display());
+            Ok(())
+        }
         Some("verify") => {
             let path = args.next().ok_or("usage: rgui-iconc verify FILE.rpack")?;
             if args.next().is_some() {
