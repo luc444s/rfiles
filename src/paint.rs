@@ -906,7 +906,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
                 path.h as i32,
                 0,
                 1,
-                if state.editing { ACCENT } else { BORDER },
+                if state.editing { ACCENT } else { MUTED },
                 path_bg,
             );
             if state.editing {
@@ -1071,6 +1071,7 @@ fn draw_tabs(state: &Files, p: &mut Painter<'_, '_>, layout: &Layout, fonts: &Fo
         let active = index == state.active_tab;
         p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0,
             if active { LIST_BG } else { FIELD });
+        p.fill(rect.x, rect.y + 4, 1, (rect.h as i32 - 8).max(1), MUTED);
         if active {
             p.fill(rect.x + 5, rect.y + rect.h as i32 - 1,
                 (rect.w as i32 - 10).max(0), 2, LIST_BG);
@@ -1121,7 +1122,7 @@ fn draw_search_bar(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts
             field.h as i32,
             0,
             1,
-            if state.search.open { ACCENT } else { BORDER },
+            if state.search.open { ACCENT } else { MUTED },
             field_bg,
         );
         let text_x = field.x + 9;
@@ -3128,7 +3129,7 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             } else if picker.name_focused {
                 ACCENT
             } else {
-                BORDER
+                MUTED
             };
             p.rounded_border(
                 field.x,
