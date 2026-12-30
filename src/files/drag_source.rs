@@ -79,7 +79,7 @@ impl Files {
         if drag.active {
             let data = fs::uri_list(&drag.paths);
             if data.is_empty() {
-                self.error = Some("Cannot export selection".into());
+                self.set_error(Some("Cannot export selection".into()));
                 self.set_notice(None);
             } else {
                 let label = if drag.paths.len() == 1 {
@@ -96,10 +96,10 @@ impl Files {
                     eprintln!("rfiles dnd start_drag started={started} paths={}", drag.paths.len());
                 }
                 if started {
-                    self.error = None;
+                    self.set_error(None);
                     self.exported = Some(drag.paths.clone());
                 } else {
-                    self.error = Some("Drag and drop unavailable".into());
+                    self.set_error(Some("Drag and drop unavailable".into()));
                     self.set_notice(None);
                 }
             }

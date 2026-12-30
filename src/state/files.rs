@@ -49,6 +49,7 @@ pub(crate) struct Files {
     pub(crate) pending_inline_edit: Option<PathBuf>,
     pub(crate) pending_select_path: Option<PathBuf>,
     pub(crate) error: Option<String>,
+    pub(crate) error_deadline: Option<Instant>,
     pub(crate) notice: Option<String>,
     pub(crate) notice_deadline: Option<Instant>,
     pub(crate) notice_timeout: u32,

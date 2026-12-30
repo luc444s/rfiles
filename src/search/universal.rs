@@ -91,10 +91,10 @@ impl Files {
             self.pending_select_path = Some(path);
             self.navigate(app, parent, Action::Normal);
             self.set_notice(Some(format!("Selected {name}")));
-            self.error = None;
+            self.set_error(None);
             app.request_repaint(self.layout.status);
         } else {
-            self.error = Some(format!("Cannot locate folder for {name}"));
+            self.set_error(Some(format!("Cannot locate folder for {name}")));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
         }

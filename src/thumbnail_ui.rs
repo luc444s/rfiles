@@ -97,7 +97,7 @@ impl Files {
         }
         self.thumb_view = thumb_view;
         if let Some(error) = self.thumbnails.update_desired(&desired) {
-            self.error = Some(error);
+            self.set_error(Some(error));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
         }
@@ -143,7 +143,7 @@ impl Files {
         }
         let changed = self.thumbnails.set_config(config.clone());
         if let Err(error) = config.save() {
-            self.error = Some(format!("Could not save thumbnail settings: {error}"));
+            self.set_error(Some(format!("Could not save thumbnail settings: {error}")));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
         }

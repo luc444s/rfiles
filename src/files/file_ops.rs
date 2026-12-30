@@ -56,7 +56,7 @@ impl Files {
             return;
         }
         let Ok(wake) = self.wake_writer.try_clone() else {
-            self.error = Some("Could not create confirmation wake channel".into());
+            self.set_error(Some("Could not create confirmation wake channel".into()));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
             return;
@@ -80,11 +80,11 @@ impl Files {
                 self.space_previewed = false;
                 self.space_release_due = None;
                 self.arm_key_wake(app);
-                self.error = None;
+                self.set_error(None);
                 self.set_notice(Some("Waiting for confirmation...".into()));
             }
             Err(error) => {
-                self.error = Some(format!("Cannot open confirmation window: {error}"));
+                self.set_error(Some(format!("Cannot open confirmation window: {error}")));
                 self.set_notice(None);
             }
         }
@@ -109,7 +109,7 @@ impl Files {
             };
             self.spawn_task(app, task);
         } else {
-            self.error = None;
+            self.set_error(None);
             self.set_notice(Some(
                 match pending.operation {
                     crate::confirm::ConfirmOperation::MoveToTrash => "Move to Trash cancelled",
@@ -159,7 +159,7 @@ impl Files {
         match crate::default_apps::spawn_reaped(command) {
             Ok(_) => self.status_notice(app, "Opened new window"),
             Err(error) => {
-                self.error = Some(format!("Cannot open new window: {error}"));
+                self.set_error(Some(format!("Cannot open new window: {error}")));
                 self.set_notice(None);
                 app.request_repaint(self.layout.status);
             }

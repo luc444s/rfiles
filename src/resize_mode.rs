@@ -139,12 +139,12 @@ impl Files {
         app.set_resize_mode(mode);
         if let Some(path) = preference_path() {
             if let Err(error) = save(&path, mode) {
-                self.error = Some(format!("Could not save resize mode: {error}"));
+                self.set_error(Some(format!("Could not save resize mode: {error}")));
                 self.set_notice(None);
                 app.request_repaint(self.layout.status);
             }
         } else {
-            self.error = Some("Could not find configuration directory".into());
+            self.set_error(Some("Could not find configuration directory".into()));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
         }

@@ -106,20 +106,20 @@ impl Files {
             .collect();
         if save {
             if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
-                self.error = Some("Enter a valid file name".into());
+                self.set_error(Some("Enter a valid file name".into()));
                 self.set_notice(None);
                 app.request_repaint(self.layout.status);
                 return;
             }
             let Some(current) = self.current.clone() else {
-                self.error = Some("Choose a folder".into());
+                self.set_error(Some("Choose a folder".into()));
                 self.set_notice(None);
                 app.request_repaint(self.layout.status);
                 return;
             };
             let target = current.join(&name);
             if target.exists() {
-                self.error = Some(format!("Already exists: {name}"));
+                self.set_error(Some(format!("Already exists: {name}")));
                 self.set_notice(None);
                 app.request_repaint(self.layout.status);
                 return;
@@ -134,7 +134,7 @@ impl Files {
                 paths.retain(|path| path.is_dir());
             }
             if paths.is_empty() {
-                self.error = Some("Select a folder".into());
+                self.set_error(Some("Select a folder".into()));
                 self.set_notice(None);
                 app.request_repaint(self.layout.status);
                 return;
@@ -142,7 +142,7 @@ impl Files {
         } else {
             paths.retain(|path| !path.is_dir());
             if paths.is_empty() {
-                self.error = Some("Select a file".into());
+                self.set_error(Some("Select a file".into()));
                 self.set_notice(None);
                 app.request_repaint(self.layout.status);
                 return;
@@ -153,7 +153,7 @@ impl Files {
         }
         let encoded = fs::uri_list(&paths);
         if let Err(error) = std::fs::write(&output, encoded) {
-            self.error = Some(format!("Cannot save selection: {error}"));
+            self.set_error(Some(format!("Cannot save selection: {error}")));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
             return;
@@ -186,7 +186,7 @@ impl Files {
                     let len = picker.name_edit.text.chars().count();
                     picker.name_edit.cursor = len;
                     picker.name_edit.anchor = Some(0);
-                    self.error = None;
+                    self.set_error(None);
                     app.request_repaint(self.layout.status);
                     return true;
                 }

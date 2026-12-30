@@ -346,6 +346,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pending_inline_edit: None,
         pending_select_path: None,
         error: None,
+        error_deadline: None,
         notice: None,
         notice_deadline: None,
         notice_timeout: view::load_notice_timeout_preference(),

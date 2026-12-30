@@ -32,7 +32,7 @@ impl Files {
             anchor: Some(0),
             selecting: false,
         });
-        self.error = None;
+        self.set_error(None);
         self.set_notice(None);
         self.last_click = None;
         app.request_repaint(self.layout.list);
@@ -50,7 +50,7 @@ impl Files {
             || text.contains('/')
             || text.contains('\0')
         {
-            self.error = Some("Invalid name".into());
+            self.set_error(Some("Invalid name".into()));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
             return false;
@@ -61,18 +61,18 @@ impl Files {
             .unwrap_or_default();
         if text == old {
             self.inline_edit = None;
-            self.error = None;
+            self.set_error(None);
             app.request_repaint(self.layout.list);
             app.request_repaint(self.layout.status);
             return true;
         }
         let Some(parent) = from.parent().map(Path::to_path_buf) else {
-            self.error = Some("Invalid source path".into());
+            self.set_error(Some("Invalid source path".into()));
             app.request_repaint(self.layout.status);
             return false;
         };
         self.inline_edit = None;
-        self.error = None;
+        self.set_error(None);
         app.set_text_cursor(false);
         let task = fs::Task::Rename {
             from,
@@ -94,7 +94,7 @@ impl Files {
         match code {
             1 => {
                 self.inline_edit = None;
-                self.error = None;
+                self.set_error(None);
                 app.set_text_cursor(false);
             }
             28 | 96 => {

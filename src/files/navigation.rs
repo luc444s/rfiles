@@ -21,11 +21,11 @@ impl Files {
         let id = self.pending_id;
         self.pending_action = action;
         self.loading = true;
-        self.error = None;
+        self.set_error(None);
         self.set_notice(None);
         let Ok(wake) = self.wake_writer.try_clone() else {
             self.loading = false;
-            self.error = Some("Could not create worker wake channel".into());
+            self.set_error(Some("Could not create worker wake channel".into()));
             app.request_repaint(self.layout.status);
             return;
         };
@@ -59,7 +59,7 @@ impl Files {
         let save_error = crate::view::save_hidden_preference(show).err();
         self.refresh_path(app);
         if let Some(error) = save_error {
-            self.error = Some(format!("Could not save hidden files setting: {error}"));
+            self.set_error(Some(format!("Could not save hidden files setting: {error}")));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
         } else {
@@ -270,7 +270,7 @@ impl Files {
                 app.request_layout();
             }
             Err((path, error)) => {
-                self.error = Some(format!("{}: {}", path.display(), error));
+                self.set_error(Some(format!("{}: {}", path.display(), error)));
                 app.request_repaint(self.layout.status);
                 app.request_repaint(self.layout.top);
             }

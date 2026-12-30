@@ -49,6 +49,9 @@ impl Files {
         if let Some(due) = self.notice_deadline {
             deadline = Some(deadline.map_or(due, |current| current.min(due)));
         }
+        if let Some(due) = self.error_deadline {
+            deadline = Some(deadline.map_or(due, |current| current.min(due)));
+        }
         if let Some(due) = self.space_release_due {
             deadline = Some(deadline.map_or(due, |current| current.min(due)));
         }

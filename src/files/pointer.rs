@@ -16,7 +16,7 @@ impl Files {
         }
         if self.inline_edit.is_some() {
             self.inline_edit = None;
-            self.error = None;
+            self.set_error(None);
             app.set_text_cursor(false);
             app.request_repaint(self.layout.list);
             app.request_repaint(self.layout.status);

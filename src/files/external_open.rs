@@ -7,14 +7,14 @@ impl Files {
             match open_with_default(&path) {
                 Ok(_) => {}
                 Err(error) => {
-                    self.error = Some(format!("Cannot open {}: {error}", path.display()));
+                    self.set_error(Some(format!("Cannot open {}: {error}", path.display())));
                     self.set_notice(None);
                     failed = true;
                 }
             }
         }
         if !failed {
-            self.error = None;
+            self.set_error(None);
             self.set_notice(Some("Opened with default application".into()));
         }
         app.request_repaint(self.layout.status);
@@ -26,7 +26,7 @@ impl Files {
         self.default_apps = crate::default_apps::DefaultApps::load();
         let apps = self.default_apps.all_choices();
         if apps.is_empty() {
-            self.error = Some("No applications found".into());
+            self.set_error(Some("No applications found".into()));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
             return;
@@ -60,9 +60,9 @@ impl Files {
         match crate::default_apps::spawn_reaped(command) {
             Ok(_) => {
                 self.set_notice(Some(format!("Started {}", path.display())));
-                self.error = None;
+                self.set_error(None);
             }
-            Err(error) => self.error = Some(format!("Cannot run {}: {error}", path.display())),
+            Err(error) => self.set_error(Some(format!("Cannot run {}: {error}", path.display()))),
         }
         app.request_repaint(self.layout.status);
     }

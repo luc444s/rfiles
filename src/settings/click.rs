@@ -169,7 +169,7 @@ impl Files {
                             self.vim.mode = crate::vim::Mode::Normal;
                             self.vim.command = None;
                             self.vim.cancel();
-                            self.error = None;
+                            self.set_error(None);
                             self.set_notice(Some(if enabled {
                                 "Vim hybrid enabled".into()
                             } else {
@@ -178,7 +178,7 @@ impl Files {
                             app.request_repaint(self.layout.status);
                         }
                         Err(error) => {
-                            self.error = Some(format!("Could not save Vim mode: {error}"));
+                            self.set_error(Some(format!("Could not save Vim mode: {error}")));
                             self.set_notice(None);
                             app.request_repaint(self.layout.status);
                         }
@@ -221,11 +221,11 @@ impl Files {
                     if hit(app_row_rect(rect, index)) {
                         match self.default_apps.cycle(index) {
                             Ok(name) => {
-                                self.error = None;
+                                self.set_error(None);
                                 self.set_notice(Some(format!("Default app: {name}")));
                             }
                             Err(error) => {
-                                self.error = Some(error);
+                                self.set_error(Some(error));
                                 self.set_notice(None);
                             }
                         }
@@ -237,11 +237,11 @@ impl Files {
                 if hit(app_row_rect(rect, CATEGORIES.len())) {
                     match self.default_apps.cycle_terminal() {
                         Ok(name) => {
-                            self.error = None;
+                            self.set_error(None);
                             self.set_notice(Some(format!("Terminal: {name}")));
                         }
                         Err(error) => {
-                            self.error = Some(error);
+                            self.set_error(Some(error));
                             self.set_notice(None);
                         }
                     }

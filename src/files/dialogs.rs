@@ -120,11 +120,11 @@ impl Files {
                     self.sync_overlay(app);
                     match self.default_apps.launch(&id, &paths) {
                         Ok(name) => {
-                            self.error = None;
+                            self.set_error(None);
                             self.set_notice(Some(format!("Opened with {name}")));
                         }
                         Err(error) => {
-                            self.error = Some(error);
+                            self.set_error(Some(error));
                             self.set_notice(None);
                         }
                     }

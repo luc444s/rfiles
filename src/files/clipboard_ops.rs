@@ -7,31 +7,46 @@ impl Files {
             .filter_map(|index| self.view_path(*index))
             .collect()
     }
+    fn notification_deadline(&self) -> Instant {
+        Instant::now()
+            + Duration::from_secs(self.notice_timeout.clamp(
+                crate::view::MIN_NOTICE_TIMEOUT,
+                crate::view::MAX_NOTICE_TIMEOUT,
+            ) as u64)
+    }
     pub(crate) fn set_notice(&mut self, notice: Option<String>) {
-        self.notice_deadline = notice.as_ref().map(|_| {
-            Instant::now()
-                + Duration::from_secs(self.notice_timeout.clamp(
-                    crate::view::MIN_NOTICE_TIMEOUT,
-                    crate::view::MAX_NOTICE_TIMEOUT,
-                ) as u64)
-        });
+        self.notice_deadline = notice.as_ref().map(|_| self.notification_deadline());
         self.notice = notice;
+    }
+    pub(crate) fn set_error(&mut self, error: Option<String>) {
+        self.error_deadline = error.as_ref().map(|_| self.notification_deadline());
+        self.error = error;
     }
     pub(crate) fn status_notice(&mut self, app: &mut App, message: &str) {
         self.set_notice(Some(message.to_owned()));
-        self.error = None;
+        self.set_error(None);
         app.request_repaint(self.layout.status);
     }
     pub(crate) fn handle_notice_timeout(&mut self, app: &mut App) {
-        if self.notice.is_none() {
+        let now = Instant::now();
+        let mut expired = false;
+        if self.notice.is_some() {
+            if self.notice_deadline.is_some_and(|due| now >= due) {
+                self.set_notice(None);
+                expired = true;
+            }
+        } else {
             self.notice_deadline = None;
-            return;
         }
-        let Some(due) = self.notice_deadline else {
-            return;
-        };
-        if Instant::now() >= due {
-            self.set_notice(None);
+        if self.error.is_some() {
+            if self.error_deadline.is_some_and(|due| now >= due) {
+                self.set_error(None);
+                expired = true;
+            }
+        } else {
+            self.error_deadline = None;
+        }
+        if expired {
             app.request_repaint(self.layout.status);
         } else {
             self.arm_key_wake(app);
@@ -44,7 +59,7 @@ impl Files {
         }
         let clip = Clipboard { mode, paths };
         if let Err(error) = clipboard::save(&clip) {
-            self.error = Some(format!("Clipboard: {error}"));
+            self.set_error(Some(format!("Clipboard: {error}")));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
             return;

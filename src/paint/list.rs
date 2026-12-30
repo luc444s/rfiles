@@ -24,6 +24,7 @@ pub(crate) fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, 
     let total = state.view_len();
     let end = total.min(first.saturating_add(visible));
     let row_baseline_offset = 19;
+    let cols = l.visible_columns();
     let size_right = l.size_x() + SIZE_W - 12;
     let mod_x = l.modified_x() + 10;
     // Clip row drawing to the viewport by checking y explicitly.
@@ -141,7 +142,7 @@ pub(crate) fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, 
                     indices,
                 );
             }
-            if l.columns.kind {
+            if cols.kind {
                 let kind = format::file_type(display, is_dir, false, false);
                 p.text_fit(
                     &fonts.body,
@@ -206,7 +207,7 @@ pub(crate) fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, 
                     indices,
                 );
             }
-            if l.columns.size {
+            if cols.size {
                 if let Some(bytes) = entry.size {
                     let size = format::size(bytes);
                     p.text_fit_right(
@@ -219,7 +220,7 @@ pub(crate) fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, 
                     );
                 }
             }
-            if l.columns.kind {
+            if cols.kind {
                 let kind = format::file_type(
                     display,
                     entry.is_dir,
@@ -235,7 +236,7 @@ pub(crate) fn draw_list(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, 
                     MUTED,
                 );
             }
-            if l.columns.modified {
+            if cols.modified {
                 if let Some(seconds) = entry.modified {
                     let stamp = format::modified(seconds);
                     p.text_fit(

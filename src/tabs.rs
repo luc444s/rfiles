@@ -67,7 +67,7 @@ impl Files {
         self.last_click = None;
         self.pending_id = self.pending_id.wrapping_add(1).max(1);
         self.loading = false;
-        self.error = None;
+        self.set_error(None);
         self.set_notice(None);
     }
 

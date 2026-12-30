@@ -3,14 +3,14 @@ use super::*;
 impl Files {
     pub(super) fn queue_task(&mut self, app: &mut App, task: fs::Task) -> Option<u64> {
         if self.history_pending.is_some() {
-            self.error = Some("Wait for Undo/Redo before starting another file operation".into());
+            self.set_error(Some("Wait for Undo/Redo before starting another file operation".into()));
             app.request_repaint(self.layout.status);
             return None;
         }
         self.task_id = self.task_id.wrapping_add(1).max(1);
         let id = self.task_id;
         let Ok(wake) = self.wake_writer.try_clone() else {
-            self.error = Some("Could not create worker wake channel".into());
+            self.set_error(Some("Could not create worker wake channel".into()));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
             return None;
@@ -30,7 +30,7 @@ impl Files {
         );
         self.task_progress = None;
         self.set_notice(Some(working.into()));
-        self.error = None;
+        self.set_error(None);
         app.request_repaint(self.layout.status);
         Some(id)
     }
@@ -97,7 +97,7 @@ impl Files {
         }
         if let Some(reason) = confirm_message {
             self.history_pending = None;
-            self.error = None;
+            self.set_error(None);
             self.set_notice(None);
             self.dialog = Some(Dialog {
                 kind: DialogKind::ConfirmUndo,
@@ -118,11 +118,11 @@ impl Files {
             self.request_load(app, path, Action::Reload);
         }
         if is_error {
-            self.error = Some(message);
+            self.set_error(Some(message));
             self.set_notice(None);
         } else {
             self.set_notice(Some(message));
-            self.error = None;
+            self.set_error(None);
         }
         app.request_repaint(self.layout.status);
     }

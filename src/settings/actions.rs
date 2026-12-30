@@ -40,7 +40,7 @@ impl Files {
         self.theme = theme;
         app.set_background(theme.palette().list);
         if let Err(error) = theme.save_preference() {
-            self.error = Some(format!("Could not save theme: {error}"));
+            self.set_error(Some(format!("Could not save theme: {error}")));
             self.set_notice(None);
         }
         for region in self.layout.regions() {
@@ -54,7 +54,7 @@ impl Files {
             return;
         }
         let Some(fonts) = crate::font::load_fonts(choice, self.scale) else {
-            self.error = Some("Could not load selected font".into());
+            self.set_error(Some("Could not load selected font".into()));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
             return;
@@ -62,7 +62,7 @@ impl Files {
         self.fonts = fonts;
         self.font_choice = choice;
         if let Err(error) = choice.save_preference() {
-            self.error = Some(format!("Could not save font: {error}"));
+            self.set_error(Some(format!("Could not save font: {error}")));
             self.set_notice(None);
         }
         for region in self.layout.regions() {
@@ -82,7 +82,7 @@ impl Files {
         }
         self.notice_timeout = next;
         if let Err(error) = crate::view::save_notice_timeout_preference(next) {
-            self.error = Some(format!("Could not save notification timeout: {error}"));
+            self.set_error(Some(format!("Could not save notification timeout: {error}")));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
         } else if self.notice.is_some() {
@@ -101,7 +101,7 @@ impl Files {
         }
         self.key_repeat_rate = next;
         if let Err(error) = crate::key_repeat::save_preference(next) {
-            self.error = Some(format!("Could not save key repeat rate: {error}"));
+            self.set_error(Some(format!("Could not save key repeat rate: {error}")));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
         }
@@ -114,14 +114,14 @@ impl Files {
         }
         self.window_bar = bar;
         if let Err(error) = bar.save_preference() {
-            self.error = Some(format!("Could not save window bar: {error}"));
+            self.set_error(Some(format!("Could not save window bar: {error}")));
             self.set_notice(None);
         }
         #[cfg(windows)]
         app.set_borderless(!bar.is_native());
         #[cfg(not(windows))]
         {
-            self.error = None;
+            self.set_error(None);
             self.set_notice(Some("Restart rfiles to apply the selected window bar".into()));
         }
         self.update_move_zone(app);
@@ -134,7 +134,7 @@ impl Files {
 
     pub(super) fn commit_titlebar(&mut self, app: &mut App) {
         if let Err(error) = self.titlebar.save_preference() {
-            self.error = Some(format!("Could not save titlebar controls: {error}"));
+            self.set_error(Some(format!("Could not save titlebar controls: {error}")));
             self.set_notice(None);
         }
         self.update_move_zone(app);
@@ -152,7 +152,7 @@ impl Files {
         }
         self.scroll_speed = next;
         if let Err(error) = crate::scroll::save_preference(next) {
-            self.error = Some(format!("Could not save scroll speed: {error}"));
+            self.set_error(Some(format!("Could not save scroll speed: {error}")));
             self.set_notice(None);
             app.request_repaint(self.layout.status);
         }
@@ -162,11 +162,11 @@ impl Files {
     pub(super) fn set_as_default(&mut self, app: &mut App) {
         match crate::defaults::set_as_default() {
             Ok(()) => {
-                self.error = None;
+                self.set_error(None);
                 self.set_notice(Some("rfiles set as default file picker and manager".into()));
             }
             Err(error) => {
-                self.error = Some(format!("Set as default: {error}"));
+                self.set_error(Some(format!("Set as default: {error}")));
                 self.set_notice(None);
             }
         }
@@ -180,11 +180,11 @@ impl Files {
         }
         self.view_mode = mode;
         if let Err(error) = mode.save_preference() {
-            self.error = Some(format!("Could not save view mode: {error}"));
+            self.set_error(Some(format!("Could not save view mode: {error}")));
             self.set_notice(None);
         }
         if let Err(error) = crate::view::save_zoom_preference(self.grid_zoom) {
-            self.error = Some(format!("Could not save icon size: {error}"));
+            self.set_error(Some(format!("Could not save icon size: {error}")));
             self.set_notice(None);
         }
         self.last_click = None;

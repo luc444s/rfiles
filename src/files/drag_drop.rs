@@ -89,7 +89,7 @@ impl Files {
             .collect();
         if filtered.is_empty() {
             self.set_notice(Some("Already in that folder".into()));
-            self.error = None;
+            self.set_error(None);
             app.request_repaint(self.layout.status);
             return None;
         }
@@ -181,14 +181,14 @@ impl Files {
         }
         if self.dialog.is_some() || self.menu.is_some() || self.settings.is_some() {
             self.set_notice(Some("Drop ignored while a dialog is open".into()));
-            self.error = None;
+            self.set_error(None);
             app.finish_drop(false);
             self.request_drag_repaint(app);
             return;
         }
         let paths = fs::parse_uri_list(text.as_bytes());
         if paths.is_empty() {
-            self.error = Some("Unsupported drop data".into());
+            self.set_error(Some("Unsupported drop data".into()));
             self.set_notice(None);
             app.finish_drop(false);
             self.request_drag_repaint(app);
@@ -206,7 +206,7 @@ impl Files {
             self.complete_drop(app, paths, dest, moved)
         } else {
             self.set_notice(Some("Drop cancelled".into()));
-            self.error = None;
+            self.set_error(None);
             app.request_repaint(self.layout.status);
             None
         };

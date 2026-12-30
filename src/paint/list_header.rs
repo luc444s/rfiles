@@ -62,8 +62,9 @@ pub(crate) fn draw_list_header(state: &Files, p: &mut Painter<'_, '_>, l: &Layou
             name_color,
         );
     }
+    let cols = l.visible_columns();
     let size_right = l.size_x() + SIZE_W - 12;
-    if l.columns.size {
+    if cols.size {
         if state.sort == SortKey::Size {
             p.text_fit_right(
                 &fonts.body,
@@ -93,7 +94,7 @@ pub(crate) fn draw_list_header(state: &Files, p: &mut Painter<'_, '_>, l: &Layou
             );
         }
     }
-    if l.columns.kind {
+    if cols.kind {
         let type_x = l.type_x() + 10;
         p.text_fit(
             &fonts.body,
@@ -140,9 +141,9 @@ pub(crate) fn draw_list_header(state: &Files, p: &mut Painter<'_, '_>, l: &Layou
         }
     }
     for separator_x in [
-        l.columns.size.then(|| l.size_x() - 1),
-        l.columns.kind.then(|| l.type_x() - 1),
-        l.columns.modified.then(|| l.modified_x() - 1),
+        cols.size.then(|| l.size_x() - 1),
+        cols.kind.then(|| l.type_x() - 1),
+        cols.modified.then(|| l.modified_x() - 1),
     ]
     .into_iter()
     .flatten()

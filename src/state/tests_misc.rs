@@ -91,6 +91,20 @@ use super::*;
     }
 
     #[test]
+    fn narrow_list_hides_columns_instead_of_overlapping() {
+        let narrow = Layout::new(512, 768, 0);
+        assert_eq!(narrow.list.w, 300);
+        let cols = narrow.visible_columns();
+        assert!(!cols.kind);
+        assert!(narrow.name_w() >= 120);
+        assert!(narrow.columns_left_x() > narrow.name_x());
+        assert_eq!(narrow.header_sort_key(narrow.name_x() as f64 + 4.0), Some(SortKey::Name));
+        let wide = Layout::new(900, 600, 0);
+        let all = wide.visible_columns();
+        assert!(all.size && all.kind && all.modified);
+    }
+
+    #[test]
     fn header_menu_exposes_view_and_sort_submenus() {
         let header = menu_entries_header();
         let labels: Vec<&str> = header.iter().map(|entry| entry.label.as_str()).collect();

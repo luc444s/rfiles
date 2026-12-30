@@ -156,7 +156,7 @@ impl Files {
             self.picker_accept(app);
         } else if let Some(directory) = self.picker.as_ref().map(|picker| picker.directory) {
             if directory {
-                self.error = Some(format!("{name}: select a folder"));
+                self.set_error(Some(format!("{name}: select a folder")));
                 self.set_notice(None);
                 app.request_repaint(self.layout.status);
                 return;
@@ -167,16 +167,16 @@ impl Files {
             }
             self.picker_accept(app);
         } else if self.view_broken(index) {
-            self.error = Some(format!("{name}: broken symbolic link"));
+            self.set_error(Some(format!("{name}: broken symbolic link")));
             app.request_repaint(self.layout.status);
         } else {
             match open_with_default(&path) {
                 Ok(_) => {
-                    self.error = None;
+                    self.set_error(None);
                     self.set_notice(Some(format!("Opened {name}")));
                 }
                 Err(error) => {
-                    self.error = Some(format!("Cannot open {name}: {error}"));
+                    self.set_error(Some(format!("Cannot open {name}: {error}")));
                     self.set_notice(None);
                 }
             }
@@ -185,7 +185,7 @@ impl Files {
     }
     pub(super) fn columns_changed(&mut self, app: &mut App) {
         if let Err(error) = view::save_columns_preference(self.layout.columns) {
-            self.error = Some(format!("Cannot save column settings: {error}"));
+            self.set_error(Some(format!("Cannot save column settings: {error}")));
             app.request_repaint(self.layout.status);
         }
         self.last_click = None;

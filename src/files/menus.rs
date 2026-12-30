@@ -130,7 +130,7 @@ impl Files {
                     "archive.tar.gz".into()
                 };
                 if names.is_empty() {
-                    self.error = Some("Nothing to compress".into());
+                    self.set_error(Some("Nothing to compress".into()));
                     app.request_repaint(self.layout.status);
                 } else {
                     self.dialog = Some(Self::dialog_input(

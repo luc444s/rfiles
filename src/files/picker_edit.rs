@@ -81,7 +81,7 @@ impl Files {
             _ => false,
         };
         if handled {
-            self.error = None;
+            self.set_error(None);
             self.set_notice(None);
             app.request_repaint(self.layout.status);
         }
