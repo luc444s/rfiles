@@ -1580,7 +1580,7 @@ fn build_preview_lines(
     let mut lines = Vec::new();
     if binary {
         for raw in text.lines() {
-            push_preview_wrapped(&mut lines, p, &fonts.small, raw, max_w, false, true);
+            push_preview_wrapped(&mut lines, p, &fonts.mono, raw, max_w, false, true);
         }
         return lines;
     }
@@ -1594,7 +1594,7 @@ fn build_preview_lines(
                 continue;
             }
             if in_code {
-                push_preview_wrapped(&mut lines, p, &fonts.body, &expanded, max_w, false, true);
+                push_preview_wrapped(&mut lines, p, &fonts.mono, &expanded, max_w, false, true);
                 continue;
             }
             if preview_is_rule(trimmed) {
@@ -1607,11 +1607,11 @@ fn build_preview_lines(
                 continue;
             }
             if let Some(heading) = preview_markdown_heading(trimmed) {
-                push_preview_wrapped(&mut lines, p, &fonts.title, heading, max_w, true, false);
+                push_preview_wrapped(&mut lines, p, &fonts.mono, heading, max_w, true, false);
                 continue;
             }
         }
-        push_preview_wrapped(&mut lines, p, &fonts.body, &expanded, max_w, false, false);
+        push_preview_wrapped(&mut lines, p, &fonts.mono, &expanded, max_w, false, false);
     }
     if text.is_empty() {
         lines.push(PreviewWrappedLine {
@@ -1725,16 +1725,15 @@ fn draw_quick_preview(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts)
                     p.fill(x, y + line_h / 2, max_w, 1, BORDER);
                     continue;
                 }
-                let font = if line.heading {
-                    &fonts.title
-                } else if *binary {
-                    &fonts.small
+                let ink = if line.heading {
+                    ACCENT
+                } else if line.muted {
+                    MUTED
                 } else {
-                    &fonts.body
+                    TEXT
                 };
-                let ink = if line.muted { MUTED } else { TEXT };
                 let baseline = if *binary { y + 13 } else { y + 16 };
-                p.text_fit(font, x, baseline, &line.text, max_w, ink);
+                p.text_fit(&fonts.mono, x, baseline, &line.text, max_w, ink);
             }
             footer = if *binary {
                 if *truncated {

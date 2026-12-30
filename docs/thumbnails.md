@@ -47,7 +47,8 @@ de `rthumb`; funciona también con las miniaturas de cuadrícula desactivadas.
 Mantener `Espacio` + clic en cualquier archivo que no sea una imagen soportada
 muestra una vista rápida: los archivos de texto/código (`.toml`, `.rs`, `.py`,
 `.go`, `.md`, etc.) se muestran como texto con encabezados Markdown cuando
-aplica, y los binarios muestran un volcado hexadecimal acotado. La lectura es
+aplica, y los binarios muestran un volcado hexadecimal acotado. El contenido
+de texto/código y el volcado hexadecimal usan DejaVu Sans Mono. La lectura es
 acotada en un worker y admite scroll. Al soltar `Espacio`, con `Esc` o con un
 clic se cierra.
 

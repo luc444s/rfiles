@@ -77,11 +77,13 @@ impl FontChoice {
 
 pub(crate) fn load_fonts(choice: FontChoice, scale: u32) -> Option<Fonts> {
     let font = Font::from_bytes(choice.bytes()).ok()?;
+    let mono = Font::from_bytes(DEJAVU_MONO).ok()?;
     Some(Fonts {
         small: font.strike((12 * scale) as u16)?,
         body: font.strike((14 * scale) as u16)?,
         title: font.strike((16 * scale) as u16)?,
         status: font.strike((13 * scale) as u16)?,
+        mono: mono.strike((14 * scale) as u16)?,
     })
 }
 

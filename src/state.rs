@@ -1100,6 +1100,7 @@ pub(crate) struct Fonts {
     pub(crate) body: Strike<'static>,
     pub(crate) title: Strike<'static>,
     pub(crate) status: Strike<'static>,
+    pub(crate) mono: Strike<'static>,
 }
 
 #[derive(Clone, Copy)]
