@@ -1160,7 +1160,15 @@ impl Files {
         self.loading = false;
         match result.result {
             Ok(data) => {
+                // A background load/reload may finish right after the user
+                // opened Settings; keep the modal open instead of closing it
+                // under their cursor.
+                let settings = self.settings.take();
                 self.close_popups(app);
+                if let Some(settings) = settings {
+                    self.settings = Some(settings);
+                    self.sync_overlay(app);
+                }
                 let old = self.current.take();
                 match self.pending_action {
                     Action::Normal => {
@@ -3499,6 +3507,14 @@ impl Files {
         if ctrl && code == 35 {
             self.show_hidden = !self.show_hidden; // Ctrl+H
             self.refresh_path(app);
+            self.status_notice(
+                app,
+                if self.show_hidden {
+                    "Hidden files shown"
+                } else {
+                    "Hidden files hidden"
+                },
+            );
             return;
         }
         if ctrl && code == 30 {
@@ -3929,6 +3945,14 @@ impl Files {
                 "hidden" | "nohidden" => {
                     self.show_hidden = arg == "hidden";
                     self.refresh_path(app);
+                    self.status_notice(
+                        app,
+                        if self.show_hidden {
+                            "Hidden files shown"
+                        } else {
+                            "Hidden files hidden"
+                        },
+                    );
                 }
                 _ => self.status_notice(app, "Unknown setting"),
             },

@@ -4414,11 +4414,6 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
             text.as_str(),
             MUTED,
         );
-        if state.show_hidden {
-            let hint = "Hidden files shown";
-            let w = p.text_width(&fonts.status, hint);
-            p.text(&fonts.status, l.width - w - 10, baseline, hint, MUTED);
-        }
         return;
     }
     let mut text = StackString::new();
@@ -4491,11 +4486,6 @@ fn draw_status(state: &mut Files, p: &mut Painter<'_, '_>, l: &Layout, fonts: &F
         text.as_str(),
         MUTED,
     );
-    if state.show_hidden {
-        let hint = "Hidden files shown";
-        let w = p.text_width(&fonts.status, hint);
-        p.text(&fonts.status, l.width - w - 10, baseline, hint, MUTED);
-    }
 }
 
 
