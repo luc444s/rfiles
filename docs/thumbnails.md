@@ -30,6 +30,24 @@ Con `Disabled` no se crea ningún worker, no se asigna caché y se dibujan los
 iconos normales. El modal guarda las preferencias de forma atómica con el
 mismo patrón de fichero temporal + `rename` que el resto de preferencias.
 
+### Vista rápida (`Espacio` + clic)
+
+Mantener `Espacio` y hacer clic en una imagen abre una vista rápida centrada;
+la resolución máxima de decodificación sigue el modo de miniaturas:
+
+| Modo | Resolución máxima de la vista rápida |
+|---|---:|
+| Disabled | 480 px |
+| Economy | 480 px |
+| Balanced | 720 px |
+| High Quality | 1080 px |
+
+La vista rápida usa un scheduler de un solo trabajo y el mismo decoder acotado
+de `rthumb`; funciona también con las miniaturas de cuadrícula desactivadas.
+Mantener `Espacio` + clic en un `.txt`, `.md` o `.markdown` muestra una vista
+rápida de texto/Markdown (lectura acotada en un worker, con scroll). Al soltar
+`Espacio`, con `Esc` o con un clic se cierra.
+
 ## 2. Arquitectura
 
 ```

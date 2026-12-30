@@ -1,5 +1,6 @@
 use crate::confirm::{confirm_buttons, ConfirmButton, ConfirmState};
 use crate::format::{self, StackString};
+use crate::preview::{self, PreviewContent};
 use crate::fs::{Entry, PlaceKind, SortKey};
 use crate::settings;
 use crate::state::*;
@@ -870,6 +871,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         && (state.menu.is_some()
             || state.dialog.is_some()
             || state.settings.is_some()
+            || state.preview.is_some()
             || (state.search.open && state.search.universal))
     {
         paint_overlay(state, &mut p, &fonts);
@@ -1442,7 +1444,318 @@ fn draw_universal_search(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fon
     );
 }
 
+struct PreviewWrappedLine {
+    text: String,
+    heading: bool,
+    muted: bool,
+    rule: bool,
+}
+
+fn preview_break_word(
+    p: &Painter<'_, '_>,
+    font: &Strike<'_>,
+    word: &str,
+    max_w: i32,
+    out: &mut Vec<String>,
+) -> String {
+    let mut current = String::new();
+    for ch in word.chars() {
+        let mut trial = current.clone();
+        trial.push(ch);
+        if !current.is_empty() && p.text_width(font, &trial) > max_w {
+            out.push(std::mem::take(&mut current));
+            current.push(ch);
+        } else {
+            current.push(ch);
+        }
+    }
+    current
+}
+
+fn preview_wrap_text(
+    p: &Painter<'_, '_>,
+    font: &Strike<'_>,
+    line: &str,
+    max_w: i32,
+) -> Vec<String> {
+    if line.is_empty() {
+        return vec![String::new()];
+    }
+    if max_w <= 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for word in line.split_whitespace() {
+        if current.is_empty() {
+            if p.text_width(font, word) <= max_w {
+                current.push_str(word);
+            } else {
+                let rest = preview_break_word(p, font, word, max_w, &mut out);
+                current = rest;
+            }
+        } else {
+            let mut trial = current.clone();
+            trial.push(' ');
+            trial.push_str(word);
+            if p.text_width(font, &trial) <= max_w {
+                current = trial;
+            } else {
+                out.push(std::mem::take(&mut current));
+                if p.text_width(font, word) <= max_w {
+                    current.push_str(word);
+                } else {
+                    let rest = preview_break_word(p, font, word, max_w, &mut out);
+                    current = rest;
+                }
+            }
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    if out.is_empty() {
+        out.push(String::new());
+    }
+    out
+}
+
+fn push_preview_wrapped(
+    out: &mut Vec<PreviewWrappedLine>,
+    p: &Painter<'_, '_>,
+    font: &Strike<'_>,
+    line: &str,
+    max_w: i32,
+    heading: bool,
+    muted: bool,
+) {
+    let wrapped = preview_wrap_text(p, font, line, max_w);
+    if wrapped.is_empty() {
+        out.push(PreviewWrappedLine {
+            text: String::new(),
+            heading,
+            muted,
+            rule: false,
+        });
+    }
+    for text in wrapped {
+        out.push(PreviewWrappedLine {
+            text,
+            heading,
+            muted,
+            rule: false,
+        });
+    }
+}
+
+fn preview_markdown_heading(line: &str) -> Option<&str> {
+    let hashes = line.chars().take_while(|&ch| ch == '#').count();
+    if !(1..=6).contains(&hashes) {
+        return None;
+    }
+    let rest = &line[hashes..];
+    if rest.is_empty() || rest.starts_with(' ') || rest.starts_with('\t') {
+        Some(rest.trim_start())
+    } else {
+        None
+    }
+}
+
+fn preview_is_rule(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.len() >= 3
+        && (trimmed.chars().all(|ch| ch == '-')
+            || trimmed.chars().all(|ch| ch == '*')
+            || trimmed.chars().all(|ch| ch == '_'))
+}
+
+fn build_preview_lines(
+    p: &Painter<'_, '_>,
+    fonts: &Fonts,
+    text: &str,
+    markdown: bool,
+    max_w: i32,
+) -> Vec<PreviewWrappedLine> {
+    let mut lines = Vec::new();
+    let mut in_code = false;
+    for raw in text.lines() {
+        let expanded = raw.replace('\t', "    ");
+        if markdown {
+            let trimmed = expanded.trim_start();
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                in_code = !in_code;
+                continue;
+            }
+            if in_code {
+                push_preview_wrapped(&mut lines, p, &fonts.body, &expanded, max_w, false, true);
+                continue;
+            }
+            if preview_is_rule(trimmed) {
+                lines.push(PreviewWrappedLine {
+                    text: String::new(),
+                    heading: false,
+                    muted: true,
+                    rule: true,
+                });
+                continue;
+            }
+            if let Some(heading) = preview_markdown_heading(trimmed) {
+                push_preview_wrapped(&mut lines, p, &fonts.title, heading, max_w, true, false);
+                continue;
+            }
+        }
+        push_preview_wrapped(&mut lines, p, &fonts.body, &expanded, max_w, false, false);
+    }
+    if text.is_empty() {
+        lines.push(PreviewWrappedLine {
+            text: String::new(),
+            heading: false,
+            muted: true,
+            rule: false,
+        });
+    }
+    lines
+}
+
+fn draw_quick_preview(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
+    let r = preview::preview_rect(&state.layout);
+    p.rounded_border(
+        r.x,
+        r.y,
+        r.w as i32,
+        r.h as i32,
+        0,
+        1,
+        BORDER,
+        p.palette.surface,
+    );
+    let Some(preview) = state.preview.as_mut() else {
+        return;
+    };
+    p.fill(r.x + 1, r.y + 39, (r.w as i32 - 2).max(0), 1, BORDER);
+    p.text_fit(
+        &fonts.title,
+        r.x + 16,
+        r.y + 27,
+        &preview.title,
+        (r.w as i32 - 32).max(0),
+        TEXT,
+    );
+    let content = preview::preview_content_rect(r);
+    let mut new_scroll = preview.scroll;
+    let mut footer = String::from("Release Space or Esc to close");
+    let content_color = Color::rgb(170, 52, 52);
+    match &preview.content {
+        PreviewContent::Loading => {
+            let message = "Loading preview...";
+            let width = p.text_width(&fonts.body, message);
+            p.text(
+                &fonts.body,
+                content.x + ((content.w as i32 - width) / 2).max(8),
+                content.y + (content.h as i32 / 2).max(24),
+                message,
+                MUTED,
+            );
+        }
+        PreviewContent::Error(message) => {
+            let width = p.text_width(&fonts.body, message);
+            p.text(
+                &fonts.body,
+                content.x + ((content.w as i32 - width) / 2).max(8),
+                content.y + (content.h as i32 / 2).max(24),
+                message,
+                content_color,
+            );
+        }
+        PreviewContent::Image(thumb) => {
+            let avail_w = (content.w as i32 - 24).max(1);
+            let avail_h = (content.h as i32 - 24).max(1);
+            let tw = thumb.width().max(1) as i64;
+            let th = thumb.height().max(1) as i64;
+            let (dw, dh) = if tw * avail_h as i64 > th * avail_w as i64 {
+                let dw = avail_w;
+                let dh = ((th * dw as i64 + tw / 2) / tw).max(1) as i32;
+                (dw, dh)
+            } else {
+                let dh = avail_h;
+                let dw = ((tw * dh as i64 + th / 2) / th).max(1) as i32;
+                (dw, dh)
+            };
+            let dx = content.x + 12 + (avail_w - dw) / 2;
+            let dy = content.y + 12 + (avail_h - dh) / 2;
+            if let Some(view) = ImageView::new(
+                thumb.pixels(),
+                thumb.width(),
+                thumb.height(),
+                thumb.format(),
+            ) {
+                p.image(dx, dy, dw, dh, view, ScaleFilter::Bilinear);
+            }
+            footer = format!(
+                "{} px quick preview  ·  Release Space or Esc to close",
+                preview.image_dim
+            );
+        }
+        PreviewContent::Text {
+            text,
+            truncated,
+            markdown,
+        } => {
+            let line_h = 22;
+            let max_w = (content.w as i32 - 24).max(1);
+            let lines = build_preview_lines(p, fonts, text, *markdown, max_w);
+            let visible = ((content.h as i32 - 16) / line_h).max(1) as usize;
+            let max_scroll = lines.len().saturating_sub(visible);
+            if new_scroll > max_scroll {
+                new_scroll = max_scroll;
+            }
+            let x = content.x + 12;
+            let top = content.y + 8;
+            for (offset, line) in lines.iter().skip(new_scroll).take(visible).enumerate() {
+                let y = top + offset as i32 * line_h;
+                if line.rule {
+                    p.fill(x, y + line_h / 2, max_w, 1, BORDER);
+                    continue;
+                }
+                let font = if line.heading {
+                    &fonts.title
+                } else {
+                    &fonts.body
+                };
+                let ink = if line.muted { MUTED } else { TEXT };
+                p.text_fit(font, x, y + 16, &line.text, max_w, ink);
+            }
+            footer = if *truncated {
+                "Preview truncated  ·  Scroll with wheel or arrows  ·  Release Space or Esc to close".into()
+            } else {
+                "Scroll with wheel or arrows  ·  Release Space or Esc to close".into()
+            };
+        }
+    }
+    preview.scroll = new_scroll;
+    let footer_rect = preview::preview_footer_rect(r);
+    p.fill(
+        r.x + 1,
+        footer_rect.y,
+        (r.w as i32 - 2).max(0),
+        1,
+        BORDER,
+    );
+    p.text_fit(
+        &fonts.small,
+        r.x + 16,
+        footer_rect.y + 18,
+        &footer,
+        (r.w as i32 - 32).max(0),
+        MUTED,
+    );
+}
+
 fn paint_overlay(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts) {
+    if state.preview.is_some() {
+        draw_quick_preview(state, p, fonts);
+        return;
+    }
     if state.search.open && state.search.universal {
         draw_universal_search(state, p, fonts);
         return;

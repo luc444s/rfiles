@@ -78,6 +78,31 @@ impl ThumbnailQuality {
             },
         }
     }
+
+    /// Resolution cap for the Space+click quick image preview. Disabled and
+    /// Economy keep the lightweight 480 px preview; Balanced and High Quality
+    /// raise it to 720 and 1080 px respectively.
+    pub const fn preview_max_dim(self) -> u32 {
+        match self {
+            Self::Disabled | Self::Economy => 480,
+            Self::Balanced => 720,
+            Self::HighQuality => 1080,
+        }
+    }
+
+    /// Standalone decode contract for the quick preview. It is independent of
+    /// the grid thumbnail cache and works even when grid thumbnails are off.
+    pub const fn preview_spec(self) -> ThumbSpec {
+        ThumbSpec {
+            max_dim: self.preview_max_dim(),
+            format: PixelFormat::Rgba8888,
+            // The preview scheduler does not keep an LRU cache; the non-zero
+            // value only satisfies the shared decode contract.
+            cache_bytes: 8 * MIB,
+            temp_decode_bytes: 96 * MIB,
+            filter: rgui_draw::ScaleFilter::Bilinear,
+        }
+    }
 }
 
 /// Resource contract for one thumbnail quality mode.
@@ -287,5 +312,19 @@ mod tests {
     fn disabled_is_the_default() {
         assert_eq!(ThumbConfig::default().quality, ThumbnailQuality::Disabled);
         assert!(!ThumbConfig::default().spec().enabled());
+    }
+
+    #[test]
+    fn preview_resolution_follows_thumbnail_quality() {
+        assert_eq!(ThumbnailQuality::Disabled.preview_max_dim(), 480);
+        assert_eq!(ThumbnailQuality::Economy.preview_max_dim(), 480);
+        assert_eq!(ThumbnailQuality::Balanced.preview_max_dim(), 720);
+        assert_eq!(ThumbnailQuality::HighQuality.preview_max_dim(), 1080);
+        for quality in ThumbnailQuality::ALL {
+            let spec = quality.preview_spec();
+            assert_eq!(spec.max_dim, quality.preview_max_dim());
+            assert!(spec.enabled());
+            assert_eq!(spec.format, PixelFormat::Rgba8888);
+        }
     }
 }

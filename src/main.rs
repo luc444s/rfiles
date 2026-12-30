@@ -24,6 +24,7 @@ mod scroll;
 mod marquee;
 mod paint;
 mod picker;
+mod preview;
 #[cfg(unix)]
 mod portal;
 mod search;
@@ -283,6 +284,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let initial = initial_arg.unwrap_or_else(|| home.clone());
     let thumb_config = rthumb::ThumbConfig::load();
     let thumbnails = rthumb::ThumbnailManager::new(thumb_config, wake_writer.try_clone()?)?;
+    let preview_engine = preview::PreviewEngine::new(wake_writer.try_clone()?)?;
     let places = fs::places();
     let home_children: Vec<_> = places
         .iter()
@@ -364,6 +366,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         exported: None,
         menu: None,
         dialog: None,
+        preview: None,
+        preview_engine,
+        space_down: false,
+        space_previewed: false,
+        space_release_due: None,
         overlay_rect: None,
         undo_stack: Vec::new(),
         redo_stack: Vec::new(),
@@ -470,6 +477,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.handle_key_repeat_timeout(app);
             state.handle_touch_timeout(app);
             state.handle_scrollbar_timeout(app);
+            state.handle_space_release_timeout(app);
             let mut drain = [0u8; 64];
             loop {
                 match state.wake_reader.read(&mut drain) {
@@ -510,6 +518,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 state.handle_update_event(app, event);
             }
             state.handle_thumbnail_results(app);
+            state.handle_preview_results(app);
         },
         paint::paint_files,
     )?;

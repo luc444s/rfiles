@@ -162,6 +162,8 @@ impl Files {
             Some(sub.map_or(main, |sub| main.union(sub)))
         } else if let Some(dialog) = &self.dialog {
             Some(dialog_rect(&self.layout, dialog))
+        } else if self.preview.is_some() {
+            Some(crate::preview::preview_rect(&self.layout))
         } else {
             None
         };
@@ -171,6 +173,9 @@ impl Files {
                 self.menu = None;
                 self.dialog = None;
                 self.settings = None;
+                if self.preview.take().is_some() {
+                    self.preview_engine.cancel();
+                }
                 self.overlay_rect = None;
                 app.set_overlay(None);
                 return;
@@ -184,11 +189,15 @@ impl Files {
         if self.menu.is_some()
             || self.dialog.is_some()
             || self.settings.is_some()
+            || self.preview.is_some()
             || self.overlay_rect.is_some()
         {
             self.menu = None;
             self.dialog = None;
             self.settings = None;
+            if self.preview.take().is_some() {
+                self.preview_engine.cancel();
+            }
             self.overlay_rect = None;
             app.set_overlay(None);
         }
@@ -2376,6 +2385,10 @@ impl Files {
         self.request_drag_repaint(app);
     }
     pub(crate) fn handle_right_click(&mut self, app: &mut App, x: f64, y: f64) {
+        if self.preview.is_some() {
+            self.close_quick_preview(app);
+            return;
+        }
         if self.dialog.is_some() || self.settings.is_some() || self.search.universal {
             return;
         }
@@ -2864,6 +2877,10 @@ impl Files {
         if self.sidebar_focus.take().is_some() {
             app.request_repaint(self.layout.sidebar);
         }
+        if self.preview.is_some() {
+            self.close_quick_preview(app);
+            return;
+        }
         if self.settings.is_some() {
             self.handle_settings_click(app, x, y);
             return;
@@ -2975,6 +2992,9 @@ impl Files {
             return;
         }
         if let Some(row) = self.item_at(x, y) {
+            if self.try_open_space_click_preview(app, row) {
+                return;
+            }
             let now = Instant::now();
             let double = !ctrl
                 && !shift
@@ -3240,6 +3260,9 @@ impl Files {
         caps: bool,
     ) {
         self.caps_lock = caps;
+        if code == 57 && self.handle_space_key_event(app, pressed, ctrl, shift, alt) {
+            return;
+        }
         if pressed {
             self.handle_key(app, code, ctrl, shift, alt);
             if self.key_repeatable(code, ctrl) {
@@ -3268,8 +3291,11 @@ impl Files {
         !(ctrl && code == 49)
             && !matches!(code, 1 | 29 | 42 | 54 | 56 | 97 | 100 | 125 | 126)
     }
-    fn arm_key_wake(&self, app: &mut App) {
+    pub(crate) fn arm_key_wake(&self, app: &mut App) {
         let mut deadline = self.held_key.map(|held| held.next_due);
+        if let Some(due) = self.space_release_due {
+            deadline = Some(deadline.map_or(due, |current| current.min(due)));
+        }
         if let Some(due) = self.scrollbar_visible_until {
             deadline = Some(deadline.map_or(due, |current| current.min(due)));
         }
@@ -3337,6 +3363,9 @@ impl Files {
         self.arm_key_wake(app);
     }
     pub(crate) fn handle_key(&mut self, app: &mut App, code: u32, ctrl: bool, shift: bool, alt: bool) {
+        if self.preview.is_some() && self.handle_preview_key(app, code) {
+            return;
+        }
         if self.vim.command.is_some() {
             self.handle_vim_command_key(app, code, ctrl, shift, alt);
             return;
@@ -4013,6 +4042,10 @@ impl Files {
         app.request_repaint(self.layout.top);
     }
     pub(crate) fn handle_scroll(&mut self, app: &mut App, x: f64, y: f64, dy: f64, ctrl: bool) {
+        if self.preview.is_some() {
+            self.scroll_preview(app, dy);
+            return;
+        }
         if self.settings.is_some() {
             self.handle_settings_scroll(app, x, y, dy);
             return;
