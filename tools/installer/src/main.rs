@@ -42,8 +42,14 @@ struct Options {
 
 fn usage() -> &'static str {
     "\
-Usage: cargo install-rfiles [--backend wayland|x11|win32] [--no-pack] [--dry-run]
+Usage (from the rfiles repository root):
+       cargo install-rfiles [--backend wayland|x11|win32] [--no-pack] [--dry-run]
        cargo install-rfiles-pack [--dry-run]
+
+First time:
+  git clone https://github.com/luc444s/rfiles
+  cd rfiles
+  cargo install-rfiles
 
 Detects the current platform and installs rfiles with cargo:
   Linux   -> wayland when WAYLAND_DISPLAY or XDG_SESSION_TYPE=wayland

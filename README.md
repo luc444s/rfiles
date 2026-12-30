@@ -90,10 +90,14 @@ for methodology, buffer accounting, stress results, latency and limitations.
 
 ## Install
 
-Requires Rust (edition 2021). Install with the one-run Rust installer, which
-detects Linux Wayland/X11 or Windows and builds the matching backend:
+Requires Rust (edition 2021). Clone the repository and run the one-run Rust
+installer from its root; it detects Linux Wayland/X11 or Windows and builds
+the matching backend:
 
 ```sh
+git clone https://github.com/luc444s/rfiles
+cd rfiles
+
 # Works on Linux and Windows; detects the platform/backend automatically.
 # It also installs the bundled RFiles RPACK icon pack for the current user.
 cargo install-rfiles
@@ -105,7 +109,8 @@ cargo install-rfiles-pack
 cargo run --release --manifest-path tools/installer/Cargo.toml
 ```
 
-On Linux the installer also registers the `rfiles.desktop` launcher entry,
+`cargo install-rfiles` is a repository-local Cargo alias, so run it from the
+cloned repository root. On Linux the installer also registers the `rfiles.desktop` launcher entry,
 installs the official `assets/logo.svg` as the user's `rfiles` hicolor icon,
 and sets up the optional xdg-desktop-portal FileChooser backend for browsers
 (Firefox/Chromium) via `scripts/install-portal.sh`.
