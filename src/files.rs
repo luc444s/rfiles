@@ -2065,6 +2065,14 @@ impl Files {
             Ok(()) => {
                 self.pending_confirm =
                     Some(crate::confirm::PendingConfirm { paths, operation });
+                // The confirmation child owns keyboard focus, so the parent
+                // will not receive the Delete/Shift key release. Drop any
+                // pending repeat now instead of replaying Delete afterwards.
+                self.held_key = None;
+                self.space_down = false;
+                self.space_previewed = false;
+                self.space_release_due = None;
+                self.arm_key_wake(app);
                 self.error = None;
                 self.notice = Some("Waiting for confirmation...".into());
             }
@@ -3288,8 +3296,9 @@ impl Files {
     fn key_repeatable(&self, code: u32, ctrl: bool) -> bool {
         // Creating a window or folder is a one-shot action, even if the key
         // remains held (or its release is lost when the new window takes focus).
+        // Delete is one-shot too: its confirmation window takes keyboard focus.
         !(ctrl && code == 49)
-            && !matches!(code, 1 | 29 | 42 | 54 | 56 | 97 | 100 | 125 | 126)
+            && !matches!(code, 1 | 29 | 42 | 54 | 56 | 97 | 100 | 111 | 125 | 126)
     }
     pub(crate) fn arm_key_wake(&self, app: &mut App) {
         let mut deadline = self.held_key.map(|held| held.next_due);
@@ -3345,6 +3354,9 @@ impl Files {
     }
 
     pub(crate) fn handle_key_repeat_timeout(&mut self, app: &mut App) {
+        if self.pending_confirm.is_some() {
+            return;
+        }
         let Some(held) = self.held_key else {
             return;
         };
