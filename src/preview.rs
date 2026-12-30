@@ -13,6 +13,7 @@ use crate::state::{Files, Layout};
 use rgui_core::Rect;
 use std::{
     ffi::OsStr,
+    fmt::Write as _,
     io::{self, Read, Write as _},
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -43,6 +44,7 @@ pub(crate) enum PreviewContent {
         text: String,
         truncated: bool,
         markdown: bool,
+        binary: bool,
     },
     Error(String),
 }
@@ -50,6 +52,7 @@ pub(crate) enum PreviewContent {
 pub(crate) struct TextPreview {
     pub(crate) text: String,
     pub(crate) truncated: bool,
+    pub(crate) binary: bool,
 }
 
 enum PreviewOutcome {
@@ -226,16 +229,6 @@ fn decode_error_message(error: DecodeError) -> String {
     }
 }
 
-pub(crate) fn is_text_preview_name(name: &OsStr) -> bool {
-    let Some(ext) = Path::new(name).extension().and_then(|ext| ext.to_str()) else {
-        return false;
-    };
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "txt" | "md" | "markdown"
-    )
-}
-
 pub(crate) fn is_markdown_name(name: &OsStr) -> bool {
     let Some(ext) = Path::new(name).extension().and_then(|ext| ext.to_str()) else {
         return false;
@@ -281,6 +274,65 @@ fn open_text_file(path: &Path) -> io::Result<std::fs::File> {
     std::fs::File::open(path)
 }
 
+const MAX_BINARY_HEX_BYTES: usize = 1024;
+
+fn looks_binary(bytes: &[u8]) -> bool {
+    if bytes.is_empty() {
+        return false;
+    }
+    let sample = &bytes[..bytes.len().min(8192)];
+    if sample.contains(&0) {
+        return true;
+    }
+    let control = sample
+        .iter()
+        .filter(|&&byte| {
+            (byte < 0x09 || (byte > 0x0d && byte < 0x20)) || byte == 0x7f
+        })
+        .count();
+    control * 10 > sample.len()
+}
+
+fn format_binary_preview(bytes: &[u8], total_size: u64, input_truncated: bool) -> TextPreview {
+    let shown = bytes.len().min(MAX_BINARY_HEX_BYTES);
+    let truncated = input_truncated || total_size > shown as u64;
+    let mut text = String::new();
+    let _ = writeln!(&mut text, "Binary file · {total_size} bytes");
+    if truncated {
+        let _ = writeln!(&mut text, "Showing first {shown} bytes");
+    }
+    text.push('\n');
+    for (row, chunk) in bytes[..shown].chunks(16).enumerate() {
+        let offset = row * 16;
+        let _ = write!(&mut text, "{offset:08x}  ");
+        for index in 0..16 {
+            if let Some(&byte) = chunk.get(index) {
+                let _ = write!(&mut text, "{byte:02x} ");
+            } else {
+                text.push_str("   ");
+            }
+            if index == 7 {
+                text.push(' ');
+            }
+        }
+        text.push(' ');
+        for &byte in chunk {
+            let ch = if byte.is_ascii_graphic() || byte == b' ' {
+                char::from(byte)
+            } else {
+                '.'
+            };
+            text.push(ch);
+        }
+        text.push('\n');
+    }
+    TextPreview {
+        text,
+        truncated,
+        binary: true,
+    }
+}
+
 fn read_text_preview(path: &Path, cancel: &Arc<AtomicBool>) -> Result<TextPreview, String> {
     if cancel.load(Ordering::Relaxed) {
         return Err("Preview cancelled".into());
@@ -292,6 +344,7 @@ fn read_text_preview(path: &Path, cancel: &Arc<AtomicBool>) -> Result<TextPrevie
     if !meta.is_file() {
         return Err("Not a regular file".into());
     }
+    let total_size = meta.len();
     let mut bytes = Vec::new();
     file.take((MAX_TEXT_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
@@ -302,6 +355,9 @@ fn read_text_preview(path: &Path, cancel: &Arc<AtomicBool>) -> Result<TextPrevie
     let mut truncated = bytes.len() > MAX_TEXT_BYTES;
     if truncated {
         bytes.truncate(MAX_TEXT_BYTES);
+    }
+    if looks_binary(&bytes) {
+        return Ok(format_binary_preview(&bytes, total_size, truncated));
     }
     let raw = String::from_utf8_lossy(&bytes);
     let mut text = String::new();
@@ -318,7 +374,11 @@ fn read_text_preview(path: &Path, cancel: &Arc<AtomicBool>) -> Result<TextPrevie
     if raw.is_empty() {
         text.clear();
     }
-    Ok(TextPreview { text, truncated })
+    Ok(TextPreview {
+        text,
+        truncated,
+        binary: false,
+    })
 }
 
 impl Files {
@@ -409,13 +469,10 @@ impl Files {
         };
         if crate::rthumb::decoder::is_supported_image_name(name) {
             self.open_image_preview(app, path);
-            true
-        } else if is_text_preview_name(name) {
-            self.open_text_preview(app, path);
-            true
         } else {
-            false
+            self.open_text_preview(app, path);
         }
+        true
     }
 
     pub(crate) fn try_open_space_click_preview(&mut self, app: &mut App, row: usize) -> bool {
@@ -509,12 +566,16 @@ impl Files {
                 if preview.path != path {
                     return;
                 }
-                let markdown = is_markdown_name(path.file_name().unwrap_or_else(|| OsStr::new("")));
+                let markdown = !result
+                    .as_ref()
+                    .is_ok_and(|preview| preview.binary)
+                    && is_markdown_name(path.file_name().unwrap_or_else(|| OsStr::new("")));
                 preview.content = match result {
                     Ok(text) => PreviewContent::Text {
                         text: text.text,
                         truncated: text.truncated,
                         markdown,
+                        binary: text.binary,
                     },
                     Err(error) => PreviewContent::Error(error),
                 };
@@ -580,17 +641,26 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fmt::Write as _;
 
     #[test]
-    fn preview_names_cover_text_and_markdown_only() {
-        assert!(is_text_preview_name(OsStr::new("notes.txt")));
-        assert!(is_text_preview_name(OsStr::new("README.MD")));
-        assert!(is_text_preview_name(OsStr::new("doc.markdown")));
-        assert!(!is_text_preview_name(OsStr::new("image.png")));
-        assert!(!is_text_preview_name(OsStr::new("notes")));
+    fn markdown_names_are_detected() {
         assert!(is_markdown_name(OsStr::new("notes.md")));
+        assert!(is_markdown_name(OsStr::new("README.MARKDOWN")));
         assert!(!is_markdown_name(OsStr::new("notes.txt")));
+        assert!(!is_markdown_name(OsStr::new("main.rs")));
+    }
+
+    #[test]
+    fn binary_files_get_bounded_hex_preview() {
+        assert!(looks_binary(b"\x7fELF\0\x02"));
+        assert!(!looks_binary(b"fn main() {\n}\n"));
+        let data: Vec<u8> = (0u8..=255).cycle().take(2000).collect();
+        let preview = format_binary_preview(&data, 2000, false);
+        assert!(preview.binary);
+        assert!(preview.truncated);
+        assert!(preview.text.contains("Binary file · 2000 bytes"));
+        assert!(preview.text.contains("00000000"));
+        assert!(preview.text.contains("000003f0"));
     }
 
     #[test]
@@ -625,6 +695,19 @@ mod tests {
         let preview = read_text_preview(&small, &cancel).unwrap();
         assert_eq!(preview.text, "hello\nworld");
         assert!(!preview.truncated);
+        assert!(!preview.binary);
+
+        let code = dir.join("main.rs");
+        std::fs::write(&code, "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
+        let preview = read_text_preview(&code, &cancel).unwrap();
+        assert!(preview.text.contains("fn main()"));
+        assert!(!preview.binary);
+
+        let binary = dir.join("data.bin");
+        std::fs::write(&binary, [0u8, 1, 2, 3, 0xff, b'A']).unwrap();
+        let preview = read_text_preview(&binary, &cancel).unwrap();
+        assert!(preview.binary);
+        assert!(preview.text.contains("00000000"));
 
         let big = dir.join("big.txt");
         let mut content = String::new();

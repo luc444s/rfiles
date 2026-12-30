@@ -1574,9 +1574,16 @@ fn build_preview_lines(
     fonts: &Fonts,
     text: &str,
     markdown: bool,
+    binary: bool,
     max_w: i32,
 ) -> Vec<PreviewWrappedLine> {
     let mut lines = Vec::new();
+    if binary {
+        for raw in text.lines() {
+            push_preview_wrapped(&mut lines, p, &fonts.small, raw, max_w, false, true);
+        }
+        return lines;
+    }
     let mut in_code = false;
     for raw in text.lines() {
         let expanded = raw.replace('\t', "    ");
@@ -1700,10 +1707,11 @@ fn draw_quick_preview(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts)
             text,
             truncated,
             markdown,
+            binary,
         } => {
-            let line_h = 22;
+            let line_h = if *binary { 18 } else { 22 };
             let max_w = (content.w as i32 - 24).max(1);
-            let lines = build_preview_lines(p, fonts, text, *markdown, max_w);
+            let lines = build_preview_lines(p, fonts, text, *markdown, *binary, max_w);
             let visible = ((content.h as i32 - 16) / line_h).max(1) as usize;
             let max_scroll = lines.len().saturating_sub(visible);
             if new_scroll > max_scroll {
@@ -1719,13 +1727,22 @@ fn draw_quick_preview(state: &mut Files, p: &mut Painter<'_, '_>, fonts: &Fonts)
                 }
                 let font = if line.heading {
                     &fonts.title
+                } else if *binary {
+                    &fonts.small
                 } else {
                     &fonts.body
                 };
                 let ink = if line.muted { MUTED } else { TEXT };
-                p.text_fit(font, x, y + 16, &line.text, max_w, ink);
+                let baseline = if *binary { y + 13 } else { y + 16 };
+                p.text_fit(font, x, baseline, &line.text, max_w, ink);
             }
-            footer = if *truncated {
+            footer = if *binary {
+                if *truncated {
+                    "Binary preview (truncated)  ·  Scroll with wheel or arrows  ·  Release Space or Esc to close".into()
+                } else {
+                    "Binary preview  ·  Scroll with wheel or arrows  ·  Release Space or Esc to close".into()
+                }
+            } else if *truncated {
                 "Preview truncated  ·  Scroll with wheel or arrows  ·  Release Space or Esc to close".into()
             } else {
                 "Scroll with wheel or arrows  ·  Release Space or Esc to close".into()

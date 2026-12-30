@@ -44,9 +44,12 @@ la resolución máxima de decodificación sigue el modo de miniaturas:
 
 La vista rápida usa un scheduler de un solo trabajo y el mismo decoder acotado
 de `rthumb`; funciona también con las miniaturas de cuadrícula desactivadas.
-Mantener `Espacio` + clic en un `.txt`, `.md` o `.markdown` muestra una vista
-rápida de texto/Markdown (lectura acotada en un worker, con scroll). Al soltar
-`Espacio`, con `Esc` o con un clic se cierra.
+Mantener `Espacio` + clic en cualquier archivo que no sea una imagen soportada
+muestra una vista rápida: los archivos de texto/código (`.toml`, `.rs`, `.py`,
+`.go`, `.md`, etc.) se muestran como texto con encabezados Markdown cuando
+aplica, y los binarios muestran un volcado hexadecimal acotado. La lectura es
+acotada en un worker y admite scroll. Al soltar `Espacio`, con `Esc` o con un
+clic se cierra.
 
 ## 2. Arquitectura
 

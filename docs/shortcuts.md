@@ -24,7 +24,7 @@ Estado: implementados en rfiles. Lista mínima, sin edición inline.
 | `Menú` / `Shift+F10` | Menú contextual |
 | Flechas / `PageUp` / `PageDown` / `Home` / `End` | Mover cursor; con `Shift`, extender selección |
 | `Espacio` | Alternar selección del cursor |
-| `Espacio` + clic | Vista rápida del elemento: imágenes (480/720/1080 px según Thumbnails: Disabled/Economy, Balanced, High Quality), `.txt` y `.md`; mantener `Espacio` y soltar o `Esc` para cerrar |
+| `Espacio` + clic | Vista rápida de cualquier archivo: imágenes (480/720/1080 px según Thumbnails: Disabled/Economy, Balanced, High Quality) y el resto de archivos como texto/código o vista hexadecimal si son binarios; mantener `Espacio` y soltar o `Esc` para cerrar |
 | `Ctrl+F` | Abrir/enfocar la búsqueda (barra junto a la ruta) |
 | `Ctrl+P` | Abrir el buscador universal (modal centrado, fuzzy, en todos los discos) |
 | `Esc` | Limpiar selección, cerrar búsqueda, cerrar menú/diálogo o cancelar el selector de archivos |
