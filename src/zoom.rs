@@ -29,7 +29,7 @@ impl Files {
             }
             if let Err(error) = view::save_zoom_preference(self.grid_zoom) {
                 self.error = Some(format!("Could not save icon size: {error}"));
-                self.notice = None;
+                self.set_notice(None);
             }
             self.last_click = None;
             if let Some(index) = self.cursor {
@@ -46,7 +46,7 @@ impl Files {
                 if self.grid_zoom == 0 {
                     if let Err(error) = view::save_zoom_preference(self.grid_zoom) {
                         self.error = Some(format!("Could not save icon size: {error}"));
-                        self.notice = None;
+                        self.set_notice(None);
                     }
                     self.apply_view_mode(app, ViewMode::List);
                     return;
@@ -63,7 +63,7 @@ impl Files {
                 self.grid_zoom = 0;
                 if let Err(error) = view::save_zoom_preference(self.grid_zoom) {
                     self.error = Some(format!("Could not save icon size: {error}"));
-                    self.notice = None;
+                    self.set_notice(None);
                 }
                 self.apply_view_mode(app, ViewMode::Grid);
                 return;
@@ -74,7 +74,7 @@ impl Files {
         if self.grid_zoom != before {
             if let Err(error) = view::save_zoom_preference(self.grid_zoom) {
                 self.error = Some(format!("Could not save icon size: {error}"));
-                self.notice = None;
+                self.set_notice(None);
             }
             self.last_click = None;
             if let Some(index) = self.cursor {

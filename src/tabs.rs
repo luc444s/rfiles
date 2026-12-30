@@ -68,7 +68,7 @@ impl Files {
         self.pending_id = self.pending_id.wrapping_add(1).max(1);
         self.loading = false;
         self.error = None;
-        self.notice = None;
+        self.set_notice(None);
     }
 
     pub(crate) fn switch_tab(&mut self, app: &mut App, index: usize) {

@@ -728,12 +728,12 @@ impl Files {
         } else if let Some(parent) = path.parent().map(|p| p.to_path_buf()) {
             self.pending_select_path = Some(path);
             self.navigate(app, parent, Action::Normal);
-            self.notice = Some(format!("Selected {name}"));
+            self.set_notice(Some(format!("Selected {name}")));
             self.error = None;
             app.request_repaint(self.layout.status);
         } else {
             self.error = Some(format!("Cannot locate folder for {name}"));
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
         }
     }

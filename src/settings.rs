@@ -314,7 +314,7 @@ impl Files {
         app.set_background(theme.palette().list);
         if let Err(error) = theme.save_preference() {
             self.error = Some(format!("Could not save theme: {error}"));
-            self.notice = None;
+            self.set_notice(None);
         }
         for region in self.layout.regions() {
             app.request_repaint(region);
@@ -328,7 +328,7 @@ impl Files {
         }
         let Some(fonts) = crate::font::load_fonts(choice, self.scale) else {
             self.error = Some("Could not load selected font".into());
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
             return;
         };
@@ -336,7 +336,7 @@ impl Files {
         self.font_choice = choice;
         if let Err(error) = choice.save_preference() {
             self.error = Some(format!("Could not save font: {error}"));
-            self.notice = None;
+            self.set_notice(None);
         }
         for region in self.layout.regions() {
             app.request_repaint(region);
@@ -345,6 +345,25 @@ impl Files {
         app.request_repaint(self.layout.status);
     }
 
+    fn adjust_notice_timeout(&mut self, app: &mut App, delta: i32) {
+        let next = (self.notice_timeout as i32 + delta).clamp(
+            crate::view::MIN_NOTICE_TIMEOUT as i32,
+            crate::view::MAX_NOTICE_TIMEOUT as i32,
+        ) as u32;
+        if next == self.notice_timeout {
+            return;
+        }
+        self.notice_timeout = next;
+        if let Err(error) = crate::view::save_notice_timeout_preference(next) {
+            self.error = Some(format!("Could not save notification timeout: {error}"));
+            self.set_notice(None);
+            app.request_repaint(self.layout.status);
+        } else if self.notice.is_some() {
+            self.notice_deadline =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(next as u64));
+        }
+        app.request_overlay_repaint();
+    }
     fn adjust_key_repeat(&mut self, app: &mut App, delta: i32) {
         let next = (self.key_repeat_rate as i32 + delta).clamp(
             crate::key_repeat::MIN_RATE as i32,
@@ -356,7 +375,7 @@ impl Files {
         self.key_repeat_rate = next;
         if let Err(error) = crate::key_repeat::save_preference(next) {
             self.error = Some(format!("Could not save key repeat rate: {error}"));
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
         }
         app.request_overlay_repaint();
@@ -369,14 +388,14 @@ impl Files {
         self.window_bar = bar;
         if let Err(error) = bar.save_preference() {
             self.error = Some(format!("Could not save window bar: {error}"));
-            self.notice = None;
+            self.set_notice(None);
         }
         #[cfg(windows)]
         app.set_borderless(!bar.is_native());
         #[cfg(not(windows))]
         {
             self.error = None;
-            self.notice = Some("Restart rfiles to apply the selected window bar".into());
+            self.set_notice(Some("Restart rfiles to apply the selected window bar".into()));
         }
         self.update_move_zone(app);
         for region in self.layout.regions() {
@@ -389,7 +408,7 @@ impl Files {
     fn commit_titlebar(&mut self, app: &mut App) {
         if let Err(error) = self.titlebar.save_preference() {
             self.error = Some(format!("Could not save titlebar controls: {error}"));
-            self.notice = None;
+            self.set_notice(None);
         }
         self.update_move_zone(app);
         app.request_repaint(self.layout.top);
@@ -407,7 +426,7 @@ impl Files {
         self.scroll_speed = next;
         if let Err(error) = crate::scroll::save_preference(next) {
             self.error = Some(format!("Could not save scroll speed: {error}"));
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
         }
         app.request_overlay_repaint();
@@ -417,11 +436,11 @@ impl Files {
         match crate::defaults::set_as_default() {
             Ok(()) => {
                 self.error = None;
-                self.notice = Some("rfiles set as default file picker and manager".into());
+                self.set_notice(Some("rfiles set as default file picker and manager".into()));
             }
             Err(error) => {
                 self.error = Some(format!("Set as default: {error}"));
-                self.notice = None;
+                self.set_notice(None);
             }
         }
         app.request_repaint(self.layout.status);
@@ -435,11 +454,11 @@ impl Files {
         self.view_mode = mode;
         if let Err(error) = mode.save_preference() {
             self.error = Some(format!("Could not save view mode: {error}"));
-            self.notice = None;
+            self.set_notice(None);
         }
         if let Err(error) = crate::view::save_zoom_preference(self.grid_zoom) {
             self.error = Some(format!("Could not save icon size: {error}"));
-            self.notice = None;
+            self.set_notice(None);
         }
         self.last_click = None;
         self.scroll = 0;
@@ -620,16 +639,16 @@ impl Files {
                             self.vim.command = None;
                             self.vim.cancel();
                             self.error = None;
-                            self.notice = Some(if enabled {
+                            self.set_notice(Some(if enabled {
                                 "Vim hybrid enabled".into()
                             } else {
                                 "Vim disabled".into()
-                            });
+                            }));
                             app.request_repaint(self.layout.status);
                         }
                         Err(error) => {
                             self.error = Some(format!("Could not save Vim mode: {error}"));
-                            self.notice = None;
+                            self.set_notice(None);
                             app.request_repaint(self.layout.status);
                         }
                     }
@@ -645,6 +664,10 @@ impl Files {
                     self.adjust_key_repeat(app, -1);
                 } else if hit(repeat_plus_rect(rect)) {
                     self.adjust_key_repeat(app, 1);
+                } else if hit(notice_minus_rect(rect)) {
+                    self.adjust_notice_timeout(app, -1);
+                } else if hit(notice_plus_rect(rect)) {
+                    self.adjust_notice_timeout(app, 1);
                 }
             }
             SettingsSection::Thumbnails => {
@@ -668,11 +691,11 @@ impl Files {
                         match self.default_apps.cycle(index) {
                             Ok(name) => {
                                 self.error = None;
-                                self.notice = Some(format!("Default app: {name}"));
+                                self.set_notice(Some(format!("Default app: {name}")));
                             }
                             Err(error) => {
                                 self.error = Some(error);
-                                self.notice = None;
+                                self.set_notice(None);
                             }
                         }
                         app.request_repaint(self.layout.status);
@@ -684,11 +707,11 @@ impl Files {
                     match self.default_apps.cycle_terminal() {
                         Ok(name) => {
                             self.error = None;
-                            self.notice = Some(format!("Terminal: {name}"));
+                            self.set_notice(Some(format!("Terminal: {name}")));
                         }
                         Err(error) => {
                             self.error = Some(error);
-                            self.notice = None;
+                            self.set_notice(None);
                         }
                     }
                     app.request_repaint(self.layout.status);

@@ -2538,6 +2538,46 @@ fn draw_settings_section_view(
         repeat_text.as_str(),
         TEXT,
     );
+    p.fill(
+        settings::content_x(r),
+        settings::view::notice_label_y(r) - 16,
+        settings::content_w(r),
+        1,
+        BORDER,
+    );
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::view::notice_label_y(r),
+        "NOTIFICATION TIMEOUT",
+        TEXT,
+    );
+    p.text_fit_right(
+        &fonts.small,
+        settings::content_x(r) + settings::content_w(r),
+        settings::view::notice_label_y(r),
+        "Seconds before status notifications disappear",
+        320,
+        MUTED,
+    );
+    let notice_minus = settings::notice_minus_rect(r);
+    let notice_value = settings::notice_value_rect(r);
+    let notice_plus = settings::notice_plus_rect(r);
+    for rect in [notice_minus, notice_plus] {
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, FIELD);
+    }
+    p.text(&fonts.body, notice_minus.x + 10, notice_minus.y + 19, "-", TEXT);
+    p.text(&fonts.body, notice_plus.x + 9, notice_plus.y + 19, "+", TEXT);
+    let mut notice_text = StackString::new();
+    let _ = write!(&mut notice_text, "{} s", state.notice_timeout);
+    let notice_w = p.text_width(&fonts.small, notice_text.as_str());
+    p.text(
+        &fonts.small,
+        notice_value.x + (notice_value.w as i32 - notice_w) / 2,
+        notice_value.y + 18,
+        notice_text.as_str(),
+        TEXT,
+    );
 }
 
 fn draw_settings_section_thumbnails(

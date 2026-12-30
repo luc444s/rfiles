@@ -212,7 +212,7 @@ impl Files {
         let id = self.task_id;
         let Ok(wake) = self.wake_writer.try_clone() else {
             self.error = Some("Could not create worker wake channel".into());
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
             return None;
         };
@@ -230,7 +230,7 @@ impl Files {
             Some(progress),
         );
         self.task_progress = None;
-        self.notice = Some(working.into());
+        self.set_notice(Some(working.into()));
         self.error = None;
         app.request_repaint(self.layout.status);
         Some(id)
@@ -299,7 +299,7 @@ impl Files {
         if let Some(reason) = confirm_message {
             self.history_pending = None;
             self.error = None;
-            self.notice = None;
+            self.set_notice(None);
             self.dialog = Some(Dialog {
                 kind: DialogKind::ConfirmUndo,
                 title: "Confirm Undo".into(),
@@ -320,9 +320,9 @@ impl Files {
         }
         if is_error {
             self.error = Some(message);
-            self.notice = None;
+            self.set_notice(None);
         } else {
-            self.notice = Some(message);
+            self.set_notice(Some(message));
             self.error = None;
         }
         app.request_repaint(self.layout.status);
@@ -365,14 +365,14 @@ impl Files {
                 Ok(_) => {}
                 Err(error) => {
                     self.error = Some(format!("Cannot open {}: {error}", path.display()));
-                    self.notice = None;
+                    self.set_notice(None);
                     failed = true;
                 }
             }
         }
         if !failed {
             self.error = None;
-            self.notice = Some("Opened with default application".into());
+            self.set_notice(Some("Opened with default application".into()));
         }
         app.request_repaint(self.layout.status);
     }
@@ -384,7 +384,7 @@ impl Files {
         let apps = self.default_apps.all_choices();
         if apps.is_empty() {
             self.error = Some("No applications found".into());
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
             return;
         }
@@ -416,7 +416,7 @@ impl Files {
         }
         match crate::default_apps::spawn_reaped(command) {
             Ok(_) => {
-                self.notice = Some(format!("Started {}", path.display()));
+                self.set_notice(Some(format!("Started {}", path.display())));
                 self.error = None;
             }
             Err(error) => self.error = Some(format!("Cannot run {}: {error}", path.display())),
@@ -781,7 +781,7 @@ impl Files {
                     self.prop_id = self.prop_id.wrapping_add(1).max(1);
                     if let Ok(wake) = self.wake_writer.try_clone() {
                         fs::spawn_properties(self.prop_sender.clone(), wake, self.prop_id, path);
-                        self.notice = Some("Reading properties...".into());
+                        self.set_notice(Some("Reading properties...".into()));
                         app.request_repaint(self.layout.status);
                     }
                 } else {
@@ -911,7 +911,7 @@ impl Files {
         self.pending_action = action;
         self.loading = true;
         self.error = None;
-        self.notice = None;
+        self.set_notice(None);
         let Ok(wake) = self.wake_writer.try_clone() else {
             self.loading = false;
             self.error = Some("Could not create worker wake channel".into());
@@ -949,7 +949,7 @@ impl Files {
         self.refresh_path(app);
         if let Some(error) = save_error {
             self.error = Some(format!("Could not save hidden files setting: {error}"));
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
         } else {
             self.status_notice(
@@ -1444,7 +1444,7 @@ impl Files {
         } else if let Some(directory) = self.picker.as_ref().map(|picker| picker.directory) {
             if directory {
                 self.error = Some(format!("{name}: select a folder"));
-                self.notice = None;
+                self.set_notice(None);
                 app.request_repaint(self.layout.status);
                 return;
             }
@@ -1460,11 +1460,11 @@ impl Files {
             match open_with_default(&path) {
                 Ok(_) => {
                     self.error = None;
-                    self.notice = Some(format!("Opened {name}"));
+                    self.set_notice(Some(format!("Opened {name}")));
                 }
                 Err(error) => {
                     self.error = Some(format!("Cannot open {name}: {error}"));
-                    self.notice = None;
+                    self.set_notice(None);
                 }
             }
             app.request_repaint(self.layout.status);
@@ -1669,7 +1669,7 @@ impl Files {
             })
             .collect();
         if filtered.is_empty() {
-            self.notice = Some("Already in that folder".into());
+            self.set_notice(Some("Already in that folder".into()));
             self.error = None;
             app.request_repaint(self.layout.status);
             return None;
@@ -1689,10 +1689,35 @@ impl Files {
             .filter_map(|index| self.view_path(*index))
             .collect()
     }
+    pub(crate) fn set_notice(&mut self, notice: Option<String>) {
+        self.notice_deadline = notice.as_ref().map(|_| {
+            Instant::now()
+                + Duration::from_secs(self.notice_timeout.clamp(
+                    crate::view::MIN_NOTICE_TIMEOUT,
+                    crate::view::MAX_NOTICE_TIMEOUT,
+                ) as u64)
+        });
+        self.notice = notice;
+    }
     pub(crate) fn status_notice(&mut self, app: &mut App, message: &str) {
-        self.notice = Some(message.to_owned());
+        self.set_notice(Some(message.to_owned()));
         self.error = None;
         app.request_repaint(self.layout.status);
+    }
+    pub(crate) fn handle_notice_timeout(&mut self, app: &mut App) {
+        if self.notice.is_none() {
+            self.notice_deadline = None;
+            return;
+        }
+        let Some(due) = self.notice_deadline else {
+            return;
+        };
+        if Instant::now() >= due {
+            self.set_notice(None);
+            app.request_repaint(self.layout.status);
+        } else {
+            self.arm_key_wake(app);
+        }
     }
     fn set_clipboard(&mut self, app: &mut App, mode: ClipMode, paths: Vec<PathBuf>) {
         if paths.is_empty() {
@@ -1702,7 +1727,7 @@ impl Files {
         let clip = Clipboard { mode, paths };
         if let Err(error) = clipboard::save(&clip) {
             self.error = Some(format!("Clipboard: {error}"));
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
             return;
         }
@@ -1809,7 +1834,7 @@ impl Files {
             selecting: false,
         });
         self.error = None;
-        self.notice = None;
+        self.set_notice(None);
         self.last_click = None;
         app.request_repaint(self.layout.list);
         app.request_repaint(self.layout.status);
@@ -1827,7 +1852,7 @@ impl Files {
             || text.contains('\0')
         {
             self.error = Some("Invalid name".into());
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
             return false;
         }
@@ -2081,7 +2106,7 @@ impl Files {
         }
         let Ok(wake) = self.wake_writer.try_clone() else {
             self.error = Some("Could not create confirmation wake channel".into());
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
             return;
         };
@@ -2105,11 +2130,11 @@ impl Files {
                 self.space_release_due = None;
                 self.arm_key_wake(app);
                 self.error = None;
-                self.notice = Some("Waiting for confirmation...".into());
+                self.set_notice(Some("Waiting for confirmation...".into()));
             }
             Err(error) => {
                 self.error = Some(format!("Cannot open confirmation window: {error}"));
-                self.notice = None;
+                self.set_notice(None);
             }
         }
         app.request_repaint(self.layout.status);
@@ -2134,7 +2159,7 @@ impl Files {
             self.spawn_task(app, task);
         } else {
             self.error = None;
-            self.notice = Some(
+            self.set_notice(Some(
                 match pending.operation {
                     crate::confirm::ConfirmOperation::MoveToTrash => "Move to Trash cancelled",
                     crate::confirm::ConfirmOperation::DeletePermanently => {
@@ -2142,7 +2167,7 @@ impl Files {
                     }
                 }
                 .into(),
-            );
+            ));
             app.request_repaint(self.layout.status);
         }
     }
@@ -2184,7 +2209,7 @@ impl Files {
             Ok(_) => self.status_notice(app, "Opened new window"),
             Err(error) => {
                 self.error = Some(format!("Cannot open new window: {error}"));
-                self.notice = None;
+                self.set_notice(None);
                 app.request_repaint(self.layout.status);
             }
         }
@@ -2268,7 +2293,7 @@ impl Files {
             let data = fs::uri_list(&drag.paths);
             if data.is_empty() {
                 self.error = Some("Cannot export selection".into());
-                self.notice = None;
+                self.set_notice(None);
             } else {
                 let label = if drag.paths.len() == 1 {
                     drag.paths[0]
@@ -2288,7 +2313,7 @@ impl Files {
                     self.exported = Some(drag.paths.clone());
                 } else {
                     self.error = Some("Drag and drop unavailable".into());
-                    self.notice = None;
+                    self.set_notice(None);
                 }
             }
         } else if let Some(row) = drag.collapse {
@@ -2383,7 +2408,7 @@ impl Files {
             eprintln!("rfiles dnd drop data bytes={} moved={moved}", text.len());
         }
         if self.dialog.is_some() || self.menu.is_some() || self.settings.is_some() {
-            self.notice = Some("Drop ignored while a dialog is open".into());
+            self.set_notice(Some("Drop ignored while a dialog is open".into()));
             self.error = None;
             app.finish_drop(false);
             self.request_drag_repaint(app);
@@ -2392,7 +2417,7 @@ impl Files {
         let paths = fs::parse_uri_list(text.as_bytes());
         if paths.is_empty() {
             self.error = Some("Unsupported drop data".into());
-            self.notice = None;
+            self.set_notice(None);
             app.finish_drop(false);
             self.request_drag_repaint(app);
             return;
@@ -2408,7 +2433,7 @@ impl Files {
         let task_id = if let Some(dest) = dest {
             self.complete_drop(app, paths, dest, moved)
         } else {
-            self.notice = Some("Drop cancelled".into());
+            self.set_notice(Some("Drop cancelled".into()));
             self.error = None;
             app.request_repaint(self.layout.status);
             None
@@ -2681,11 +2706,11 @@ impl Files {
                     match self.default_apps.launch(&id, &paths) {
                         Ok(name) => {
                             self.error = None;
-                            self.notice = Some(format!("Opened with {name}"));
+                            self.set_notice(Some(format!("Opened with {name}")));
                         }
                         Err(error) => {
                             self.error = Some(error);
-                            self.notice = None;
+                            self.set_notice(None);
                         }
                     }
                     app.request_repaint(self.layout.status);
@@ -3333,6 +3358,9 @@ impl Files {
     }
     pub(crate) fn arm_key_wake(&self, app: &mut App) {
         let mut deadline = self.held_key.map(|held| held.next_due);
+        if let Some(due) = self.notice_deadline {
+            deadline = Some(deadline.map_or(due, |current| current.min(due)));
+        }
         if let Some(due) = self.space_release_due {
             deadline = Some(deadline.map_or(due, |current| current.min(due)));
         }
@@ -4056,7 +4084,7 @@ impl Files {
         };
         if handled {
             self.error = None;
-            self.notice = None;
+            self.set_notice(None);
             app.request_repaint(self.layout.status);
         }
         handled

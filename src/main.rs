@@ -347,6 +347,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pending_select_path: None,
         error: None,
         notice: None,
+        notice_deadline: None,
+        notice_timeout: view::load_notice_timeout_preference(),
         loading: false,
         pending_id: 0,
         pending_action: Action::Normal,
@@ -404,7 +406,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         picker,
     };
     if let Some(warning) = icon_warning {
-        state.notice = Some(warning);
+        state.set_notice(Some(warning));
     }
     state.update_move_zone(&mut app);
     if start_this_pc {
@@ -472,6 +474,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } => state.handle_key_event(app, code, pressed, ctrl, shift, alt, caps),
             InputEvent::Resize { width, height } => state.handle_resize(app, width, height),
             }
+            state.arm_key_wake(app);
         },
         |state, app| {
             state.handle_key_repeat_timeout(app);
@@ -501,7 +504,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             while let Ok(prop) = state.prop_receiver.try_recv() {
                 let _ = prop.id;
-                state.notice = None;
+                state.set_notice(None);
                 state.dialog = Some(Dialog {
                     kind: DialogKind::Properties,
                     title: prop.title,
@@ -519,6 +522,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             state.handle_thumbnail_results(app);
             state.handle_preview_results(app);
+            state.handle_notice_timeout(app);
+            state.arm_key_wake(app);
         },
         paint::paint_files,
     )?;
