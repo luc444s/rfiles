@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn preference_roundtrips_and_ignores_unsafe_or_native_values() {
-        let root = PathBuf::from("/tmp/opencode").join(format!(
+        let root = std::env::temp_dir().join(format!(
             "rfiles-icon-pref-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn repeated_theme_switches_release_the_previous_selection() {
         let source = r##"<svg><rect width="24" height="24" fill="#112233"/></svg>"##;
-        let path = std::path::PathBuf::from("/tmp/opencode").join(format!(
+        let path = std::env::temp_dir().join(format!(
             "rfiles-icon-switch-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

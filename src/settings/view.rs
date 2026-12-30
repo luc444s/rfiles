@@ -1,7 +1,7 @@
 use super::{content_w, content_x, content_y};
 use rgui_core::Rect;
 
-pub(crate) const CONTENT_HEIGHT: i32 = 300;
+pub(crate) const CONTENT_HEIGHT: i32 = 370;
 
 pub(crate) fn view_label_y(modal: Rect) -> i32 {
     content_y(modal) + 18
@@ -80,5 +80,28 @@ pub(crate) fn repeat_value_rect(modal: Rect) -> Rect {
 
 pub(crate) fn repeat_plus_rect(modal: Rect) -> Rect {
     let value = repeat_value_rect(modal);
+    Rect::new(value.x + 94, value.y, 28, 28)
+}
+
+pub(crate) fn notice_label_y(modal: Rect) -> i32 {
+    content_y(modal) + 296
+}
+
+pub(crate) fn notice_controls_y(modal: Rect) -> i32 {
+    content_y(modal) + 304
+}
+
+pub(crate) fn notice_minus_rect(modal: Rect) -> Rect {
+    let right = content_x(modal) + content_w(modal) as i32;
+    Rect::new(right - 158, notice_controls_y(modal), 28, 28)
+}
+
+pub(crate) fn notice_value_rect(modal: Rect) -> Rect {
+    let minus = notice_minus_rect(modal);
+    Rect::new(minus.x + 36, minus.y, 86, 28)
+}
+
+pub(crate) fn notice_plus_rect(modal: Rect) -> Rect {
+    let value = notice_value_rect(modal);
     Rect::new(value.x + 94, value.y, 28, 28)
 }

@@ -97,6 +97,23 @@ pub(crate) fn save_columns_preference(columns: ListColumns) -> io::Result<()> {
     write_preference("columns", &columns.encode())
 }
 
+pub(crate) const DEFAULT_NOTICE_TIMEOUT: u32 = 5;
+pub(crate) const MIN_NOTICE_TIMEOUT: u32 = 1;
+pub(crate) const MAX_NOTICE_TIMEOUT: u32 = 60;
+
+pub(crate) fn load_notice_timeout_preference() -> u32 {
+    preference_path("notice_timeout")
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .map(|seconds| seconds.clamp(MIN_NOTICE_TIMEOUT, MAX_NOTICE_TIMEOUT))
+        .unwrap_or(DEFAULT_NOTICE_TIMEOUT)
+}
+
+pub(crate) fn save_notice_timeout_preference(seconds: u32) -> io::Result<()> {
+    let clamped = seconds.clamp(MIN_NOTICE_TIMEOUT, MAX_NOTICE_TIMEOUT);
+    write_preference("notice_timeout", &format!("{clamped}\n"))
+}
+
 pub(crate) fn load_hidden_preference() -> bool {
     match preference_path("hidden")
         .and_then(|path| fs::read_to_string(&path).ok())
