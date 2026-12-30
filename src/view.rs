@@ -97,6 +97,22 @@ pub(crate) fn save_columns_preference(columns: ListColumns) -> io::Result<()> {
     write_preference("columns", &columns.encode())
 }
 
+pub(crate) fn load_hidden_preference() -> bool {
+    match preference_path("hidden")
+        .and_then(|path| fs::read_to_string(&path).ok())
+    {
+        Some(text) => !matches!(
+            text.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "off" | "no"
+        ),
+        None => false,
+    }
+}
+
+pub(crate) fn save_hidden_preference(show: bool) -> io::Result<()> {
+    write_preference("hidden", if show { "1\n" } else { "0\n" })
+}
+
 /// Local ranking preference: closest-to-home matches first (enabled by default).
 pub(crate) fn load_search_home_first_preference() -> bool {
     match preference_path("search_home_first")

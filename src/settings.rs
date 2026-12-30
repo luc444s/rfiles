@@ -634,6 +634,9 @@ impl Files {
                         }
                     }
                     app.request_overlay_repaint();
+                } else if hit(view::hidden_row_rect(rect)) {
+                    let show = !self.show_hidden;
+                    self.apply_show_hidden(app, show);
                 } else if hit(scroll_minus_rect(rect)) {
                     self.adjust_scroll_speed(app, -(crate::scroll::STEP as i32));
                 } else if hit(scroll_plus_rect(rect)) {

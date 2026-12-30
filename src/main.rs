@@ -332,7 +332,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         entries: Arc::new(Vec::new()),
         sort: SortKey::Name,
         descending: false,
-        show_hidden: false,
+        show_hidden: view::load_hidden_preference(),
         search_home_first: view::load_search_home_first_preference(),
         selected: BTreeSet::new(),
         anchor: None,

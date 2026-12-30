@@ -2393,6 +2393,73 @@ fn draw_settings_section_view(
     );
     p.fill(
         settings::content_x(r),
+        settings::view::hidden_label_y(r) - 16,
+        settings::content_w(r),
+        1,
+        BORDER,
+    );
+    p.text(
+        &fonts.small,
+        settings::content_x(r),
+        settings::view::hidden_label_y(r),
+        "HIDDEN FILES",
+        TEXT,
+    );
+    p.text_fit_right(
+        &fonts.small,
+        settings::content_x(r) + settings::content_w(r),
+        settings::view::hidden_label_y(r),
+        "Show dotfiles and hidden items",
+        300,
+        MUTED,
+    );
+    let hidden_row = settings::view::hidden_row_rect(r);
+    p.text(
+        &fonts.body,
+        hidden_row.x,
+        hidden_row.y + 21,
+        "Show hidden files",
+        TEXT,
+    );
+    let hidden_switch = settings::view::hidden_switch_rect(r);
+    let hidden_on = state.show_hidden;
+    let state_label = if hidden_on { "Yes" } else { "No" };
+    let state_w = p.text_width(&fonts.body, state_label);
+    p.text(
+        &fonts.body,
+        hidden_switch.x - 10 - state_w,
+        hidden_row.y + 21,
+        state_label,
+        if hidden_on { TEXT } else { MUTED },
+    );
+    p.rounded_border(
+        hidden_switch.x,
+        hidden_switch.y,
+        hidden_switch.w as i32,
+        hidden_switch.h as i32,
+        11,
+        1,
+        if hidden_on { ACCENT } else { BORDER },
+        if hidden_on { ACCENT } else { FIELD },
+    );
+    let knob_d = 14;
+    let knob_x = if hidden_on {
+        hidden_switch.x + hidden_switch.w as i32 - knob_d - 4
+    } else {
+        hidden_switch.x + 4
+    };
+    p.circle(
+        knob_x,
+        hidden_switch.y + ((hidden_switch.h as i32 - knob_d) / 2),
+        knob_d,
+        if hidden_on {
+            p.palette.on_accent
+        } else {
+            p.palette.surface
+        },
+    );
+    p.fill(
+        settings::content_x(r),
         settings::view::scroll_label_y(r) - 16,
         settings::content_w(r),
         1,

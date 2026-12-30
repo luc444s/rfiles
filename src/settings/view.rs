@@ -1,7 +1,7 @@
 use super::{content_w, content_x, content_y};
 use rgui_core::Rect;
 
-pub(crate) const CONTENT_HEIGHT: i32 = 230;
+pub(crate) const CONTENT_HEIGHT: i32 = 300;
 
 pub(crate) fn view_label_y(modal: Rect) -> i32 {
     content_y(modal) + 18
@@ -19,12 +19,30 @@ pub(crate) fn view_button_rect(modal: Rect, index: usize) -> Rect {
     )
 }
 
-pub(crate) fn scroll_label_y(modal: Rect) -> i32 {
+pub(crate) fn hidden_label_y(modal: Rect) -> i32 {
     content_y(modal) + 94
 }
 
+pub(crate) fn hidden_row_rect(modal: Rect) -> Rect {
+    Rect::new(
+        content_x(modal),
+        content_y(modal) + 102,
+        content_w(modal) as u32,
+        32,
+    )
+}
+
+pub(crate) fn hidden_switch_rect(modal: Rect) -> Rect {
+    let row = hidden_row_rect(modal);
+    Rect::new(row.x + row.w as i32 - 48, row.y + 5, 48, 22)
+}
+
+pub(crate) fn scroll_label_y(modal: Rect) -> i32 {
+    content_y(modal) + 164
+}
+
 pub(crate) fn scroll_controls_y(modal: Rect) -> i32 {
-    content_y(modal) + 102
+    content_y(modal) + 172
 }
 
 pub(crate) fn scroll_minus_rect(modal: Rect) -> Rect {
@@ -43,11 +61,11 @@ pub(crate) fn scroll_plus_rect(modal: Rect) -> Rect {
 }
 
 pub(crate) fn repeat_label_y(modal: Rect) -> i32 {
-    content_y(modal) + 160
+    content_y(modal) + 230
 }
 
 pub(crate) fn repeat_controls_y(modal: Rect) -> i32 {
-    content_y(modal) + 168
+    content_y(modal) + 238
 }
 
 pub(crate) fn repeat_minus_rect(modal: Rect) -> Rect {

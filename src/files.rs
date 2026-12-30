@@ -940,6 +940,29 @@ impl Files {
             self.request_load(app, path, Action::Reload);
         }
     }
+    pub(crate) fn apply_show_hidden(&mut self, app: &mut App, show: bool) {
+        if self.show_hidden == show {
+            return;
+        }
+        self.show_hidden = show;
+        let save_error = crate::view::save_hidden_preference(show).err();
+        self.refresh_path(app);
+        if let Some(error) = save_error {
+            self.error = Some(format!("Could not save hidden files setting: {error}"));
+            self.notice = None;
+            app.request_repaint(self.layout.status);
+        } else {
+            self.status_notice(
+                app,
+                if show {
+                    "Hidden files shown"
+                } else {
+                    "Hidden files hidden"
+                },
+            );
+        }
+        app.request_overlay_repaint();
+    }
     pub(crate) fn remember_location(&self) {
         if self.picker.is_none() {
             if let Some(current) = self.current.as_ref() {
@@ -3505,16 +3528,8 @@ impl Files {
             return;
         }
         if ctrl && code == 35 {
-            self.show_hidden = !self.show_hidden; // Ctrl+H
-            self.refresh_path(app);
-            self.status_notice(
-                app,
-                if self.show_hidden {
-                    "Hidden files shown"
-                } else {
-                    "Hidden files hidden"
-                },
-            );
+            let show = !self.show_hidden; // Ctrl+H
+            self.apply_show_hidden(app, show);
             return;
         }
         if ctrl && code == 30 {
@@ -3943,16 +3958,7 @@ impl Files {
                 "list" => self.apply_view_mode(app, ViewMode::List),
                 "grid" => self.apply_view_mode(app, ViewMode::Grid),
                 "hidden" | "nohidden" => {
-                    self.show_hidden = arg == "hidden";
-                    self.refresh_path(app);
-                    self.status_notice(
-                        app,
-                        if self.show_hidden {
-                            "Hidden files shown"
-                        } else {
-                            "Hidden files hidden"
-                        },
-                    );
+                    self.apply_show_hidden(app, arg == "hidden");
                 }
                 _ => self.status_notice(app, "Unknown setting"),
             },
