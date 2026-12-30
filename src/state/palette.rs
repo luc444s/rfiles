@@ -1,0 +1,18 @@
+use super::*;
+pub(crate) const TOP_BG: Color = Color::rgb(244, 246, 249);
+pub(crate) const SIDE_BG: Color = Color::rgb(238, 240, 245);
+pub(crate) const LIST_BG: Color = Color::rgb(255, 255, 255);
+pub(crate) const STATUS_BG: Color = Color::rgb(246, 247, 250);
+pub(crate) const BORDER: Color = Color::rgb(220, 224, 231);
+pub(crate) const TEXT: Color = Color::rgb(35, 40, 48);
+pub(crate) const MUTED: Color = Color::rgb(116, 123, 136);
+pub(crate) const FAINT: Color = Color::rgb(188, 194, 203);
+pub(crate) const ACCENT: Color = Color::rgb(53, 132, 228);
+pub(crate) const SELECT: Color = Color::rgb(202, 224, 252);
+pub(crate) const FIELD: Color = Color::rgb(229, 233, 240);
+pub(crate) const FOLDER: Color = Color::rgb(224, 171, 72);
+pub(crate) const FOLDER_TAB: Color = Color::rgb(204, 148, 50);
+pub(crate) const PAPER: Color = Color::rgb(238, 241, 246);
+pub(crate) const PAPER_EDGE: Color = Color::rgb(154, 164, 180);
+pub(crate) const CLOSE_BG: Color = Color::rgb(232, 235, 241);
+pub(crate) const CLOSE_INK: Color = Color::rgb(82, 89, 102);
