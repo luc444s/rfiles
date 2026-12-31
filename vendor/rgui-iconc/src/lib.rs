@@ -4,6 +4,7 @@
 mod compiler;
 pub mod freedesktop;
 pub mod importer;
+mod geometrize;
 pub mod install;
 mod rpack;
 mod svg;
@@ -13,3 +14,4 @@ pub use compiler::{
 };
 pub use rpack::{compile_pack, compile_pack_with, compile_pack_with_color, PackMetadata};
 pub use svg::{parse_path, parse_path_checked, SvgIcon};
+pub use geometrize::{geometrize_svg, GeometrizeOptions};

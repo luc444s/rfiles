@@ -1,4 +1,12 @@
 use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PickerPurpose {
+    IconSvg,
+    IconPackPath,
+    IconPackLicense,
+}
+
 pub(crate) struct Files {
     pub(crate) layout: Layout,
     pub(crate) fonts: Fonts,
@@ -20,6 +28,7 @@ pub(crate) struct Files {
     pub(crate) partitions: Vec<Place>,
     pub(crate) disks_expanded: bool,
     pub(crate) theme: Theme,
+    pub(crate) palette: crate::theme::Palette,
     pub(crate) window_bar: crate::window_bar::WindowBar,
     pub(crate) titlebar: crate::titlebar::TitlebarConfig,
     pub(crate) settings: Option<crate::settings::SettingsModal>,
@@ -92,6 +101,9 @@ pub(crate) struct Files {
     pub(crate) confirm_sender: Sender<crate::confirm::ConfirmResult>,
     pub(crate) confirm_receiver: Receiver<crate::confirm::ConfirmResult>,
     pub(crate) pending_confirm: Option<crate::confirm::PendingConfirm>,
+    pub(crate) pick_sender: Sender<crate::picker::PickResult>,
+    pub(crate) pick_receiver: Receiver<crate::picker::PickResult>,
+    pub(crate) pending_pick: Option<PickerPurpose>,
     pub(crate) prop_id: u64,
     pub(crate) prop_sender: Sender<fs::PropertyResult>,
     pub(crate) prop_receiver: Receiver<fs::PropertyResult>,

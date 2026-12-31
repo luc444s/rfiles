@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use rfiles::rthumb;
 mod bundled_pack;
+mod custom_icons;
 mod clipboard;
 mod confirm;
 mod default_apps;
@@ -206,6 +207,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| "rfiles".to_string());
     let picker_active = picker.is_some();
     let theme = theme::Theme::load_preference();
+    let mut palette = theme.palette();
+    theme::colors::load_into(&mut palette);
     let window_bar = window_bar::WindowBar::load_preference();
     let mut icon_warning = bundled_pack::ensure_installed();
     if let Some(existing) = external_icons::initialize() {
@@ -236,7 +239,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // as a fresh centered window instead of reusing/restoring the geometry or
     // half-screen placement of the regular rfiles window.
     app.set_app_id(if picker_active { "org.rgui.filepicker" } else { "rfiles" });
-    app.set_background(theme.palette().list);
+    app.set_background(palette.list);
     let hybrid = app.enable_hybrid();
     let requested_scale = std::env::var("RFILES_SCALE")
         .ok()
@@ -268,6 +271,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (task_sender0, task_receiver0) = mpsc::channel();
     let (task_progress_sender0, task_progress_receiver0) = mpsc::channel();
     let (confirm_sender0, confirm_receiver0) = mpsc::channel();
+    let (pick_sender0, pick_receiver0) = mpsc::channel();
     let (prop_sender0, prop_receiver0) = mpsc::channel();
     let (search_sender0, search_receiver0) = mpsc::channel();
     let (update_sender0, update_receiver0) = mpsc::channel();
@@ -317,6 +321,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         partitions,
         disks_expanded: true,
         theme,
+        palette,
         window_bar,
         titlebar: titlebar::TitlebarConfig::load_preference(),
         settings: None,
@@ -389,6 +394,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         confirm_sender: confirm_sender0,
         confirm_receiver: confirm_receiver0,
         pending_confirm: None,
+        pick_sender: pick_sender0,
+        pick_receiver: pick_receiver0,
+        pending_pick: None,
         prop_id: 0,
         prop_sender: prop_sender0,
         prop_receiver: prop_receiver0,
@@ -499,6 +507,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             while let Ok(result) = state.confirm_receiver.try_recv() {
                 state.handle_confirm_result(app, result);
+            }
+            while let Ok(result) = state.pick_receiver.try_recv() {
+                state.handle_pick_result(app, result);
             }
             while let Ok(result) = state.task_receiver.try_recv() {
                 state.handle_task_result(app, result);

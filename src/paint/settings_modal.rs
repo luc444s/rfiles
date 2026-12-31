@@ -96,9 +96,26 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
         clip.h.saturating_mul(scale),
     ));
     p.region.y = r.y + modal.scroll();
+    if modal.section == settings::SettingsSection::Appearance {
+        p.region.y = r.y;
+        for (index, tab) in settings::ThemeTab::ALL.iter().enumerate() {
+            let rect = settings::theme_tab_rect(r, index);
+            p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0,
+                if *tab == modal.theme_tab { SELECT } else { FIELD });
+            if *tab == modal.theme_tab {
+                p.rounded_border(rect.x,rect.y,rect.w as i32,rect.h as i32,0,1,ACCENT,SELECT);
+            }
+            p.text(&fonts.body, rect.x + 13, rect.y + 22, tab.label(), TEXT);
+        }
+        p.region.y = r.y + modal.scroll();
+    }
     match modal.section {
         settings::SettingsSection::Appearance => {
-            draw_settings_section_appearance(state, p, fonts, &modal, r)
+            match modal.theme_tab {
+                settings::ThemeTab::Themes => draw_settings_section_appearance(state, p, fonts, &modal, r),
+                settings::ThemeTab::Colors => draw_settings_colors(state, p, fonts, &modal, r),
+                settings::ThemeTab::Icons => draw_settings_icons(state, p, fonts, &modal, r),
+            }
         }
         settings::SettingsSection::View => draw_settings_section_view(state, p, fonts, r),
         settings::SettingsSection::Thumbnails => {
@@ -115,7 +132,16 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
         p.region.w.saturating_mul(scale),
         p.region.h.saturating_mul(scale),
     ));
-    let max_page = settings::max_scroll(r, modal.section);
+    if modal.section == settings::SettingsSection::Appearance
+        && modal.theme_tab == settings::ThemeTab::Icons
+    {
+        if let Some(dialog) = modal.icon_color.as_ref() {
+            draw_settings_icon_color(p, fonts, dialog, r);
+        }
+    }
+    let max_page = if modal.section == settings::SettingsSection::Appearance {
+        settings::tab_max_scroll(r, modal.theme_tab)
+    } else { settings::max_scroll(r, modal.section) };
     if max_page > 0 {
         let track_top = clip.y + 8;
         let track_h = (clip.h as i32 - 16).max(1);
@@ -163,7 +189,7 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
         done.y + 20,
         "Done",
     );
-    let appearance_scroll = modal.section_scroll[settings::SettingsSection::Appearance.index()];
+    let appearance_scroll = modal.theme_tab_scroll[settings::ThemeTab::Themes.index()];
     if modal.font_dropdown_open {
         let popup = settings::font_popup_rect(
             &state.layout,
@@ -230,7 +256,7 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
     }
     if modal.icon_dropdown_open {
         let total = settings::icon_option_count(&modal);
-        let popup = settings::icon_popup_rect(&state.layout, r, appearance_scroll, total);
+        let popup = settings::icon_popup_rect_tab(&state.layout, r, modal.scroll(), total, modal.theme_tab);
         p.rounded_border(
             popup.x,
             popup.y,

@@ -56,5 +56,11 @@ On the next launch an unknown or unavailable custom theme falls back to
 Porcelain. If saving fails, the current window still changes theme and the
 status bar reports the error.
 
-Out of scope: importing themes at runtime, a visual color editor,
-OS theme detection, and automatic switching.
+Runtime color overrides are supported through the fixed-format
+`$XDG_CONFIG_HOME/rfiles/colors` file. `:colors set ROLE #RRGGBB`,
+`:colors list`, and `:colors reset` edit them without a runtime JSON parser.
+Theme changes retain these overrides. Settings → Themes → Colors offers the
+22-role grid, live HSV/RGB preview, hex entry, Apply/Revert, reset and preset
+copying. Preset copying cycles through the installed themes each click.
+See [customization-spec.md](customization-spec.md) for design details.
+OS theme detection and automatic switching remain out of scope.

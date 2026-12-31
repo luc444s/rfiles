@@ -15,6 +15,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::{env, fs, path::Path};
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
+        Some("geometrize") => {
+            let input = args.next().ok_or("usage: rgui-iconc geometrize INPUT -o OUTPUT [--threshold N] [--quantize N] [--max-nodes N] [--flat-colors] [--tint #rrggbb]")?;
+            let mut output = None;
+            let mut options = rgui_iconc::GeometrizeOptions::default();
+            while let Some(option) = args.next() {
+                match option.as_str() {
+                    "-o" => output = Some(args.next().ok_or("missing output")?),
+                    "--threshold" => options.threshold = args.next().ok_or("missing threshold")?.parse()?,
+                    "--quantize" => options.quantize = args.next().ok_or("missing quantize")?.parse()?,
+                    "--max-nodes" => options.max_nodes = args.next().ok_or("missing max-nodes")?.parse()?,
+                    "--flat-colors" => options.flat_colors = true,
+                    "--tint" => options.tint = Some(parse_hex_color(&args.next().ok_or("missing tint color")?)?),
+                    _ => return Err(format!("unknown geometrize option: {option}").into()),
+                }
+            }
+            let output = output.ok_or("missing -o OUTPUT")?;
+            let input = Path::new(&input);
+            let output = Path::new(&output);
+            if input.is_dir() {
+                fs::create_dir_all(output)?;
+                for entry in fs::read_dir(input)? {
+                    let entry = entry?;
+                    if entry.path().extension().is_some_and(|ext| ext == "svg") {
+                        if !entry.file_type()?.is_file() || entry.metadata()?.len() > 256 * 1024 {
+                            return Err("invalid SVG source".into());
+                        }
+                        let svg = rgui_iconc::geometrize_svg(&fs::read_to_string(entry.path())?, options)?;
+                        fs::write(output.join(entry.file_name()), svg)?;
+                    }
+                }
+            } else {
+                let svg = rgui_iconc::geometrize_svg(&fs::read_to_string(input)?, options)?;
+                fs::write(output, svg)?;
+            }
+            Ok(())
+        }
         Some("compile") => {
             let directory = args.next().ok_or(
                 "usage: rgui-iconc compile DIR --license FILE [--license-id ID] [--title NAME] [--size N] [--scale N] [--current-color #rrggbb] [--tint] -o OUT.rpack",

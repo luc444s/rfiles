@@ -26,6 +26,10 @@ impl Files {
         self.open_context_menu(app, x, y);
     }
     pub(crate) fn handle_pointer_move(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        if self.settings.as_ref().is_some_and(|modal| modal.color_drag != 0) {
+            self.handle_settings_color_drag(app,x,y);
+            return;
+        }
         if self.scrollbar_drag.is_some() {
             self.update_scrollbar_drag(app, y);
             return;

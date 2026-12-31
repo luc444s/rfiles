@@ -144,9 +144,28 @@ fn build_commit() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
+fn pack_fingerprint(name: &str) -> u64 {
+    let path = format!("themes/{name}.rpack");
+    println!("cargo:rerun-if-changed={path}");
+    let bytes = fs::read(&path).unwrap_or_else(|err| panic!("{path}: {err}"));
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     println!("cargo:rustc-env=RFILES_BUILD_COMMIT={}", build_commit());
+    for (name, var) in [
+        ("rfiles", "RFILES_FINGERPRINT_RFILES"),
+        ("bootstrap", "RFILES_FINGERPRINT_BOOTSTRAP"),
+        ("geometrized", "RFILES_FINGERPRINT_GEOMETRIZED"),
+    ] {
+        println!("cargo:rustc-env={var}={}", pack_fingerprint(name));
+    }
     compile_themes(&out);
     compile_font(&out, "quicksand", "assets/Quicksand-Regular.ttf");
     compile_font(&out, "inter", "assets/fonts/Inter-Regular.otf");

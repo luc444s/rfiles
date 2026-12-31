@@ -45,8 +45,11 @@ Built on the rGUI toolkit (CPU-only, no GPU or async runtime). Linux (Wayland an
   persisted default List/Grid view mode and optional native image thumbnails.
   Add your own using [build-time JSON themes](docs/themes-spec.md); no
   runtime theme parser. Your selection is restored on the next launch.
-  Settings → Update compares the installed build with the latest `main`
-  commit and updates from source after user confirmation.
+   Settings → Update compares the installed build with the latest `main`
+   commit and updates from source after user confirmation.
+  Settings → Themes has Themes, Colors and Icons tabs: edit the 22 palette
+  colors and import SVGs into editable icon packs without SVG rendering;
+  `:colors set ROLE #RRGGBB` also saves individual color overrides.
 - Optional CPU-only image thumbnails in Grid view (JPEG, PNG, WebP, BMP and
   first-frame GIF) with four quality modes: Disabled by default, Economy
   (32×32 RGB565, 1 MiB RAM), Balanced (128×128 RGB565, 4 MiB RAM) and High

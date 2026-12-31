@@ -62,6 +62,7 @@ struct Resolved {
     icon: PreparedIcon<'static>,
     view_box: [f32; 4],
     tint: bool,
+    maps: Vec<(Color,crate::custom_icons::MapTarget)>,
 }
 
 fn recolor(op: IconOp<'_>, color: Color) -> IconOp<'_> {
@@ -87,13 +88,15 @@ fn recolor(op: IconOp<'_>, color: Color) -> IconOp<'_> {
 }
 
 impl Resolved {
-    fn from_pack(pack: &IconPack, name: &str) -> Option<Self> {
+    fn from_pack(pack: &IconPack, name: &str, tint: bool,
+        maps: &[(Color,crate::custom_icons::MapTarget)]) -> Option<Self> {
         let resolved = pack.resolve(name)?;
         let view_box = resolved.view_box();
         Some(Self {
             icon: resolved.prepare_owned(),
             view_box,
-            tint: pack.tint(),
+            tint: pack.tint() || tint,
+            maps: maps.to_vec(),
         })
     }
 
@@ -101,7 +104,18 @@ impl Resolved {
         let [view_x, view_y, view_w, view_h] = self.view_box;
         let tint = self.tint.then_some(p.text_color());
         self.icon.visit(|op| {
-            let op = tint.map_or(op, |color| recolor(op, color));
+            let original = match &op {
+                IconOp::Rect { color,.. } | IconOp::Circle { color,.. }
+                    | IconOp::Path { color,.. } => *color,
+            };
+            let mapped = self.maps.iter().find(|(source,_)|
+                source.r==original.r && source.g==original.g && source.b==original.b)
+                .map(|(_,target)|match target {
+                    crate::custom_icons::MapTarget::Fixed(color) => *color,
+                    crate::custom_icons::MapTarget::Theme(role) => p.palette.get(*role).unwrap(),
+                });
+            let op = tint.or(mapped).map_or(op, |color| recolor(op,
+                Color::rgba(color.r,color.g,color.b,original.a)));
             draw_op(p, x, y, size, view_x, view_y, view_w, view_h, op);
         });
     }
@@ -117,18 +131,22 @@ struct ExternalIcons {
 impl ExternalIcons {
     fn open(path: &Path) -> Option<Self> {
         let pack = IconPack::open(path).ok()?;
+        let tints = path.parent().and_then(|path|path.file_name()).and_then(|name|name.to_str())
+            .map(crate::custom_icons::tint_roles).unwrap_or([false;24]);
+        let maps = path.parent().and_then(|path|path.file_name()).and_then(|name|name.to_str())
+            .map(crate::custom_icons::map_rules).unwrap_or_else(||std::array::from_fn(|_|Vec::new()));
         Some(Self {
             path: path.to_owned(),
             files: std::array::from_fn(|index| {
                 FILE_NAMES[index]
                     .iter()
-                    .find_map(|name| Resolved::from_pack(&pack, name))
+                    .find_map(|name| Resolved::from_pack(&pack, name, tints[index+1],&maps[index+1]))
             }),
-            folder: Resolved::from_pack(&pack, FOLDER_NAME),
+            folder: Resolved::from_pack(&pack, FOLDER_NAME, tints[0],&maps[0]),
             places: std::array::from_fn(|index| {
                 PLACE_NAMES[index]
                     .iter()
-                    .find_map(|name| Resolved::from_pack(&pack, name))
+                    .find_map(|name| Resolved::from_pack(&pack, name, tints[index+14],&maps[index+14]))
             }),
         })
     }
@@ -238,6 +256,22 @@ pub(crate) fn current() -> Option<PathBuf> {
     SELECTED.with_borrow(|selected| selected.as_ref().map(|icons| icons.path.clone()))
 }
 
+pub(crate) fn draw_gallery(p: &mut Painter<'_, '_>, x: i32, y: i32, size: i32, index: usize) -> bool {
+    SELECTED.with_borrow(|selected| {
+        let Some(icons) = selected.as_ref() else { return false; };
+        let icon = match index {
+            0 => icons.folder.as_ref(),
+            1..=13 => icons.files[index-1].as_ref(),
+            14..=23 => icons.places[index-14].as_ref(),
+            _ => None,
+        };
+        if let Some(icon) = icon {
+            icon.draw(p,x,y,size);
+            true
+        } else { false }
+    })
+}
+
 pub(crate) fn draw_file(
     p: &mut Painter<'_, '_>,
     x: i32,
@@ -296,8 +330,8 @@ mod tests {
         let source = r##"<svg><rect x="0" y="0" width="24" height="24" fill="#112233"/></svg>"##;
         let pack =
             IconPack::from_bytes(rgui_iconc::compile_pack(&[("folder", source)]).unwrap()).unwrap();
-        let icon = Resolved::from_pack(&pack, "folder").unwrap();
-        assert!(Resolved::from_pack(&pack, "file-generic").is_none());
+        let icon = Resolved::from_pack(&pack, "folder", false,&[]).unwrap();
+        assert!(Resolved::from_pack(&pack, "file-generic", false,&[]).is_none());
         assert_eq!(icon.view_box, [0.0, 0.0, 24.0, 24.0]);
         let mut seen = false;
         icon.icon.visit(|op| {

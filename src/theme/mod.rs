@@ -1,4 +1,5 @@
 mod catppuccin;
+pub(crate) mod colors;
 mod dark;
 mod nord;
 mod porcelain;
@@ -98,6 +99,38 @@ pub(crate) struct Palette {
 include!(concat!(env!("OUT_DIR"), "/rfiles_themes.rs"));
 
 impl Palette {
+    pub(crate) const ROLES: [&'static str; 22] = [
+        "top", "side", "list", "status", "border", "text", "muted", "faint",
+        "accent", "select", "field", "folder", "folder_tab", "paper", "paper_edge",
+        "close_bg", "close_ink", "surface", "header", "cursor", "error", "on_accent",
+    ];
+
+    pub(crate) fn get(self, index: usize) -> Option<Color> {
+        Some(match index {
+            0 => self.top, 1 => self.side, 2 => self.list, 3 => self.status,
+            4 => self.border, 5 => self.text, 6 => self.muted, 7 => self.faint,
+            8 => self.accent, 9 => self.select, 10 => self.field, 11 => self.folder,
+            12 => self.folder_tab, 13 => self.paper, 14 => self.paper_edge,
+            15 => self.close_bg, 16 => self.close_ink, 17 => self.surface,
+            18 => self.header, 19 => self.cursor, 20 => self.error, 21 => self.on_accent,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn set(&mut self, index: usize, color: Color) -> bool {
+        let target = match index {
+            0 => &mut self.top, 1 => &mut self.side, 2 => &mut self.list,
+            3 => &mut self.status, 4 => &mut self.border, 5 => &mut self.text,
+            6 => &mut self.muted, 7 => &mut self.faint, 8 => &mut self.accent,
+            9 => &mut self.select, 10 => &mut self.field, 11 => &mut self.folder,
+            12 => &mut self.folder_tab, 13 => &mut self.paper, 14 => &mut self.paper_edge,
+            15 => &mut self.close_bg, 16 => &mut self.close_ink, 17 => &mut self.surface,
+            18 => &mut self.header, 19 => &mut self.cursor, 20 => &mut self.error,
+            21 => &mut self.on_accent, _ => return false,
+        };
+        *target = color;
+        true
+    }
     // Map the legacy light UI roles to a selected compile-time palette.
     pub(crate) fn resolve(self, color: Color) -> Color {
         match color {

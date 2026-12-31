@@ -106,6 +106,12 @@ impl Files {
         if self.trace {
             eprintln!("rfiles dnd enter x={x:.1} y={y:.1} accepts={accepts}");
         }
+        if self.settings.as_ref().is_some_and(|modal|modal.section == crate::settings::SettingsSection::Appearance
+            && modal.theme_tab == crate::settings::ThemeTab::Icons) {
+            self.external_drag = Some(ExternalDrag { accepts, target: None });
+            self.request_drag_repaint(app);
+            return;
+        }
         if self.dialog.is_some() || self.menu.is_some() || self.settings.is_some() {
             self.external_drag = Some(ExternalDrag {
                 accepts: false,
@@ -178,6 +184,38 @@ impl Files {
         self.external_drag = None;
         if self.trace {
             eprintln!("rfiles dnd drop data bytes={} moved={moved}", text.len());
+        }
+        if let Some(modal) = self.settings.as_ref() {
+            let rect = crate::settings::modal_rect(&self.layout);
+            let gallery = (0..25).any(|index| crate::settings::icons::tile(rect,index)
+                .contains(x,y+modal.scroll() as f64));
+            if modal.section == crate::settings::SettingsSection::Appearance
+                && modal.theme_tab == crate::settings::ThemeTab::Icons && gallery {
+                let paths = fs::parse_uri_list(text.as_bytes());
+                let name = crate::external_icons::current()
+                    .and_then(|path|path.parent()?.file_name()?.to_str().map(str::to_owned))
+                    .filter(|name|crate::custom_icons::user_pack(name))
+                    .unwrap_or_else(||"Custom".into());
+                let mut done = 0;
+                let mut failures = 0;
+                for path in paths.iter().take(24) {
+                    if path.extension().is_none_or(|ext|ext != "svg") { failures += 1; continue; }
+                    let role = crate::custom_icons::role_for_path(path).unwrap_or(modal.icon_role);
+                    if crate::custom_icons::import(&name,role,path,false).is_ok() { done += 1; }
+                    else { failures += 1; }
+                }
+                if done > 0 {
+                    let _ = crate::external_icons::select_installed(&name);
+                    if let Some(modal) = self.settings.as_mut() {
+                        modal.icon_packs = std::sync::Arc::new(crate::icon_commands::installed().unwrap_or_default());
+                    }
+                }
+                self.status_notice(app,&format!("SVG import: {done} imported, {failures} failed"));
+                app.finish_drop(false);
+                for region in self.layout.regions() { app.request_repaint(region); }
+                app.request_overlay_repaint();
+                return;
+            }
         }
         if self.dialog.is_some() || self.menu.is_some() || self.settings.is_some() {
             self.set_notice(Some("Drop ignored while a dialog is open".into()));

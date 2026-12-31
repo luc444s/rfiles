@@ -9,6 +9,8 @@ use crate::view::ViewMode;
 use rgui_core::Rect;
 
 pub(crate) mod appearance;
+pub(crate) mod colors;
+pub(crate) mod icons;
 pub(crate) mod apps;
 pub(crate) mod thumbnails;
 pub(crate) mod view;
@@ -34,6 +36,22 @@ pub(crate) const HEADER_H: i32 = 64;
 pub(crate) const FOOTER_H: i32 = 58;
 pub(crate) const NAV_W: i32 = 176;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ThemeTab {
+    #[default]
+    Themes,
+    Colors,
+    Icons,
+}
+
+impl ThemeTab {
+    pub(crate) const ALL: [Self; 3] = [Self::Themes, Self::Colors, Self::Icons];
+    pub(crate) fn index(self) -> usize { self as usize }
+    pub(crate) fn label(self) -> &'static str {
+        match self { Self::Themes => "Themes", Self::Colors => "Colors", Self::Icons => "Icons" }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum SettingsSection {
     #[default]
@@ -57,7 +75,7 @@ impl SettingsSection {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Appearance => "Appearance",
+            Self::Appearance => "Themes",
             Self::View => "View",
             Self::Thumbnails => "Thumbnails",
             Self::Apps => "Apps",
@@ -81,14 +99,54 @@ pub(crate) struct SettingsModal {
     pub(crate) icon_dropdown_open: bool,
     pub(crate) icon_list_offset: usize,
     pub(crate) icon_packs: std::sync::Arc<Vec<std::path::PathBuf>>,
+    pub(crate) theme_tab: ThemeTab,
+    pub(crate) theme_tab_scroll: [i32; 3],
+    pub(crate) color_role: usize,
+    pub(crate) color_before: Option<rgui_core::Color>,
+    pub(crate) color_hex: String,
+    pub(crate) color_hex_focus: bool,
+    pub(crate) color_hue: f32,
+    pub(crate) color_keyboard_control: usize,
+    pub(crate) color_drag: u8,
+    pub(crate) icon_role: usize,
+    pub(crate) icon_dialog: Option<IconDialog>,
+    pub(crate) icon_color: Option<IconColorDialog>,
+}
+
+#[derive(Clone)]
+pub(crate) struct IconColorDialog {
+    pub(crate) mode: u8,
+    pub(crate) hex: String,
+    pub(crate) source: String,
+    pub(crate) target: String,
+    pub(crate) error: String,
+    pub(crate) focus: u8,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct IconDialog {
+    pub(crate) path: String,
+    pub(crate) pack: String,
+    pub(crate) role: usize,
+    pub(crate) tint: bool,
+    pub(crate) created_pack: bool,
+    pub(crate) created_name: String,
 }
 
 impl SettingsModal {
     pub(crate) fn scroll(&self) -> i32 {
-        self.section_scroll[self.section.index()]
+        if self.section == SettingsSection::Appearance {
+            self.theme_tab_scroll[self.theme_tab.index()]
+        } else {
+            self.section_scroll[self.section.index()]
+        }
     }
     fn scroll_mut(&mut self) -> &mut i32 {
-        &mut self.section_scroll[self.section.index()]
+        if self.section == SettingsSection::Appearance {
+            &mut self.theme_tab_scroll[self.theme_tab.index()]
+        } else {
+            &mut self.section_scroll[self.section.index()]
+        }
     }
     fn close_dropdowns(&mut self) {
         self.font_dropdown_open = false;

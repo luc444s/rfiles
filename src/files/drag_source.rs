@@ -44,6 +44,12 @@ impl Files {
         }
     }
     pub(crate) fn handle_pointer_up(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        if let Some(settings) = self.settings.as_mut() {
+            if settings.color_drag != 0 {
+                settings.color_drag = 0;
+                return;
+            }
+        }
         if self.scrollbar_drag.take().is_some() {
             self.show_scrollbar(app);
             return;

@@ -40,7 +40,7 @@ pub(crate) enum ConfirmButton {
 }
 
 pub(crate) struct ConfirmState {
-    pub(crate) theme: Theme,
+    pub(crate) palette: crate::theme::Palette,
     pub(crate) fonts: crate::state::Fonts,
     pub(crate) question: String,
     pub(crate) item_name: String,
@@ -394,13 +394,15 @@ pub(crate) fn run_confirm_window() -> Result<bool, Box<dyn Error>> {
     let content = confirm_content(&request.paths, request.operation);
     let (dialog_width, dialog_height) = dialog_size(request.parent_width, request.parent_height);
     let theme = Theme::load_preference();
+    let mut palette = theme.palette();
+    crate::theme::colors::load_into(&mut palette);
     let choice = font::FontChoice::load_preference();
     #[cfg(not(windows))]
     let mut app = App::new_fixed_centered(&content.title, dialog_width, dialog_height)?;
     #[cfg(windows)]
     let mut app = App::new(&content.title, dialog_width, dialog_height)?;
     app.set_app_id("org.rgui.confirm-delete");
-    app.set_background(theme.palette().list);
+    app.set_background(palette.list);
     let hybrid = app.enable_hybrid();
     let requested_scale = std::env::var("RFILES_SCALE")
         .ok()
@@ -426,7 +428,7 @@ pub(crate) fn run_confirm_window() -> Result<bool, Box<dyn Error>> {
     }
     let fonts = font::load_fonts(choice, scale).ok_or("missing font strikes")?;
     let mut state = ConfirmState {
-        theme,
+        palette,
         fonts,
         question: content.question,
         item_name: content.item_name,

@@ -2,6 +2,48 @@ use super::*;
 use super::helpers::*;
 
 impl Files {
+    fn execute_colors(&mut self, app: &mut App, arg: &str) {
+        use crate::theme::{colors, Palette};
+        let (verb, rest) = crate::vim::commands::parse(arg);
+        let result: Result<String, String> = match verb {
+            "set" => {
+                let (role, hex) = crate::vim::commands::parse(rest);
+                match (Palette::ROLES.iter().position(|name| *name == role), colors::parse_hex(hex)) {
+                    (Some(index), Some(color)) => {
+                        self.palette.set(index, color);
+                        colors::save(self.theme.palette(), self.palette)
+                            .map_err(|error| error.to_string())
+                            .map(|()| format!("{role} = {hex}"))
+                    }
+                    _ => Err("Usage: :colors set ROLE #RRGGBB".into()),
+                }
+            }
+            "reset" if rest.is_empty() => {
+                self.palette = self.theme.palette();
+                colors::save(self.palette, self.palette)
+                    .map_err(|error| error.to_string())
+                    .map(|()| "Colors reset to theme".into())
+            }
+            "list" | "" if rest.is_empty() => {
+                let base = self.theme.palette();
+                let roles: Vec<_> = Palette::ROLES.iter().enumerate()
+                    .filter(|(index, _)| self.palette.get(*index) != base.get(*index))
+                    .map(|(index, role)| {
+                        let color = self.palette.get(index).unwrap();
+                        format!("{role}=#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
+                    }).collect();
+                Ok(if roles.is_empty() { "Colors: theme defaults".into() } else { roles.join(", ") })
+            }
+            _ => Err("Usage: :colors [list|set ROLE #RRGGBB|reset]".into()),
+        };
+        self.status_notice(app, &result.unwrap_or_else(|error| format!("colors: {error}")));
+        app.set_background(self.palette.list);
+        app.request_repaint(self.layout.list);
+        app.request_repaint(self.layout.sidebar);
+        app.request_repaint(self.layout.top);
+        app.request_repaint(self.layout.status);
+        app.request_overlay_repaint();
+    }
     pub(super) fn command_dir(&self) -> Option<PathBuf> {
         let current = self.current.as_ref()?;
         if is_this_pc_path(current) {
@@ -30,6 +72,7 @@ impl Files {
         let (verb, arg) = crate::vim::commands::parse(command);
         match verb {
             "icons" => crate::icon_commands::execute(self, app, arg),
+            "colors" => self.execute_colors(app, arg),
             "cd" => {
                 if arg == "-" {
                     self.go_back(app);

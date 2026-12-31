@@ -64,7 +64,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         canvas,
         region,
         scale,
-        palette: state.theme.palette(),
+        palette: state.palette,
     };
     if let Some(ghost) = state.ghost.as_ref() {
         if ghost.rect == region {

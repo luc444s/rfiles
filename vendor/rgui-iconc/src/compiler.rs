@@ -20,9 +20,9 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
     let name = &tag[..name_end];
     let allowed: &[&str] = match name {
         "svg" => &[
-            "xmlns", "viewBox", "width", "height", "version", "fill", "class",
+            "xmlns", "viewBox", "width", "height", "version", "fill", "class", "style",
         ],
-        "g" => &["fill", "class"],
+        "g" => &["fill", "class", "style"],
         "path" => &[
             "d",
             "fill",
@@ -35,6 +35,8 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
             "opacity",
             "class",
             "transform",
+            "stroke-opacity",
+            "style",
         ],
         "rect" => &[
             "x",
@@ -49,6 +51,7 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
             "opacity",
             "class",
             "transform",
+            "style",
         ],
         "circle" => &[
             "cx",
@@ -63,7 +66,12 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
             "opacity",
             "class",
             "transform",
+            "stroke-opacity",
+            "style",
         ],
+        "line" => &["x1", "y1", "x2", "y2", "stroke", "stroke-opacity", "stroke-width", "stroke-linecap", "stroke-linejoin", "opacity", "transform", "style"],
+        "polyline" | "polygon" => &["points", "fill", "fill-opacity", "stroke", "stroke-opacity", "stroke-width", "stroke-linecap", "stroke-linejoin", "opacity", "transform", "style"],
+        "ellipse" => &["cx", "cy", "rx", "ry", "fill", "fill-opacity", "stroke", "stroke-opacity", "stroke-width", "opacity", "transform", "style"],
         _ => return Err(format!("unsupported SVG element: {name}").into()),
     };
     let mut rest = tag[name_end..].trim();
@@ -100,7 +108,8 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
                 | "r"
                 | "opacity"
                 | "fill-opacity"
-                | "stroke-width"
+                 | "stroke-width"
+                 | "x1" | "y1" | "x2" | "y2"
         ) && !value.parse::<f32>().is_ok_and(f32::is_finite)
         {
             return Err(format!("invalid SVG numeric attribute: {key}").into());
@@ -120,6 +129,20 @@ fn validate_tag(tag: &str) -> Result<(), Box<dyn Error>> {
                 || values[3] <= 0.0
             {
                 return Err("invalid SVG viewBox".into());
+            }
+        }
+        if key == "style" {
+            for declaration in value.split(';').filter(|part| !part.trim().is_empty()) {
+                let (property, value) = declaration.split_once(':').ok_or("malformed SVG style")?;
+                if !matches!(property.trim(), "fill" | "stroke" | "stroke-width" | "opacity" | "fill-opacity" | "stroke-opacity")
+                    || value.contains('(') && !value.trim().starts_with("rgb(")
+                {
+                    return Err("unsupported SVG style".into());
+                }
+                if matches!(property.trim(), "stroke-width" | "opacity" | "fill-opacity" | "stroke-opacity")
+                    && !value.trim().parse::<f32>().is_ok_and(f32::is_finite) {
+                    return Err("invalid SVG style number".into());
+                }
             }
         }
         rest = rest[end + 1..].trim_start();
@@ -155,9 +178,16 @@ fn attr<'a>(tag: &'a str, key: &str) -> Option<&'a str> {
 }
 
 fn number(tag: &str, name: &str, default: f32) -> f32 {
-    attr(tag, name)
+    property(tag, name)
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
+}
+
+fn property<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    attr(tag, "style")
+        .and_then(|style| style.split(';').filter_map(|part| part.split_once(':'))
+            .find(|(key, _)| key.trim() == name).map(|(_, value)| value.trim()))
+        .or_else(|| attr(tag, name))
 }
 
 fn color(
@@ -166,7 +196,7 @@ fn color(
     name: &str,
     current_color: Color,
 ) -> Result<Option<Color>, Box<dyn Error>> {
-    let Some(hex) = attr(tag, name).or(group) else {
+    let Some(hex) = property(tag, name).or(group) else {
         return Ok(None);
     };
     if hex == "none" {
@@ -182,15 +212,36 @@ fn color(
             alpha,
         )));
     }
-    let hex = hex.strip_prefix('#').ok_or("unsupported color syntax")?;
-    if hex.len() != 6 {
-        return Err("only #rrggbb colors or currentColor are supported".into());
-    }
-    let rgb = u32::from_str_radix(hex, 16)?;
+    let (r, g, b) = if let Some(hex) = hex.strip_prefix('#') {
+        match hex.len() {
+            3 if hex.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                let value = u16::from_str_radix(hex, 16)?;
+                (((value >> 8) as u8 & 15) * 17, ((value >> 4) as u8 & 15) * 17, (value as u8 & 15) * 17)
+            }
+            6 if hex.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                let value = u32::from_str_radix(hex, 16)?;
+                ((value >> 16) as u8, (value >> 8) as u8, value as u8)
+            }
+            _ => return Err("invalid SVG hex color".into()),
+        }
+    } else if let Some(rgb) = hex.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
+        let components = rgb.split(',').map(|s| s.trim().parse::<u8>()).collect::<Result<Vec<_>, _>>()?;
+        if components.len() != 3 { return Err("invalid rgb() color".into()); }
+        (components[0], components[1], components[2])
+    } else {
+        match hex.to_ascii_lowercase().as_str() {
+            "black" => (0, 0, 0), "white" => (255, 255, 255),
+            "red" => (255, 0, 0), "green" => (0, 128, 0), "blue" => (0, 0, 255),
+            "yellow" => (255, 255, 0), "cyan" | "aqua" => (0, 255, 255),
+            "magenta" | "fuchsia" => (255, 0, 255), "gray" | "grey" => (128, 128, 128),
+            "silver" => (192, 192, 192), "maroon" => (128, 0, 0),
+            "olive" => (128, 128, 0), "purple" => (128, 0, 128),
+            "teal" => (0, 128, 128), "navy" => (0, 0, 128),
+            "lime" => (0, 255, 0), _ => return Err("unsupported SVG color".into()),
+        }
+    };
     Ok(Some(Color::rgba(
-        (rgb >> 16) as u8,
-        (rgb >> 8) as u8,
-        rgb as u8,
+        r, g, b,
         alpha,
     )))
 }
@@ -377,11 +428,61 @@ pub fn compile_with_color(
         let tag = chunk.split_once('>').ok_or("unclosed tag")?.0;
         validate_tag(tag)?;
         if tag.starts_with("svg ") {
-            group_fill = attr(tag, "fill");
+            group_fill = property(tag, "fill");
         } else if tag.starts_with("/g") {
             group_fill = None;
         } else if tag.starts_with("g ") {
-            group_fill = attr(tag, "fill");
+            group_fill = property(tag, "fill");
+        } else if tag.starts_with("line ") || tag.starts_with("polyline ") || tag.starts_with("polygon ") {
+            let mut edges = Vec::new();
+            let is_line = tag.starts_with("line ");
+            if is_line {
+                edges.push((number(tag, "x1", 0.0), number(tag, "y1", 0.0), number(tag, "x2", 0.0), number(tag, "y2", 0.0)));
+            } else {
+                let points = attr(tag, "points").ok_or("polyline without points")?;
+                let values = points.split(|c: char| c.is_ascii_whitespace() || c == ',')
+                    .filter(|value| !value.is_empty())
+                    .map(str::parse::<f32>).collect::<Result<Vec<_>, _>>()?;
+                if values.len() < 4 || values.len() % 2 != 0 || values.len() > MAX_SEGMENTS * 2
+                    || !values.iter().all(|value| value.is_finite()) {
+                    return Err("invalid SVG points".into());
+                }
+                for pair in values.chunks_exact(2).collect::<Vec<_>>().windows(2) {
+                    edges.push((pair[0][0], pair[0][1], pair[1][0], pair[1][1]));
+                }
+                if tag.starts_with("polygon ") {
+                    edges.push((values[values.len()-2], values[values.len()-1], values[0], values[1]));
+                }
+            }
+            if let Some(transform) = parse_transform(tag)? { transform.apply_edges(&mut edges); }
+            if !is_line && tag.starts_with("polygon ") {
+                if let Some(fill) = color(tag, group_fill, "fill", current_color)? {
+                    emit(IconOp::Path { edges: &edges, fill: true, width: 0.0, color: fill });
+                    count += 1;
+                }
+            }
+            if let Some(stroke) = color(tag, None, "stroke", current_color)? {
+                emit(IconOp::Path { edges: &edges, fill: false, width: number(tag, "stroke-width", 1.0), color: stroke });
+                count += 1;
+            }
+        } else if tag.starts_with("ellipse ") {
+            let (cx, cy, rx, ry) = (number(tag, "cx", 0.0), number(tag, "cy", 0.0), number(tag, "rx", 0.0), number(tag, "ry", 0.0));
+            if rx <= 0.0 || ry <= 0.0 { return Err("invalid ellipse radius".into()); }
+            let mut edges = Vec::with_capacity(48);
+            for index in 0..48 {
+                let a = index as f32 * std::f32::consts::TAU / 48.0;
+                let b = (index + 1) as f32 * std::f32::consts::TAU / 48.0;
+                edges.push((cx + rx * a.cos(), cy + ry * a.sin(), cx + rx * b.cos(), cy + ry * b.sin()));
+            }
+            if let Some(transform) = parse_transform(tag)? { transform.apply_edges(&mut edges); }
+            if let Some(fill) = color(tag, group_fill, "fill", current_color)? {
+                emit(IconOp::Path { edges: &edges, fill: true, width: 0.0, color: fill });
+                count += 1;
+            }
+            if let Some(stroke) = color(tag, None, "stroke", current_color)? {
+                emit(IconOp::Path { edges: &edges, fill: false, width: number(tag, "stroke-width", 1.0), color: stroke });
+                count += 1;
+            }
         } else if tag.starts_with("path ") {
             let mut edges = Vec::new();
             if !svg::parse_path_checked(attr(tag, "d").ok_or("path without d")?, &mut edges) {
@@ -754,11 +855,24 @@ mod tests {
             r#"<svg><script>alert(1)</script><rect width="2" height="2"/></svg>"#,
             r#"<svg><image href="https://example.org/a.png"/></svg>"#,
             r#"<svg><rect transform="translate(3)" width="2" height="2"/></svg>"#,
-            r#"<svg><rect width="2" height="2" style="fill:red"/></svg>"#,
+            r#"<svg><rect width="2" height="2" style="fill:url(http://bad)"/></svg>"#,
             r#"<svg><rect width="2" height="2" fill="&entity;"/></svg>"#,
             r##"<svg><path d="M0 0L1" fill="#ffffff"/></svg>"##,
         ] {
             assert!(compile_file(source).is_err(), "{source}");
         }
+    }
+
+    #[test]
+    fn compiles_basic_svg_shapes_styles_and_colors() {
+        let (_, count) = compile_file(
+            r##"<svg viewBox="0 0 24 24">
+            <line x1="1" y1="2" x2="3" y2="4" style="stroke:rgb(1, 2, 3);stroke-width:2"/>
+            <polyline points="1,2 3,4 5,6" stroke="#abc"/>
+            <polygon points="1,2 3,4 5,6" fill="red"/>
+            <ellipse cx="5" cy="6" rx="2" ry="3" fill="navy"/>
+            </svg>"##,
+        ).unwrap();
+        assert_eq!(count, 4);
     }
 }

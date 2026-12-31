@@ -54,4 +54,26 @@ mod settings_tests {
         assert!(popup.y >= modal.y);
         assert!(popup.y + popup.h as i32 <= done_rect(modal).y);
     }
+
+    #[test]
+    fn themes_tabs_keep_separate_scroll_and_hit_targets() {
+        let mut state = SettingsModal::default();
+        state.section = SettingsSection::Appearance;
+        let layout = Layout::new(760,720,0);
+        let rect = modal_rect(&layout);
+        for (index,tab) in ThemeTab::ALL.into_iter().enumerate() {
+            state.theme_tab = tab;
+            *state.scroll_mut() = index as i32 * 42;
+            let hit = theme_tab_rect(rect,index);
+            assert!(hit.x >= content_x(rect));
+            assert!(hit.x + hit.w as i32 <= content_x(rect)+content_w(rect));
+            assert!(hit.y + hit.h as i32 <= content_clip_rect(rect).y+40);
+        }
+        assert_eq!(state.theme_tab_scroll,[0,42,84]);
+        assert!(tab_max_scroll(rect,ThemeTab::Colors) > tab_max_scroll(rect,ThemeTab::Themes));
+        assert!(tab_max_scroll(rect,ThemeTab::Icons) > tab_max_scroll(rect,ThemeTab::Colors));
+        let popup = icon_popup_rect_tab(&layout,rect,0,12,ThemeTab::Icons);
+        assert!(popup.y>=content_clip_rect(rect).y);
+        assert!(popup.y+popup.h as i32 <= done_rect(rect).y);
+    }
 }

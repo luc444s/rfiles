@@ -6,7 +6,93 @@
 use crate::fs;
 use crate::state::*;
 use crate::gui::App;
-use std::path::PathBuf;
+use crate::wake::WakeWriter;
+use std::{
+    io::Write,
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc::Sender,
+    },
+};
+
+static PICKER_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PickResult {
+    pub(crate) paths: Vec<PathBuf>,
+    pub(crate) error: Option<String>,
+}
+
+pub(crate) fn spawn_picker(
+    title: &str,
+    accept_label: &str,
+    start_dir: Option<PathBuf>,
+    sender: Sender<PickResult>,
+    wake: WakeWriter,
+) -> Result<(), String> {
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    let sequence = PICKER_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let output = runtime.join(format!(
+        "rfiles-internal-picker-{}-{}.uri",
+        std::process::id(),
+        sequence
+    ));
+    let _ = std::fs::remove_file(&output);
+    let mut command = Command::new(executable);
+    command
+        .arg("--picker")
+        .arg("--output")
+        .arg(&output)
+        .arg("--title")
+        .arg(title)
+        .arg("--accept-label")
+        .arg(accept_label)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(dir) = start_dir.filter(|dir| dir.is_dir()) {
+        command.arg(dir);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("cannot launch rfiles picker: {error}"))?;
+    std::thread::spawn(move || {
+        let result = match child.wait() {
+            Ok(status) if status.success() => match std::fs::read(&output) {
+                Ok(data) => PickResult {
+                    paths: fs::parse_uri_list(&data),
+                    error: None,
+                },
+                Err(error) => PickResult {
+                    paths: Vec::new(),
+                    error: Some(format!("picker did not return a selection: {error}")),
+                },
+            },
+            Ok(status) if status.code() == Some(1) || status.code().is_none() => {
+                PickResult::default()
+            }
+            Ok(status) => PickResult {
+                paths: Vec::new(),
+                error: Some(format!("picker failed: {status}")),
+            },
+            Err(error) => PickResult {
+                paths: Vec::new(),
+                error: Some(format!("picker wait failed: {error}")),
+            },
+        };
+        let _ = std::fs::remove_file(&output);
+        let _ = sender.send(result);
+        let mut wake = &wake;
+        let _ = wake.write(&[1]);
+    });
+    Ok(())
+}
 
 #[derive(Clone)]
 pub(crate) struct Picker {

@@ -44,7 +44,7 @@ pub(crate) fn paint_confirm_window(
     region: Rect,
     scale: u32,
 ) {
-    let palette = state.theme.palette();
+    let palette = state.palette;
     let mut p = Painter {
         canvas,
         region: Rect::new(0, 0, region.w, region.h),

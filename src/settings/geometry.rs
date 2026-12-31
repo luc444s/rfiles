@@ -58,6 +58,18 @@ pub(crate) fn section_height(modal: Rect, section: SettingsSection) -> i32 {
     }
 }
 
+pub(crate) fn theme_tab_rect(modal: Rect, index: usize) -> Rect {
+    Rect::new(content_x(modal) + index as i32 * 118, content_y(modal), 110, 32)
+}
+
+pub(crate) fn tab_content_height(tab: ThemeTab) -> i32 {
+    match tab { ThemeTab::Themes => appearance::CONTENT_HEIGHT, ThemeTab::Colors => 940, ThemeTab::Icons => 1070 }
+}
+
+pub(crate) fn tab_max_scroll(modal: Rect, tab: ThemeTab) -> i32 {
+    (tab_content_height(tab) - content_clip_rect(modal).h as i32).max(0)
+}
+
 pub(crate) fn max_scroll(modal: Rect, section: SettingsSection) -> i32 {
     (section_height(modal, section) - content_clip_rect(modal).h as i32).max(0)
 }
@@ -116,6 +128,19 @@ pub(crate) fn icon_popup_rect(
     Rect::new(control.x, y, control.w, height as u32)
 }
 
+pub(crate) fn icon_popup_rect_tab(
+    layout: &Layout, modal: Rect, scroll: i32, option_count: usize, tab: ThemeTab,
+) -> Rect {
+    if tab == ThemeTab::Themes {
+        return icon_popup_rect(layout,modal,scroll,option_count);
+    }
+    let control = icons::pack(modal);
+    let rows = option_count.clamp(1,ICON_POPUP_ROWS);
+    let height = 12+rows as i32*28;
+    let y = popup_y(modal,control.y-scroll+control.h as i32,height);
+    Rect::new(control.x,y,control.w,height as u32)
+}
+
 pub(crate) fn icon_popup_option_rect(popup: Rect, row: usize) -> Rect {
     Rect::new(
         popup.x + 6,
@@ -159,16 +184,17 @@ pub(crate) fn overlay_rect(layout: &Layout, settings: Option<&SettingsModal>) ->
         let popup = font_popup_rect(
             layout,
             modal,
-            settings.section_scroll[SettingsSection::Appearance.index()],
+            settings.theme_tab_scroll[ThemeTab::Themes.index()],
             FontChoice::ALL.len(),
         );
         Some(modal.union(popup))
     } else if settings.icon_dropdown_open {
-        let popup = icon_popup_rect(
+        let popup = icon_popup_rect_tab(
             layout,
             modal,
-            settings.section_scroll[SettingsSection::Appearance.index()],
+            settings.scroll(),
             icon_option_count(settings),
+            settings.theme_tab,
         );
         Some(modal.union(popup))
     } else {

@@ -1,6 +1,29 @@
 use super::*;
 
 impl Files {
+    pub(super) fn discard_icon_dialog(&mut self) {
+        if let Some(dialog) = self.settings.as_mut().and_then(|modal|modal.icon_dialog.take()) {
+            if dialog.created_pack { let _ = crate::custom_icons::delete(&dialog.created_name); }
+        }
+    }
+    pub(super) fn set_editor_color(&mut self, app: &mut App, color: rgui_core::Color) {
+        if let Some(modal) = self.settings.as_mut() {
+            self.palette.set(modal.color_role, color);
+            if !modal.color_hex_focus {
+                modal.color_hex = format!("#{:02x}{:02x}{:02x}",color.r,color.g,color.b);
+            }
+            app.set_background(self.palette.list);
+            for region in self.layout.regions() { app.request_repaint(region); }
+            app.request_overlay_repaint();
+        }
+    }
+
+    pub(super) fn persist_editor_colors(&mut self, app: &mut App) {
+        if let Err(error) = crate::theme::colors::save(self.theme.palette(), self.palette) {
+            self.status_notice(app, &format!("Could not save colors: {error}"));
+        }
+        app.request_overlay_repaint();
+    }
     pub(crate) fn open_settings(&mut self, app: &mut App) {
         self.vim.cancel();
         self.vim.mode = crate::vim::Mode::Normal;
@@ -20,12 +43,28 @@ impl Files {
             icon_dropdown_open: false,
             icon_list_offset: 0,
             icon_packs: std::sync::Arc::new(icon_packs),
+            theme_tab: ThemeTab::Themes,
+            theme_tab_scroll: [0; 3],
+            color_role: 0,
+            color_before: None,
+            color_hex: String::new(),
+            color_hex_focus: false,
+            color_hue: 0.0,
+            color_keyboard_control: 0,
+            color_drag: 0,
+            icon_role: 0,
+            icon_dialog: None,
+            icon_color: None,
         });
         self.sync_overlay(app);
         app.request_repaint(self.layout.sidebar);
     }
 
     pub(crate) fn close_settings(&mut self, app: &mut App) {
+        self.discard_icon_dialog();
+        if self.settings.as_ref().is_some_and(|modal| modal.color_before.is_some()) {
+            self.persist_editor_colors(app);
+        }
         if self.settings.take().is_some() {
             self.overlay_rect = None;
             app.set_overlay(None);
@@ -37,8 +76,16 @@ impl Files {
         if theme == self.theme {
             return;
         }
+        if self.settings.as_ref().is_some_and(|modal|modal.color_before.is_some()) {
+            self.persist_editor_colors(app);
+        }
         self.theme = theme;
-        app.set_background(theme.palette().list);
+        self.palette = theme.palette();
+        crate::theme::colors::load_into(&mut self.palette);
+        if let Err(error) = crate::theme::colors::save(theme.palette(),self.palette) {
+            self.status_notice(app,&format!("Could not save colors: {error}"));
+        }
+        app.set_background(self.palette.list);
         if let Err(error) = theme.save_preference() {
             self.set_error(Some(format!("Could not save theme: {error}")));
             self.set_notice(None);
