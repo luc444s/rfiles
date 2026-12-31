@@ -21,7 +21,7 @@ impl Files {
             return;
         }
         if self.settings.is_some() {
-            self.handle_settings_click(app, x, y);
+            self.handle_settings_click(app, x, y, shift);
             return;
         }
         if self.dialog.is_some() {

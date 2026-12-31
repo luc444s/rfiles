@@ -43,7 +43,16 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
     let surface = p.palette.surface;
     p.rounded_border(r.x, r.y, r.w as i32, r.h as i32, 0, 1, BORDER, surface);
     p.text(&fonts.title, r.x + 24, r.y + 32, "Settings", TEXT);
-    p.text(&fonts.small, r.x + 24, r.y + 51, modal.section.label(), MUTED);
+    let subtitle = if modal.section == settings::SettingsSection::Appearance {
+        match modal.theme_tab {
+            settings::ThemeTab::Themes => "Themes",
+            settings::ThemeTab::Colors => "Themes / Colors",
+            settings::ThemeTab::Icons => "Themes / Icons",
+        }
+    } else {
+        modal.section.label()
+    };
+    p.text(&fonts.small, r.x + 24, r.y + 51, subtitle, MUTED);
     let close = settings::close_rect(r);
     p.rounded(close.x, close.y, close.w as i32, close.h as i32, 0, FIELD);
     draw_x(
@@ -62,7 +71,11 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
     );
     for (index, section) in settings::SettingsSection::ALL.into_iter().enumerate() {
         let item = settings::nav_item_rect(r, index);
-        let active = section == modal.section;
+        let active = if section == settings::SettingsSection::Appearance {
+            modal.section == section && modal.theme_tab == settings::ThemeTab::Themes
+        } else {
+            section == modal.section
+        };
         if active {
             p.rounded(item.x, item.y, item.w as i32, item.h as i32, 0, SELECT);
             p.rounded_border(
@@ -85,6 +98,33 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
             if active { TEXT } else { MUTED },
         );
     }
+    for tab in [settings::ThemeTab::Colors, settings::ThemeTab::Icons] {
+        let item = settings::theme_subitem_rect(r, tab);
+        let active = modal.section == settings::SettingsSection::Appearance
+            && modal.theme_tab == tab;
+        if active {
+            p.rounded(item.x, item.y, item.w as i32, item.h as i32, 0, SELECT);
+            p.rounded_border(
+                item.x,
+                item.y,
+                item.w as i32,
+                item.h as i32,
+                0,
+                1,
+                ACCENT,
+                SELECT,
+            );
+        }
+        p.text_fit(
+            &fonts.small,
+            item.x + 12,
+            item.y + 21,
+            tab.label(),
+            item.w as i32 - 16,
+            if active { TEXT } else { MUTED },
+        );
+    }
+
     let clip = settings::content_clip_rect(r);
     p.fill(clip.x, clip.y, 1, clip.h as i32, BORDER);
     let scale = p.scale;
@@ -96,19 +136,6 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
         clip.h.saturating_mul(scale),
     ));
     p.region.y = r.y + modal.scroll();
-    if modal.section == settings::SettingsSection::Appearance {
-        p.region.y = r.y;
-        for (index, tab) in settings::ThemeTab::ALL.iter().enumerate() {
-            let rect = settings::theme_tab_rect(r, index);
-            p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0,
-                if *tab == modal.theme_tab { SELECT } else { FIELD });
-            if *tab == modal.theme_tab {
-                p.rounded_border(rect.x,rect.y,rect.w as i32,rect.h as i32,0,1,ACCENT,SELECT);
-            }
-            p.text(&fonts.body, rect.x + 13, rect.y + 22, tab.label(), TEXT);
-        }
-        p.region.y = r.y + modal.scroll();
-    }
     match modal.section {
         settings::SettingsSection::Appearance => {
             match modal.theme_tab {
@@ -135,6 +162,9 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
     if modal.section == settings::SettingsSection::Appearance
         && modal.theme_tab == settings::ThemeTab::Icons
     {
+        if modal.icon_editor {
+            draw_settings_icon_editor(state, p, fonts, &modal, r);
+        }
         if let Some(dialog) = modal.icon_color.as_ref() {
             draw_settings_icon_color(p, fonts, dialog, r);
         }
@@ -190,6 +220,38 @@ pub(crate) fn draw_settings_modal(state: &mut Files, p: &mut Painter<'_, '_>, fo
         "Done",
     );
     let appearance_scroll = modal.theme_tab_scroll[settings::ThemeTab::Themes.index()];
+    if modal.theme_dropdown_open {
+        let total = crate::theme::Theme::count();
+        let popup = settings::theme_popup_rect(&state.layout, r, modal.scroll(), total);
+        p.rounded_border(
+            popup.x,
+            popup.y,
+            popup.w as i32,
+            popup.h as i32,
+            0,
+            1,
+            BORDER,
+            surface,
+        );
+        for row in 0..total.min(settings::ICON_POPUP_ROWS) {
+            let index = modal.theme_list_offset + row;
+            let Some(theme) = crate::theme::Theme::at(index) else { break; };
+            let option = settings::icon_popup_option_rect(popup, row);
+            if theme == state.theme {
+                p.rounded(option.x, option.y, option.w as i32, option.h as i32, 0, SELECT);
+            }
+            let palette = theme.palette();
+            p.circle(option.x + 12, option.y + 8, 10, palette.accent);
+            p.text_fit(
+                &fonts.body,
+                option.x + 32,
+                option.y + 19,
+                theme.label(),
+                option.w as i32 - 42,
+                TEXT,
+            );
+        }
+    }
     if modal.font_dropdown_open {
         let popup = settings::font_popup_rect(
             &state.layout,

@@ -13,11 +13,31 @@ pub(crate) fn modal_rect(layout: &Layout) -> Rect {
     )
 }
 
-pub(crate) fn nav_item_rect(modal: Rect, index: usize) -> Rect {
+fn nav_row_rect(modal: Rect, row: usize) -> Rect {
     Rect::new(
         modal.x + 12,
-        modal.y + HEADER_H + 8 + index as i32 * 40,
+        modal.y + HEADER_H + 8 + row as i32 * 40,
         (NAV_W - 24).max(0) as u32,
+        34,
+    )
+}
+
+pub(crate) fn nav_item_rect(modal: Rect, index: usize) -> Rect {
+    // Colors and Icons live as indented children of Themes.
+    let row = if index == 0 { 0 } else { index + 2 };
+    nav_row_rect(modal, row)
+}
+
+pub(crate) fn theme_subitem_rect(modal: Rect, tab: ThemeTab) -> Rect {
+    let row = match tab {
+        ThemeTab::Themes => return nav_item_rect(modal, 0),
+        ThemeTab::Colors => 1,
+        ThemeTab::Icons => 2,
+    };
+    Rect::new(
+        modal.x + 12 + 18,
+        modal.y + HEADER_H + 8 + row as i32 * 40,
+        (NAV_W - 24 - 18).max(0) as u32,
         34,
     )
 }
@@ -58,12 +78,8 @@ pub(crate) fn section_height(modal: Rect, section: SettingsSection) -> i32 {
     }
 }
 
-pub(crate) fn theme_tab_rect(modal: Rect, index: usize) -> Rect {
-    Rect::new(content_x(modal) + index as i32 * 118, content_y(modal), 110, 32)
-}
-
 pub(crate) fn tab_content_height(tab: ThemeTab) -> i32 {
-    match tab { ThemeTab::Themes => appearance::CONTENT_HEIGHT, ThemeTab::Colors => 940, ThemeTab::Icons => 1070 }
+    match tab { ThemeTab::Themes => appearance::CONTENT_HEIGHT, ThemeTab::Colors => 683, ThemeTab::Icons => 690 }
 }
 
 pub(crate) fn tab_max_scroll(modal: Rect, tab: ThemeTab) -> i32 {
@@ -112,6 +128,20 @@ fn popup_y(modal: Rect, anchor: i32, height: i32) -> i32 {
     } else {
         below.clamp(min_y, max_y)
     }
+}
+
+pub(crate) fn theme_popup_rect(
+    _layout: &Layout,
+    modal: Rect,
+    scroll: i32,
+    option_count: usize,
+) -> Rect {
+    let control = appearance::theme_control_rect(modal);
+    let rows = option_count.clamp(1, ICON_POPUP_ROWS);
+    let height = 12 + rows as i32 * 28;
+    let anchor = control.y - scroll + control.h as i32;
+    let y = popup_y(modal, anchor, height);
+    Rect::new(control.x, y, control.w, height as u32)
 }
 
 pub(crate) fn icon_popup_rect(
@@ -180,7 +210,15 @@ pub(crate) fn font_popup_option_rect(popup: Rect, index: usize) -> Rect {
 pub(crate) fn overlay_rect(layout: &Layout, settings: Option<&SettingsModal>) -> Option<Rect> {
     let settings = settings?;
     let modal = modal_rect(layout);
-    if settings.font_dropdown_open {
+    if settings.theme_dropdown_open {
+        let popup = theme_popup_rect(
+            layout,
+            modal,
+            settings.scroll(),
+            crate::theme::Theme::count(),
+        );
+        Some(modal.union(popup))
+    } else if settings.font_dropdown_open {
         let popup = font_popup_rect(
             layout,
             modal,

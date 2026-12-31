@@ -44,11 +44,34 @@ impl Files {
         }
     }
     pub(crate) fn handle_pointer_up(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        let mut finish_json_drag = false;
+        if let Some(settings) = self.settings.as_mut() {
+            if settings.color_json_scroll_dragging {
+                settings.color_json_scroll_dragging = false;
+                finish_json_drag = true;
+            } else if settings.color_json_dragging {
+                settings.color_json_dragging = false;
+                if settings.color_json_anchor == Some(settings.color_json_cursor) {
+                    settings.color_json_anchor = None;
+                }
+                finish_json_drag = true;
+            }
+        }
+        if finish_json_drag {
+            app.request_overlay_repaint();
+            return;
+        }
+        let mut finish_color_drag = false;
         if let Some(settings) = self.settings.as_mut() {
             if settings.color_drag != 0 {
                 settings.color_drag = 0;
-                return;
+                finish_color_drag = true;
             }
+        }
+        if finish_color_drag {
+            self.persist_editor_colors(app);
+            app.request_overlay_repaint();
+            return;
         }
         if self.scrollbar_drag.take().is_some() {
             self.show_scrollbar(app);

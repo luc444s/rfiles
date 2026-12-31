@@ -6,6 +6,14 @@ impl Files {
             self.close_quick_preview(app);
             return;
         }
+        if self.settings.as_ref().is_some_and(|modal| {
+            modal.section == crate::settings::SettingsSection::Appearance
+                && modal.theme_tab == crate::settings::ThemeTab::Colors
+                && modal.color_json_mode
+        }) {
+            self.handle_settings_right_click(app, x, y);
+            return;
+        }
         if self.dialog.is_some() || self.settings.is_some() || self.search.universal {
             return;
         }
@@ -26,6 +34,14 @@ impl Files {
         self.open_context_menu(app, x, y);
     }
     pub(crate) fn handle_pointer_move(&mut self, app: &mut App, x: f64, y: f64, ctrl: bool) {
+        if self.settings.as_ref().is_some_and(|modal| modal.color_json_scroll_dragging) {
+            self.handle_settings_json_scroll_drag(app, x, y);
+            return;
+        }
+        if self.settings.as_ref().is_some_and(|modal| modal.color_json_dragging) {
+            self.handle_settings_json_drag(app, x, y);
+            return;
+        }
         if self.settings.as_ref().is_some_and(|modal| modal.color_drag != 0) {
             self.handle_settings_color_drag(app,x,y);
             return;

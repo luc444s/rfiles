@@ -123,7 +123,7 @@ pub(crate) fn execute(files: &mut Files, app: &mut App, arg: &str) {
                 let pack = external_icons::current()
                     .and_then(|current|current.parent()?.file_name()?.to_str().map(str::to_owned))
                     .ok_or("select a user pack first".to_owned())?;
-                let pack = crate::custom_icons::duplicate_to_custom(&pack,role)?;
+                let pack = crate::custom_icons::duplicate_to_custom(&pack,role,&files.palette)?;
                 crate::custom_icons::geometrize(&pack,role)?;
                 external_icons::select_installed(&pack)?;
                 Ok(format!("Geometrized {name}"))

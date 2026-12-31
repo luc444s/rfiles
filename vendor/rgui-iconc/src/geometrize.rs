@@ -121,17 +121,44 @@ pub fn geometrize_svg(source: &str, options: GeometrizeOptions) -> Result<String
         } => shapes.push(Shape::Path(edges.to_vec(), fill, width, color)),
     })?;
     let box_ = super::svg_view_box(source)?.unwrap_or([0.0, 0.0, 48.0, 48.0]);
+    let luma = |color: Color| {
+        0.2126 * f32::from(color.r) + 0.7152 * f32::from(color.g) + 0.0722 * f32::from(color.b)
+    };
+    let (mut min_luma, mut max_luma) = (f32::MAX, f32::MIN);
+    for shape in &shapes {
+        let color = match shape {
+            Shape::Rect(_, _, _, _, _, color)
+            | Shape::Circle(_, _, _, color)
+            | Shape::Path(_, _, _, color) => *color,
+        };
+        let value = luma(color);
+        min_luma = min_luma.min(value);
+        max_luma = max_luma.max(value);
+    }
     let mut output = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\">",
         box_[0], box_[1], box_[2], box_[3]
     );
     for shape in shapes {
         let pick = |color: Color| {
-            options.tint.unwrap_or(if options.flat_colors {
-                Color::rgb(0, 0, 0)
+            if let Some(tint) = options.tint {
+                let factor = if max_luma - min_luma > 1e-4 {
+                    let t = ((luma(color) - min_luma) / (max_luma - min_luma)).clamp(0.0, 1.0);
+                    0.5 + 0.5 * t
+                } else {
+                    1.0
+                };
+                Color::rgba(
+                    (f32::from(tint.r) * factor).round() as u8,
+                    (f32::from(tint.g) * factor).round() as u8,
+                    (f32::from(tint.b) * factor).round() as u8,
+                    color.a,
+                )
+            } else if options.flat_colors {
+                Color::rgba(0, 0, 0, color.a)
             } else {
                 color
-            })
+            }
         };
         match shape {
             Shape::Rect(x, y, w, h, r, color) => {
@@ -231,6 +258,22 @@ mod tests {
         assert!(a.contains("<circle "));
         assert!(super::super::compile_with(&a, |_| {}).is_ok());
     }
+    #[test]
+    fn single_color_tint_preserves_detail_shades() {
+        let svg = r##"<svg viewBox="0 0 24 24"><rect width="20" height="20" fill="#202020"/><rect x="4" y="4" width="12" height="12" fill="#ffffff"/></svg>"##;
+        let tinted = geometrize_svg(
+            svg,
+            GeometrizeOptions {
+                tint: Some(Color::rgb(200, 100, 50)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(tinted.contains("fill=\"#643219\""));
+        assert!(tinted.contains("fill=\"#c86432\""));
+        assert!(super::super::compile_with(&tinted, |_| {}).is_ok());
+    }
+
     #[test]
     fn rejects_unsupported_content_and_options() {
         assert!(geometrize_svg("<svg><script/></svg>", GeometrizeOptions::default()).is_err());

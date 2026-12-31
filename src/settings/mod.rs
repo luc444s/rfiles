@@ -30,7 +30,6 @@ mod keys;
 mod tests;
 pub(crate) use geometry::*;
 
-pub(crate) const THEME_ROWS: usize = 4;
 pub(crate) const ICON_POPUP_ROWS: usize = 6;
 pub(crate) const HEADER_H: i32 = 64;
 pub(crate) const FOOTER_H: i32 = 58;
@@ -93,7 +92,8 @@ impl SettingsSection {
 pub(crate) struct SettingsModal {
     pub(crate) section: SettingsSection,
     pub(crate) section_scroll: [i32; 6],
-    pub(crate) theme_scroll: usize,
+    pub(crate) theme_dropdown_open: bool,
+    pub(crate) theme_list_offset: usize,
     pub(crate) font_dropdown_open: bool,
     pub(crate) font_search: String,
     pub(crate) icon_dropdown_open: bool,
@@ -108,7 +108,18 @@ pub(crate) struct SettingsModal {
     pub(crate) color_hue: f32,
     pub(crate) color_keyboard_control: usize,
     pub(crate) color_drag: u8,
+    pub(crate) color_json_mode: bool,
+    pub(crate) color_json_text: String,
+    pub(crate) color_json_cursor: usize,
+    pub(crate) color_json_scroll: usize,
+    pub(crate) color_json_focus: bool,
+    pub(crate) color_json_error: String,
+    pub(crate) color_json_anchor: Option<usize>,
+    pub(crate) color_json_dragging: bool,
+    pub(crate) color_json_scroll_dragging: bool,
+    pub(crate) color_json_menu: Option<(i32, i32)>,
     pub(crate) icon_role: usize,
+    pub(crate) icon_editor: bool,
     pub(crate) icon_dialog: Option<IconDialog>,
     pub(crate) icon_color: Option<IconColorDialog>,
 }
@@ -149,6 +160,7 @@ impl SettingsModal {
         }
     }
     fn close_dropdowns(&mut self) {
+        self.theme_dropdown_open = false;
         self.font_dropdown_open = false;
         self.font_search.clear();
         self.icon_dropdown_open = false;

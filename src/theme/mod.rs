@@ -1,6 +1,7 @@
 mod catppuccin;
 pub(crate) mod colors;
 mod dark;
+mod local;
 mod nord;
 mod porcelain;
 mod preferences;
@@ -21,7 +22,7 @@ impl Theme {
     pub(crate) const ALL: [Self; 4] = [Self::Porcelain, Self::Dark, Self::Catppuccin, Self::Nord];
 
     pub(crate) fn count() -> usize {
-        Self::ALL.len() + CUSTOM_THEMES.len()
+        Self::ALL.len() + CUSTOM_THEMES.len() + local::len()
     }
 
     pub(crate) fn load_preference() -> Self {
@@ -39,10 +40,11 @@ impl Theme {
     }
 
     pub(crate) fn at(index: usize) -> Option<Self> {
-        Self::ALL.get(index).copied().or_else(|| {
-            (index - Self::ALL.len() < CUSTOM_THEMES.len())
-                .then_some(Self::Custom(index - Self::ALL.len()))
-        })
+        if let Some(theme) = Self::ALL.get(index) {
+            return Some(*theme);
+        }
+        let custom = index.checked_sub(Self::ALL.len())?;
+        (custom < CUSTOM_THEMES.len() + local::len()).then_some(Self::Custom(custom))
     }
 
     pub(crate) fn label(self) -> &'static str {
@@ -51,7 +53,10 @@ impl Theme {
             Self::Dark => "Dark",
             Self::Catppuccin => "Catppuccin",
             Self::Nord => "Nord",
-            Self::Custom(index) => CUSTOM_THEMES[index].0,
+            Self::Custom(index) => match CUSTOM_THEMES.get(index) {
+                Some((name, _)) => *name,
+                None => local::name(index - CUSTOM_THEMES.len()).unwrap_or("Custom"),
+            },
         }
     }
 
@@ -61,9 +66,46 @@ impl Theme {
             Self::Dark => dark::PALETTE,
             Self::Catppuccin => catppuccin::PALETTE,
             Self::Nord => nord::PALETTE,
-            Self::Custom(index) => CUSTOM_THEMES[index].1,
+            Self::Custom(index) => match CUSTOM_THEMES.get(index) {
+                Some((_, palette)) => *palette,
+                None => local::palette(index - CUSTOM_THEMES.len())
+                    .unwrap_or(porcelain::PALETTE),
+            },
         }
     }
+
+    pub(crate) fn is_local(self) -> bool {
+        local::local_index(self).is_some()
+    }
+
+}
+
+pub(crate) fn theme_to_json(name: &str, palette: Palette) -> String {
+    local::to_json(name, palette)
+}
+
+pub(crate) fn parse_theme_json(source: &str) -> Result<(String, Palette), String> {
+    local::parse_json(source)
+}
+
+pub(crate) fn fresh_local_name(base: &str) -> String {
+    local::fresh_name(base)
+}
+
+pub(crate) fn create_local_theme(name: &str, palette: Palette) -> Result<Theme, String> {
+    local::create(name, palette)
+}
+
+pub(crate) fn update_local_theme(
+    theme: Theme,
+    name: &str,
+    palette: Palette,
+) -> Result<Theme, String> {
+    local::update(theme, name, palette)
+}
+
+pub(crate) fn save_local_palette(theme: Theme, palette: Palette) -> Result<(), String> {
+    local::save_palette(theme, palette)
 }
 
 pub(super) const fn rgb(r: u8, g: u8, b: u8) -> Color {

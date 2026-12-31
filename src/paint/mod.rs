@@ -66,9 +66,14 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
         scale,
         palette: state.palette,
     };
+    let (win_w, win_h) = (state.layout.width as i32, state.layout.height as i32);
+    let draw_window_border = |p: &mut Painter<'_, '_>| {
+        p.border_rect(0, 0, win_w, win_h, 1, BORDER);
+    };
     if let Some(ghost) = state.ghost.as_ref() {
         if ghost.rect == region {
             paint_ghost(state, &mut p, &fonts, ghost);
+            draw_window_border(&mut p);
             return;
         }
     }
@@ -80,6 +85,7 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
             || (state.search.open && state.search.universal))
     {
         paint_overlay(state, &mut p, &fonts);
+        draw_window_border(&mut p);
         return;
     }
     let touch = |x: i32, y: i32, w: i32, h: i32| {
@@ -284,4 +290,5 @@ pub(crate) fn paint_files(state: &mut Files, canvas: &mut Canvas<'_>, region: Re
     draw_list(state, &mut p, &l, &fonts);
     draw_file_scrollbar(state, &mut p);
     draw_status(state, &mut p, &l, &fonts);
+    draw_window_border(&mut p);
 }

@@ -25,6 +25,27 @@ pub(crate) struct PickResult {
     pub(crate) error: Option<String>,
 }
 
+fn picker_executable() -> Result<PathBuf, String> {
+    let path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/proc/self/exe"));
+    // After `cargo install-rfiles`, a running process still points to the old
+    // unlinked inode; use the newly installed file at the original path.
+    if let Some(original) = path.to_str().and_then(|path| path.strip_suffix(" (deleted)")) {
+        let replacement = PathBuf::from(original);
+        if replacement.is_file() {
+            return Ok(replacement);
+        }
+    }
+    if path.is_file() {
+        Ok(path)
+    } else {
+        let fallback = PathBuf::from("/proc/self/exe");
+        fallback
+            .is_file()
+            .then_some(fallback)
+            .ok_or_else(|| "rfiles executable is unavailable".into())
+    }
+}
+
 pub(crate) fn spawn_picker(
     title: &str,
     accept_label: &str,
@@ -32,7 +53,7 @@ pub(crate) fn spawn_picker(
     sender: Sender<PickResult>,
     wake: WakeWriter,
 ) -> Result<(), String> {
-    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let executable = picker_executable()?;
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_dir())

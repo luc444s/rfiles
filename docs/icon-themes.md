@@ -44,7 +44,9 @@ la galería mediante `text/uri-list`. Al editar un pack incluido, RFiles y
 Geometrized se duplican a Custom a partir de sus SVG si el checkout fuente
 está disponible; de lo contrario hay que aportar un SVG con Replace SVG.
 Bootstrap requiere aportar
-un SVG mediante Replace SVG. Los cambios de tinta y mapeo de colores se guardan
+un SVG mediante Replace SVG para reemplazar la forma o geometrizar; los cambios
+de color (tinta, color único o mapeo) se aplican en el propio pack sin cambiar
+a Custom. Los cambios de tinta y mapeo de colores se guardan
 en `icon-sources/<pack>/overrides` y se aplican a la geometría RPACK en memoria,
 sin analizar SVG al dibujar.
 Los packs importados FreeDesktop quedan instalados sin fuentes editables; sus

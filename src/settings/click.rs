@@ -4,21 +4,195 @@ use crate::state::PickerPurpose;
 impl Files {
     pub(crate) fn handle_settings_color_drag(&mut self, app: &mut App, x: f64, y: f64) {
         let Some(modal) = self.settings.as_ref() else { return; };
-        if modal.section != SettingsSection::Appearance || modal.theme_tab != ThemeTab::Colors { return; }
+        if modal.section != SettingsSection::Appearance
+            || modal.theme_tab != ThemeTab::Colors
+            || modal.color_json_mode
+        {
+            return;
+        }
         let rect = modal_rect(&self.layout);
         let drag = modal.color_drag;
-        let target = match drag {
-            1 => colors::sv(rect), 2 => colors::hue(rect),
-            3..=5 => colors::slider(rect,(drag-3) as usize),
+        let hue = modal.color_hue;
+        let role = modal.color_role;
+        let selected = self.palette.get(role).unwrap();
+        let content_y = y + modal.scroll() as f64;
+        let color = match drag {
+            1 => {
+                let sv = colors::sv(rect);
+                let s = ((x - sv.x as f64) / sv.w as f64).clamp(0.0, 1.0) as f32;
+                let v = (1.0 - (content_y - sv.y as f64) / sv.h as f64).clamp(0.0, 1.0) as f32;
+                colors::from_hsv(hue, s, v)
+            }
+            2 => {
+                let bar = colors::hue(rect);
+                let h = ((x - bar.x as f64) / bar.w as f64).clamp(0.0, 1.0) as f32;
+                let (_, s, v) = colors::to_hsv(selected);
+                if let Some(modal) = self.settings.as_mut() {
+                    modal.color_hue = h;
+                }
+                colors::from_hsv(h, s, v)
+            }
+            3..=5 => {
+                let channel = (drag - 3) as usize;
+                let slider = colors::slider(rect, channel);
+                let value = (((x - slider.x as f64) / slider.w as f64).clamp(0.0, 1.0) * 255.0)
+                    .round() as u8;
+                let mut components = [selected.r, selected.g, selected.b];
+                components[channel] = value;
+                rgui_core::Color::rgb(components[0], components[1], components[2])
+            }
             _ => return,
         };
-        let cx = x.clamp(target.x as f64+1.0,(target.x+target.w as i32-1) as f64);
-        let cy = (y+modal.scroll() as f64).clamp(target.y as f64+1.0,
-            (target.y+target.h as i32-1) as f64);
-        self.handle_color_click(app,rect,cx,cy);
+        if self.settings.as_ref().is_some_and(|modal| modal.color_before.is_none()) {
+            if let Some(modal) = self.settings.as_mut() {
+                modal.color_before = Some(selected);
+            }
+        }
+        if let Some(modal) = self.settings.as_mut() {
+            modal.color_hex_focus = false;
+        }
+        self.set_editor_color(app, color);
     }
 
-    pub(crate) fn handle_settings_click(&mut self, app: &mut App, x: f64, y: f64) {
+    pub(crate) fn handle_settings_json_drag(&mut self, app: &mut App, x: f64, y: f64) {
+        let Some(modal) = self.settings.as_ref() else { return; };
+        if modal.section != SettingsSection::Appearance
+            || modal.theme_tab != ThemeTab::Colors
+            || !modal.color_json_mode
+        {
+            return;
+        }
+        let rect = modal_rect(&self.layout);
+        let editor = colors::json_editor(rect);
+        let content_y = y + modal.scroll() as f64;
+        let lines = modal.color_json_text.split('\n').count();
+        let (_, max_scroll, _) = colors::json_scroll_thumb(editor, lines, modal.color_json_scroll);
+        let mut scroll = modal.color_json_scroll.min(max_scroll);
+        if content_y > (editor.y + editor.h as i32) as f64 && scroll < max_scroll {
+            scroll = (scroll + 1).min(max_scroll);
+        } else if content_y < editor.y as f64 && scroll > 0 {
+            scroll -= 1;
+        }
+        let cursor = colors::json_cursor_at(editor, x, content_y, &modal.color_json_text, scroll);
+        if let Some(modal) = self.settings.as_mut() {
+            modal.color_json_scroll = scroll;
+            modal.color_json_cursor = cursor;
+            modal.color_json_focus = true;
+            modal.color_json_menu = None;
+        }
+        app.request_overlay_repaint();
+    }
+
+    pub(crate) fn handle_settings_json_scroll_drag(&mut self, app: &mut App, _x: f64, y: f64) {
+        let Some(modal) = self.settings.as_ref() else { return; };
+        if modal.section != SettingsSection::Appearance
+            || modal.theme_tab != ThemeTab::Colors
+            || !modal.color_json_mode
+        {
+            return;
+        }
+        let rect = modal_rect(&self.layout);
+        let editor = colors::json_editor(rect);
+        let lines = modal.color_json_text.split('\n').count();
+        let (_, max_scroll, _) = colors::json_scroll_thumb(editor, lines, modal.color_json_scroll);
+        if max_scroll == 0 {
+            return;
+        }
+        let track = colors::json_scroll_track(editor);
+        let content_y = y + modal.scroll() as f64;
+        let fraction = ((content_y - track.y as f64) / track.h as f64).clamp(0.0, 1.0);
+        let scroll = (fraction * max_scroll as f64).round() as usize;
+        if let Some(modal) = self.settings.as_mut() {
+            modal.color_json_scroll = scroll;
+            modal.color_json_focus = true;
+            modal.color_json_menu = None;
+        }
+        app.request_overlay_repaint();
+    }
+
+    pub(crate) fn handle_settings_right_click(&mut self, app: &mut App, x: f64, y: f64) {
+        let Some(modal) = self.settings.as_ref() else { return; };
+        if modal.section != SettingsSection::Appearance
+            || modal.theme_tab != ThemeTab::Colors
+            || !modal.color_json_mode
+        {
+            return;
+        }
+        let rect = modal_rect(&self.layout);
+        let content_y = y + modal.scroll() as f64;
+        let editor = colors::json_editor(rect);
+        if editor.contains(x, content_y) {
+            let cursor = colors::json_cursor_at(editor, x, content_y, &modal.color_json_text,
+                modal.color_json_scroll);
+            if let Some(modal) = self.settings.as_mut() {
+                modal.color_json_focus = true;
+                modal.color_json_cursor = cursor;
+                modal.color_json_anchor = None;
+                modal.color_json_menu = Some((x as i32, content_y as i32));
+                modal.color_json_error.clear();
+            }
+            app.request_overlay_repaint();
+        }
+    }
+
+    fn handle_json_menu_action(&mut self, app: &mut App, index: usize) {
+        let Some(modal) = self.settings.as_ref() else { return; };
+        let text = modal.color_json_text.clone();
+        let cursor = modal.color_json_cursor.min(text.chars().count());
+        let selection = colors::json_selection_range(&text, modal.color_json_anchor, cursor);
+        let mut new_text = text.clone();
+        let mut new_cursor = cursor;
+        let mut new_anchor = modal.color_json_anchor;
+        match index {
+            0 | 1 => {
+                if let Some((start, end)) = selection {
+                    let selected: String = text.chars().skip(start).take(end - start).collect();
+                    app.set_clipboard_text(&selected);
+                    if index == 0 {
+                        colors::json_replace_range(&mut new_text, start, end, "", &mut new_cursor);
+                        new_anchor = None;
+                    }
+                }
+            }
+            2 => {
+                if let Some(clip) = app.clipboard_text() {
+                    let paste: String = clip
+                        .replace("\r\n", "\n")
+                        .replace('\r', "")
+                        .chars()
+                        .filter(|ch| *ch == '\n' || *ch == '\t' || !ch.is_control())
+                        .collect();
+                    let room = (16 * 1024usize).saturating_sub(new_text.len());
+                    let paste: String = paste.chars().take(room).collect();
+                    let (start, end) = selection.unwrap_or((cursor, cursor));
+                    colors::json_replace_range(&mut new_text, start, end, &paste, &mut new_cursor);
+                    new_anchor = None;
+                }
+            }
+            3 => {
+                new_anchor = Some(0);
+                new_cursor = text.chars().count();
+            }
+            _ => {}
+        }
+        if let Some(modal) = self.settings.as_mut() {
+            modal.color_json_text = new_text;
+            modal.color_json_cursor = new_cursor;
+            modal.color_json_anchor = new_anchor;
+            modal.color_json_dragging = false;
+            modal.color_json_menu = None;
+            modal.color_json_error.clear();
+        }
+        app.request_overlay_repaint();
+    }
+
+    pub(crate) fn handle_settings_click(
+        &mut self,
+        app: &mut App,
+        x: f64,
+        y: f64,
+        shift: bool,
+    ) {
         let Some(modal) = self.settings.clone() else {
             return;
         };
@@ -35,10 +209,16 @@ impl Files {
         }
         for (index, section) in SettingsSection::ALL.into_iter().enumerate() {
             if nav_item_rect(rect, index).contains(x, y) {
-                if section != modal.section {
+                let reset_tab = section == SettingsSection::Appearance
+                    && modal.theme_tab != ThemeTab::Themes;
+                if section != modal.section || reset_tab {
                     self.discard_icon_dialog();
                     if let Some(current) = self.settings.as_mut() {
                         current.section = section;
+                        if section == SettingsSection::Appearance {
+                            current.theme_tab = ThemeTab::Themes;
+                        }
+                        current.icon_editor = false;
                         current.close_dropdowns();
                     }
                     self.sync_overlay(app);
@@ -50,23 +230,81 @@ impl Files {
                 return;
             }
         }
-        if modal.section == SettingsSection::Appearance {
-            for (index, tab) in ThemeTab::ALL.into_iter().enumerate() {
-                if theme_tab_rect(rect, index).contains(x, y) {
+        for tab in [ThemeTab::Colors, ThemeTab::Icons] {
+            if theme_subitem_rect(rect, tab).contains(x, y) {
+                if modal.section != SettingsSection::Appearance || modal.theme_tab != tab {
                     self.discard_icon_dialog();
                     if let Some(current) = self.settings.as_mut() {
+                        current.section = SettingsSection::Appearance;
                         current.theme_tab = tab;
+                        current.icon_editor = false;
                         current.icon_dialog = None;
                         current.close_dropdowns();
                     }
+                    self.sync_overlay(app);
                     app.request_overlay_repaint();
-                    return;
                 }
+                return;
             }
         }
         let scroll = modal.scroll();
         let content_y = y + scroll as f64;
         let hit = |r: Rect| r.contains(x, content_y);
+        if modal.section == SettingsSection::Appearance
+            && modal.theme_tab == ThemeTab::Colors
+            && modal.color_json_mode
+        {
+            if let Some(position) = modal.color_json_menu {
+                let menu = colors::json_menu_rect(rect, position, 4);
+                if menu.contains(x, content_y) {
+                    let item = (0..4)
+                        .find(|index| colors::json_menu_item(menu, *index).contains(x, content_y));
+                    if let Some(index) = item {
+                        self.handle_json_menu_action(app, index);
+                    } else if let Some(current) = self.settings.as_mut() {
+                        current.color_json_menu = None;
+                    }
+                    app.request_overlay_repaint();
+                    return;
+                }
+                if let Some(current) = self.settings.as_mut() {
+                    current.color_json_menu = None;
+                }
+            }
+        }
+        if modal.theme_dropdown_open {
+            let total = Theme::count();
+            let visible = total.min(ICON_POPUP_ROWS);
+            let popup = theme_popup_rect(&self.layout, rect, modal.scroll(), total);
+            for row in 0..visible {
+                if icon_popup_option_rect(popup, row).contains(x, y) {
+                    let choice = modal.theme_list_offset + row;
+                    if let Some(theme) = Theme::at(choice) {
+                        self.apply_theme(app, theme);
+                    }
+                    if let Some(current) = self.settings.as_mut() {
+                        current.theme_dropdown_open = false;
+                    }
+                    self.sync_overlay(app);
+                    app.request_overlay_repaint();
+                    return;
+                }
+            }
+            if theme_control_rect(rect).contains(x, content_y) {
+                if let Some(current) = self.settings.as_mut() {
+                    current.theme_dropdown_open = false;
+                }
+                self.sync_overlay(app);
+                app.request_overlay_repaint();
+                return;
+            }
+            if let Some(current) = self.settings.as_mut() {
+                current.theme_dropdown_open = false;
+            }
+            self.sync_overlay(app);
+            app.request_overlay_repaint();
+            return;
+        }
         if modal.font_dropdown_open {
             let popup = font_popup_rect(
                 &self.layout,
@@ -155,25 +393,35 @@ impl Files {
         match modal.section {
             SettingsSection::Appearance => {
                 if modal.theme_tab == ThemeTab::Colors {
-                    self.handle_color_click(app,rect,x,content_y);
+                    self.handle_color_click(app,rect,x,content_y,shift);
                     return;
                 }
                 if modal.theme_tab == ThemeTab::Icons {
                     self.handle_icon_click(app,rect,x,
-                        if modal.icon_color.is_some() { y } else { content_y });
+                        if modal.icon_color.is_some() || modal.icon_editor { y } else { content_y });
                     return;
                 }
-                if theme_list_rect(rect).contains(x, content_y) {
-                    if let Some(row) = (0..THEME_ROWS).find(|row| hit(theme_row_rect(rect, *row))) {
-                        if let Some(theme) = Theme::at(modal.theme_scroll + row) {
-                            self.apply_theme(app, theme);
-                        }
+                if hit(appearance::theme_control_rect(rect)) {
+                    let total = Theme::count();
+                    if let Some(current) = self.settings.as_mut() {
+                        current.theme_dropdown_open = true;
+                        current.font_dropdown_open = false;
+                        current.icon_dropdown_open = false;
+                        let selected = (0..total)
+                            .find(|index| Theme::at(*index) == Some(self.theme))
+                            .unwrap_or(0);
+                        let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
+                        current.theme_list_offset = selected
+                            .saturating_sub(ICON_POPUP_ROWS / 2)
+                            .min(max_offset);
                     }
-                    return;
-                }
-                if hit(font_control_rect(rect)) {
+                    self.sync_overlay(app);
+                    app.request_overlay_repaint();
+                } else if hit(font_control_rect(rect)) {
                     if let Some(current) = self.settings.as_mut() {
                         current.font_dropdown_open = true;
+                        current.theme_dropdown_open = false;
+                        current.icon_dropdown_open = false;
                         current.font_search.clear();
                     }
                     self.sync_overlay(app);
@@ -181,6 +429,8 @@ impl Files {
                 } else if hit(icon_control_rect(rect)) {
                     if let Some(current) = self.settings.as_mut() {
                         current.icon_dropdown_open = true;
+                        current.theme_dropdown_open = false;
+                        current.font_dropdown_open = false;
                         let total = 1 + current.icon_packs.len();
                         let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
                         let selected = icon_selected_index(current);
@@ -416,6 +666,29 @@ impl Files {
             app.request_overlay_repaint();
             return;
         }
+        if snapshot.icon_editor {
+            let editor = i::editor(rect);
+            if hit(i::editor_close(rect)) || !editor.contains(x, y) {
+                if let Some(modal) = self.settings.as_mut() {
+                    modal.icon_editor = false;
+                }
+                app.request_overlay_repaint();
+                return;
+            }
+            let pack_name = crate::external_icons::current()
+                .and_then(|path|path.parent()?.file_name()?.to_str().map(str::to_owned))
+                .unwrap_or_else(|| "Custom".into());
+            let role = snapshot.icon_role;
+            for index in 0..7 {
+                if hit(i::editor_action(rect,index)) {
+                    self.handle_icon_editor_action(app, &pack_name, role, index);
+                    app.request_overlay_repaint();
+                    return;
+                }
+            }
+            app.request_overlay_repaint();
+            return;
+        }
         if hit(i::pack(rect)) {
             if let Some(modal) = self.settings.as_mut() {
                 modal.icon_dropdown_open = true;
@@ -455,11 +728,11 @@ impl Files {
             self.status_notice(app,&result.map(|()|format!("Deleted {pack_name}"))
                 .unwrap_or_else(|error|error));
             self.refresh_icon_packs(app);
-        } else if hit(Rect::new(content_x(rect),content_y(rect)+980,198,32)) {
+        } else if hit(i::action(rect,3)) {
             let result = crate::external_icons::select_installed("Geometrized");
             self.status_notice(app,&result.map(|()|"Geometrized icons active".to_owned()).unwrap_or_else(|error|error));
             self.refresh_icon_packs(app);
-        } else if hit(Rect::new(content_x(rect)+206,content_y(rect)+980,198,32)) {
+        } else if hit(i::action(rect,4)) {
             let _ = crate::external_icons::reset_native();
             self.refresh_icon_packs(app);
         } else {
@@ -470,71 +743,92 @@ impl Files {
                         self.spawn_icon_picker(app, PickerPurpose::IconSvg);
                     } else if let Some(modal) = self.settings.as_mut() {
                         modal.icon_role = index;
+                        modal.icon_editor = true;
+                        modal.icon_color = None;
                     }
                     app.request_overlay_repaint();
                     return;
                 }
             }
-            let role = snapshot.icon_role;
-            for index in 0..7 {
-                if !hit(i::editor_action(rect,index)) { continue; }
-                match index {
-                    0 => {
-                        self.open_icon_dialog(role);
-                        self.spawn_icon_picker(app, PickerPurpose::IconSvg);
-                    }
-                    1 | 2 => {
-                        let result = crate::custom_icons::duplicate_to_custom(&pack_name,role)
-                            .and_then(|name| {
-                                crate::custom_icons::set_tint(&name,role,index == 2)?;
-                                let _ = crate::external_icons::select_installed(&name);
-                                Ok(())
-                            });
-                        self.status_notice(app,&result.map(|()|"Icon color mode updated".to_owned())
-                            .unwrap_or_else(|error|error));
-                        let _ = crate::external_icons::reload();
-                        self.refresh_icon_packs(app);
-                    }
-                    3 | 4 => {
-                        match crate::custom_icons::duplicate_to_custom(&pack_name,role) {
-                            Ok(name) => {
-                                let _ = crate::external_icons::select_installed(&name);
-                                let source = crate::custom_icons::colors(&name,role).ok()
-                                    .and_then(|colors|colors.first().cloned()).unwrap_or_default();
-                                self.settings.as_mut().unwrap().icon_color = Some(IconColorDialog {
-                                    mode: if index == 3 { 2 } else { 3 },
-                                    hex: "#58a6e0".into(),source,target:"#58a6e0".into(),
-                                    error:String::new(),focus:0,
-                                });
-                                self.refresh_icon_packs(app);
-                            }
-                            Err(error) => self.status_notice(app,&error),
-                        }
-                    }
-                    5 => {
-                        let result = crate::custom_icons::duplicate_to_custom(&pack_name,role)
-                            .and_then(|name| {
-                                crate::custom_icons::geometrize(&name,role)?;
-                                let _ = crate::external_icons::select_installed(&name);
-                                Ok(())
-                            });
-                        self.status_notice(app,&result.map(|()|"Icon geometrized".to_owned()).unwrap_or_else(|error|error));
-                        let _ = crate::external_icons::reload();
-                        self.refresh_icon_packs(app);
-                    }
-                    6 => {
-                        let result = crate::custom_icons::restore(&pack_name,role);
-                        self.status_notice(app,&result.map(|()|"Restored native icon".to_owned()).unwrap_or_else(|error|error));
-                        if crate::external_icons::reload().is_err() {
-                            let _ = crate::external_icons::reset_native();
-                        }
-                        self.refresh_icon_packs(app);
-                    }
-                    _ => self.status_notice(app,"Select Replace SVG to provide editable source colors"),
-                }
-                app.request_overlay_repaint();
-                return;
+        }
+    }
+
+    fn handle_icon_editor_action(
+        &mut self,
+        app: &mut App,
+        pack_name: &str,
+        role: usize,
+        index: usize,
+    ) {
+        let direct_override = crate::custom_icons::override_pack(pack_name)
+            && !matches!(pack_name, "RFiles" | "Geometrized");
+        match index {
+            0 => {
+                self.open_icon_dialog(role);
+                self.spawn_icon_picker(app, PickerPurpose::IconSvg);
             }
+            1 | 2 => {
+                let result = if direct_override {
+                    crate::custom_icons::set_tint(pack_name,role,index == 2)
+                        .and_then(|()| if index == 1 {
+                            crate::custom_icons::set_single(pack_name,role,None)
+                        } else { Ok(()) })
+                } else {
+                    crate::custom_icons::duplicate_to_custom(pack_name,role,&self.palette)
+                        .and_then(|name| {
+                            crate::custom_icons::set_tint(&name,role,index == 2)?;
+                            let _ = crate::external_icons::select_installed(&name);
+                            Ok(())
+                        })
+                };
+                self.status_notice(app,&result.map(|()|"Icon color mode updated".to_owned())
+                    .unwrap_or_else(|error|error));
+                let _ = crate::external_icons::reload();
+                self.refresh_icon_packs(app);
+            }
+            3 | 4 => {
+                let target = if direct_override {
+                    Ok(pack_name.to_owned())
+                } else {
+                    crate::custom_icons::duplicate_to_custom(pack_name,role,&self.palette)
+                };
+                match target {
+                    Ok(name) => {
+                        if !direct_override {
+                            let _ = crate::external_icons::select_installed(&name);
+                        }
+                        let source = crate::custom_icons::colors(&name,role).ok()
+                            .and_then(|colors|colors.first().cloned()).unwrap_or_default();
+                        self.settings.as_mut().unwrap().icon_color = Some(IconColorDialog {
+                            mode: if index == 3 { 2 } else { 3 },
+                            hex: "#58a6e0".into(),source,target:"#58a6e0".into(),
+                            error:String::new(),focus:0,
+                        });
+                        self.refresh_icon_packs(app);
+                    }
+                    Err(error) => self.status_notice(app,&error),
+                }
+            }
+            5 => {
+                let result = crate::custom_icons::duplicate_to_custom(pack_name,role,&self.palette)
+                    .and_then(|name| {
+                        crate::custom_icons::geometrize(&name,role)?;
+                        let _ = crate::external_icons::select_installed(&name);
+                        Ok(())
+                    });
+                self.status_notice(app,&result.map(|()|"Icon geometrized".to_owned()).unwrap_or_else(|error|error));
+                let _ = crate::external_icons::reload();
+                self.refresh_icon_packs(app);
+            }
+            6 => {
+                let result = crate::custom_icons::restore(pack_name,role);
+                self.status_notice(app,&result.map(|()|"Restored native icon".to_owned()).unwrap_or_else(|error|error));
+                if crate::external_icons::reload().is_err() {
+                    let _ = crate::external_icons::reset_native();
+                }
+                self.refresh_icon_packs(app);
+            }
+            _ => self.status_notice(app,"Select Replace SVG to provide editable source colors"),
         }
     }
 
@@ -685,15 +979,110 @@ impl Files {
         app.request_overlay_repaint();
     }
 
-    fn handle_color_click(&mut self, app: &mut App, rect: Rect, x: f64, y: f64) {
+    fn handle_color_click(
+        &mut self,
+        app: &mut App,
+        rect: Rect,
+        x: f64,
+        y: f64,
+        shift: bool,
+    ) {
         use colors as c;
         let hit = |rect: Rect| rect.contains(x,y);
+        if hit(c::json_toggle(rect)) {
+            let enable = self.settings.as_ref().is_some_and(|modal| !modal.color_json_mode);
+            self.toggle_color_json_mode(app, enable);
+            return;
+        }
+        if hit(c::new_theme(rect)) {
+            self.new_local_theme(app);
+            return;
+        }
         if hit(c::reset(rect)) {
             self.palette = self.theme.palette();
             self.persist_editor_colors(app);
             app.set_background(self.palette.list);
             for region in self.layout.regions() { app.request_repaint(region); }
-            if let Some(modal) = self.settings.as_mut() { modal.color_before = None; }
+            if let Some(modal) = self.settings.as_mut() {
+                modal.color_before = None;
+                modal.color_hex_focus = false;
+                if modal.color_json_mode {
+                    let name = if self.theme.is_local() {
+                        self.theme.label().to_owned()
+                    } else {
+                        format!("{} Copy", self.theme.label())
+                    };
+                    modal.color_json_text = crate::theme::theme_to_json(&name, self.palette);
+                    modal.color_json_cursor = modal.color_json_text.chars().count();
+                    modal.color_json_error.clear();
+                }
+            }
+            app.request_overlay_repaint();
+            return;
+        }
+        if self.settings.as_ref().is_some_and(|modal| modal.color_json_mode) {
+            let editor = c::json_editor(rect);
+            let current = self.settings.as_ref().unwrap();
+            let lines = current.color_json_text.split('\n').count();
+            let (thumb, max_scroll, visible) =
+                c::json_scroll_thumb(editor, lines, current.color_json_scroll);
+            let track = c::json_scroll_track(editor);
+            let scrollbar_hit = max_scroll > 0
+                && hit(editor)
+                && x >= (track.x - 4) as f64
+                && x <= (editor.x + editor.w as i32) as f64;
+            if scrollbar_hit {
+                let current_scroll = current.color_json_scroll.min(max_scroll);
+                let scroll = if thumb.contains(x, y) {
+                    if let Some(modal) = self.settings.as_mut() {
+                        modal.color_json_scroll_dragging = true;
+                        modal.color_json_focus = true;
+                        modal.color_json_menu = None;
+                    }
+                    current_scroll
+                } else if y < thumb.y as f64 {
+                    current_scroll.saturating_sub(visible)
+                } else {
+                    (current_scroll + visible).min(max_scroll)
+                };
+                if let Some(modal) = self.settings.as_mut() {
+                    modal.color_json_scroll = scroll;
+                    modal.color_json_menu = None;
+                }
+            } else if hit(c::json_editor(rect)) {
+                let len = current.color_json_text.chars().count();
+                let old_cursor = current.color_json_cursor.min(len);
+                let old_anchor = current.color_json_anchor;
+                let scroll = current.color_json_scroll;
+                let cursor = c::json_cursor_at(editor, x, y, &current.color_json_text, scroll);
+                let anchor = if shift {
+                    Some(old_anchor.unwrap_or(old_cursor))
+                } else {
+                    Some(cursor)
+                };
+                if let Some(modal) = self.settings.as_mut() {
+                    modal.color_json_focus = true;
+                    modal.color_json_cursor = cursor;
+                    modal.color_json_anchor = anchor;
+                    modal.color_json_dragging = true;
+                    modal.color_json_scroll_dragging = false;
+                    modal.color_json_menu = None;
+                    modal.color_json_error.clear();
+                }
+            } else if hit(c::json_apply(rect)) {
+                self.apply_color_json(app, true);
+            } else if hit(c::json_save(rect)) {
+                self.apply_color_json(app, true);
+            } else if !rect.contains(x, y) {
+                return;
+            } else if let Some(modal) = self.settings.as_mut() {
+                modal.color_json_focus = false;
+                modal.color_json_anchor = None;
+                modal.color_json_dragging = false;
+                modal.color_json_scroll_dragging = false;
+                modal.color_json_menu = None;
+            }
+            app.request_overlay_repaint();
             return;
         }
         for index in 0..22 {

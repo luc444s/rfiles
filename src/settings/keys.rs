@@ -36,6 +36,189 @@ impl Files {
                 app.request_overlay_repaint();
                 return;
             }
+            if modal.theme_tab == ThemeTab::Colors
+                && modal.color_json_mode
+                && modal.color_json_focus
+            {
+                let (mut text, mut cursor, mut anchor, mut focus) = {
+                    let current = self.settings.as_ref().unwrap();
+                    (
+                        current.color_json_text.clone(),
+                        current.color_json_cursor.min(current.color_json_text.chars().count()),
+                        current.color_json_anchor,
+                        current.color_json_focus,
+                    )
+                };
+                let mut content_changed = false;
+                let mut handled = true;
+                let selection = colors::json_selection_range(&text, anchor, cursor);
+                let insert = |text: &mut String, cursor: &mut usize, anchor: &mut Option<usize>, value: &str, changed: &mut bool| {
+                    let (start, end) = colors::json_selection_range(text, *anchor, *cursor)
+                        .unwrap_or((*cursor, *cursor));
+                    let len = text.chars().count();
+                    let start = start.min(len);
+                    let end = end.min(len);
+                    colors::json_replace_range(text, start, end, value, cursor);
+                    *anchor = None;
+                    *changed = true;
+                };
+                match code {
+                    1 => {
+                        focus = false;
+                        anchor = None;
+                    }
+                    31 if ctrl => {
+                        self.apply_color_json(app, true);
+                        return;
+                    }
+                    22 if ctrl => {
+                        text.clear();
+                        cursor = 0;
+                        anchor = None;
+                        content_changed = true;
+                    }
+                    30 if ctrl => {
+                        anchor = Some(0);
+                        cursor = text.chars().count();
+                    }
+                    46 if ctrl => {
+                        if let Some((start, end)) = colors::json_selection_range(&text, anchor, cursor) {
+                            let selected: String = text.chars().skip(start).take(end - start).collect();
+                            app.set_clipboard_text(&selected);
+                        }
+                    }
+                    45 if ctrl => {
+                        if let Some((start, end)) = colors::json_selection_range(&text, anchor, cursor) {
+                            let selected: String = text.chars().skip(start).take(end - start).collect();
+                            app.set_clipboard_text(&selected);
+                            colors::json_replace_range(&mut text, start, end, "", &mut cursor);
+                            anchor = None;
+                            content_changed = true;
+                        }
+                    }
+                    47 if ctrl => {
+                        if let Some(clip) = app.clipboard_text() {
+                            let paste: String = clip
+                                .replace("\r\n", "\n")
+                                .replace('\r', "")
+                                .chars()
+                                .filter(|ch| *ch == '\n' || *ch == '\t' || !ch.is_control())
+                                .collect();
+                            let room = (16 * 1024usize).saturating_sub(text.len());
+                            let paste: String = paste.chars().take(room).collect();
+                            if !paste.is_empty() || colors::json_selection_range(&text, anchor, cursor).is_some() {
+                                insert(&mut text, &mut cursor, &mut anchor, &paste, &mut content_changed);
+                            }
+                        }
+                    }
+                    28 | 96 => insert(&mut text, &mut cursor, &mut anchor, "\n", &mut content_changed),
+                    15 => insert(&mut text, &mut cursor, &mut anchor, "  ", &mut content_changed),
+                    14 => {
+                        let (start, end) = if let Some(range) =
+                            colors::json_selection_range(&text, anchor, cursor)
+                        {
+                            range
+                        } else if cursor > 0 {
+                            (cursor - 1, cursor)
+                        } else {
+                            (cursor, cursor)
+                        };
+                        if start < end {
+                            colors::json_replace_range(&mut text, start, end, "", &mut cursor);
+                            anchor = None;
+                            content_changed = true;
+                        }
+                    }
+                    111 if !ctrl => {
+                        let (start, end) = if let Some(range) =
+                            colors::json_selection_range(&text, anchor, cursor)
+                        {
+                            range
+                        } else if cursor < text.chars().count() {
+                            (cursor, cursor + 1)
+                        } else {
+                            (cursor, cursor)
+                        };
+                        if start < end {
+                            colors::json_replace_range(&mut text, start, end, "", &mut cursor);
+                            anchor = None;
+                            content_changed = true;
+                        }
+                    }
+                    105 | 106 | 103 | 108 | 102 | 107 if !ctrl && !alt => {
+                        let old = cursor;
+                        match code {
+                            105 => cursor = cursor.saturating_sub(1),
+                            106 => cursor = (cursor + 1).min(text.chars().count()),
+                            103 => cursor = move_json_line(&text, cursor, -1),
+                            108 => cursor = move_json_line(&text, cursor, 1),
+                            102 => cursor = json_line_bounds(&text, cursor).0,
+                            107 => cursor = json_line_bounds(&text, cursor).1,
+                            _ => {}
+                        }
+                        if shift {
+                            anchor = Some(anchor.unwrap_or(old));
+                        } else {
+                            anchor = None;
+                        }
+                    }
+                    _ if !ctrl && !alt => {
+                        if let Some(ch) = self.text_char(code, shift) {
+                            if !ch.is_control() && (text.len() < 16 * 1024 || selection.is_some()) {
+                                insert(&mut text, &mut cursor, &mut anchor, &ch.to_string(), &mut content_changed);
+                            }
+                        }
+                    }
+                    _ => handled = false,
+                }
+                if handled {
+                    if content_changed {
+                        let rect = modal_rect(&self.layout);
+                        let editor_h = colors::json_editor(rect).h as i32;
+                        let visible = ((editor_h - 16) / 18).max(1) as usize;
+                        let line = text
+                            .chars()
+                            .take(cursor)
+                            .filter(|ch| *ch == '\n')
+                            .count();
+                        if let Some(current) = self.settings.as_mut() {
+                            current.color_json_text = text;
+                            current.color_json_cursor = cursor;
+                            current.color_json_anchor = anchor;
+                            current.color_json_focus = focus;
+                            current.color_json_error.clear();
+                            current.color_json_dragging = false;
+                            current.color_json_menu = None;
+                            if line < current.color_json_scroll {
+                                current.color_json_scroll = line;
+                            } else if line >= current.color_json_scroll + visible {
+                                current.color_json_scroll = line + 1 - visible;
+                            }
+                        }
+                    } else if let Some(current) = self.settings.as_mut() {
+                        let rect = modal_rect(&self.layout);
+                        let editor_h = colors::json_editor(rect).h as i32;
+                        let visible = ((editor_h - 16) / 18).max(1) as usize;
+                        let line = text
+                            .chars()
+                            .take(cursor)
+                            .filter(|ch| *ch == '\n')
+                            .count();
+                        current.color_json_cursor = cursor;
+                        current.color_json_anchor = anchor;
+                        current.color_json_focus = focus;
+                        current.color_json_dragging = false;
+                        current.color_json_menu = None;
+                        if line < current.color_json_scroll {
+                            current.color_json_scroll = line;
+                        } else if line >= current.color_json_scroll + visible {
+                            current.color_json_scroll = line + 1 - visible;
+                        }
+                    }
+                    app.request_overlay_repaint();
+                    return;
+                }
+            }
             if modal.theme_tab == ThemeTab::Colors && modal.color_hex_focus {
                 if code == 1 {
                     self.settings.as_mut().unwrap().color_hex_focus = false;
@@ -67,6 +250,32 @@ impl Files {
                 app.request_overlay_repaint();
                 return;
             }
+        }
+        if modal.theme_dropdown_open {
+            match code {
+                1 | 28 | 96 => {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.theme_dropdown_open = false;
+                    }
+                    self.sync_overlay(app);
+                    app.request_overlay_repaint();
+                }
+                103 | 108 => {
+                    let total = Theme::count();
+                    let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
+                    let next = if code == 103 {
+                        modal.theme_list_offset.saturating_sub(1)
+                    } else {
+                        (modal.theme_list_offset + 1).min(max_offset)
+                    };
+                    if let Some(current) = self.settings.as_mut() {
+                        current.theme_list_offset = next;
+                    }
+                    app.request_overlay_repaint();
+                }
+                _ => {}
+            }
+            return;
         }
         if modal.font_dropdown_open {
             match code {
@@ -139,6 +348,19 @@ impl Files {
             }
             return;
         }
+        if modal.section == SettingsSection::Appearance
+            && modal.theme_tab == ThemeTab::Icons
+            && modal.icon_editor
+        {
+            if code == 1 {
+                self.settings.as_mut().unwrap().icon_editor = false;
+                app.request_overlay_repaint();
+                return;
+            }
+            if code == 28 || code == 96 {
+                return;
+            }
+        }
         if code == 1 || code == 28 || code == 96 {
             if modal.section == SettingsSection::Appearance && modal.theme_tab == ThemeTab::Icons
                 && (code == 28 || code == 96) {
@@ -156,7 +378,9 @@ impl Files {
                     self.settings.as_mut().unwrap().color_keyboard_control =
                         (modal.color_keyboard_control+1)%7;
                 } else {
-                    self.settings.as_mut().unwrap().theme_tab =
+                    let current = self.settings.as_mut().unwrap();
+                    current.icon_editor = false;
+                    current.theme_tab =
                         ThemeTab::ALL[(modal.theme_tab.index()+1)%3];
                 }
                 app.request_overlay_repaint();
@@ -227,20 +451,6 @@ impl Files {
             }
             return;
         }
-        if modal.section == SettingsSection::Appearance {
-            let max_theme = Theme::count().saturating_sub(THEME_ROWS);
-            let next = match code {
-                103 => modal.theme_scroll.saturating_sub(1),
-                108 => modal.theme_scroll.saturating_add(1).min(max_theme),
-                _ => return,
-            };
-            if next != modal.theme_scroll {
-                if let Some(current) = self.settings.as_mut() {
-                    current.theme_scroll = next;
-                }
-                app.request_overlay_repaint();
-            }
-        }
     }
 
     pub(crate) fn handle_settings_scroll(
@@ -257,7 +467,47 @@ impl Files {
         if !rect.contains(x, y) {
             return true;
         }
-        let appearance_scroll = modal.theme_tab_scroll[ThemeTab::Themes.index()];
+        if modal.section == SettingsSection::Appearance
+            && modal.theme_tab == ThemeTab::Colors
+            && modal.color_json_mode
+        {
+            let editor = colors::json_editor(rect);
+            if editor.contains(x, y + modal.scroll() as f64) {
+                let lines = modal.color_json_text.split('\n').count();
+                let visible = (((editor.h as i32 - 16) / 18).max(1)) as usize;
+                let max_scroll = lines.saturating_sub(visible);
+                let step = if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 };
+                let next = (modal.color_json_scroll as i32 + step).clamp(0, max_scroll as i32) as usize;
+                if next != modal.color_json_scroll {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.color_json_scroll = next;
+                    }
+                    app.request_overlay_repaint();
+                }
+                return true;
+            }
+        }
+        if modal.theme_dropdown_open {
+            let total = Theme::count();
+            let popup = theme_popup_rect(&self.layout, rect, modal.scroll(), total);
+            if popup.contains(x, y) {
+                let max_offset = total.saturating_sub(ICON_POPUP_ROWS);
+                let next = if dy > 0.0 {
+                    (modal.theme_list_offset + 1).min(max_offset)
+                } else if dy < 0.0 {
+                    modal.theme_list_offset.saturating_sub(1)
+                } else {
+                    modal.theme_list_offset
+                };
+                if next != modal.theme_list_offset {
+                    if let Some(current) = self.settings.as_mut() {
+                        current.theme_list_offset = next;
+                    }
+                    app.request_overlay_repaint();
+                }
+                return true;
+            }
+        }
         if modal.icon_dropdown_open {
             let total = icon_option_count(&modal);
             let popup = icon_popup_rect_tab(&self.layout, rect, modal.scroll(), total, modal.theme_tab);
@@ -273,25 +523,6 @@ impl Files {
                 if next != modal.icon_list_offset {
                     if let Some(current) = self.settings.as_mut() {
                         current.icon_list_offset = next;
-                    }
-                    app.request_overlay_repaint();
-                }
-                return true;
-            }
-        }
-        if modal.section == SettingsSection::Appearance && modal.theme_tab == ThemeTab::Themes {
-            let theme_max = Theme::count().saturating_sub(THEME_ROWS);
-            if theme_max > 0 && theme_list_rect(rect).contains(x, y + appearance_scroll as f64) {
-                let next = if dy > 0.0 {
-                    modal.theme_scroll.saturating_add(1).min(theme_max)
-                } else if dy < 0.0 {
-                    modal.theme_scroll.saturating_sub(1)
-                } else {
-                    modal.theme_scroll
-                };
-                if next != modal.theme_scroll {
-                    if let Some(current) = self.settings.as_mut() {
-                        current.theme_scroll = next;
                     }
                     app.request_overlay_repaint();
                 }
@@ -320,5 +551,48 @@ impl Files {
             }
             app.request_overlay_repaint();
         }
+    }
+}
+
+fn json_line_bounds(text: &str, cursor: usize) -> (usize, usize) {
+    let chars: Vec<char> = text.chars().collect();
+    let cursor = cursor.min(chars.len());
+    let start = chars[..cursor]
+        .iter()
+        .rposition(|ch| *ch == '\n')
+        .map_or(0, |index| index + 1);
+    let end = chars[cursor..]
+        .iter()
+        .position(|ch| *ch == '\n')
+        .map_or(chars.len(), |offset| cursor + offset);
+    (start, end)
+}
+
+fn move_json_line(text: &str, cursor: usize, delta: i32) -> usize {
+    let chars: Vec<char> = text.chars().collect();
+    let cursor = cursor.min(chars.len());
+    let (start, _) = json_line_bounds(text, cursor);
+    let column = cursor - start;
+    if delta < 0 {
+        if start == 0 {
+            return 0;
+        }
+        let previous_end = start - 1;
+        let previous_start = chars[..previous_end]
+            .iter()
+            .rposition(|ch| *ch == '\n')
+            .map_or(0, |index| index + 1);
+        (previous_start + column).min(previous_end)
+    } else {
+        let (_, end) = json_line_bounds(text, cursor);
+        if end >= chars.len() {
+            return chars.len();
+        }
+        let next_start = end + 1;
+        let next_end = chars[next_start..]
+            .iter()
+            .position(|ch| *ch == '\n')
+            .map_or(chars.len(), |offset| next_start + offset);
+        (next_start + column).min(next_end)
     }
 }

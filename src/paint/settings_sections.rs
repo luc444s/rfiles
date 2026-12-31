@@ -12,9 +12,6 @@ pub(crate) fn draw_settings_icons(
     draw_settings_dropdown(p,fonts,pack,name,modal.icon_dropdown_open);
     for (index,label) in ["New pack","Import pack...","Delete pack","Geometrize native set...","Restore Native"].iter().enumerate() {
         let rect = i::action(r,index);
-        let rect = if index >= 3 {
-            Rect::new(settings::content_x(r)+(index as i32-3)*206,settings::content_y(r)+980,198,32)
-        } else { rect };
         p.rounded(rect.x,rect.y,rect.w as i32,rect.h as i32,0,FIELD);
         p.text_fit(&fonts.small,rect.x+8,rect.y+20,label,rect.w as i32-12,TEXT);
     }
@@ -55,29 +52,57 @@ pub(crate) fn draw_settings_icons(
         }
         p.text_fit(&fonts.small,rect.x+5,rect.y+83,crate::custom_icons::ROLES[index],rect.w as i32-10,TEXT);
     }
+}
+
+pub(crate) fn draw_settings_icon_editor(
+    _state: &Files, p: &mut Painter<'_, '_>, fonts: &Fonts,
+    modal: &settings::SettingsModal, r: Rect,
+) {
+    use settings::icons as i;
     let editor = i::editor(r);
-    p.rounded(editor.x,editor.y,editor.w as i32,editor.h as i32,0,FIELD);
-    p.text(&fonts.body,editor.x+12,editor.y+26,crate::custom_icons::ROLES[modal.icon_role],TEXT);
-    if !crate::external_icons::draw_gallery(p,editor.x+24,editor.y+34,96,modal.icon_role) {
-        if modal.icon_role == 0 {
-            draw_grid_icon(p,editor.x+72,editor.y+40,88,"",true,false,false);
-        } else if modal.icon_role < 14 {
+    p.rounded_border(editor.x, editor.y, editor.w as i32, editor.h as i32, 0, 2,
+        ACCENT, p.palette.surface);
+    let role = modal.icon_role;
+    p.text(&fonts.body, editor.x + 20, editor.y + 32,
+        crate::custom_icons::ROLES[role], TEXT);
+    let close = i::editor_close(r);
+    p.rounded(close.x, close.y, close.w as i32, close.h as i32, 0, FIELD);
+    p.text_fit(&fonts.small, close.x + 11, close.y + 21, "X", close.w as i32 - 16, TEXT);
+    let preview = Rect::new(editor.x + 22, editor.y + 48, 124, 132);
+    p.rounded(preview.x, preview.y, preview.w as i32, preview.h as i32, 0, FIELD);
+    if !crate::external_icons::draw_gallery(
+        p, preview.x + 16, preview.y + 18, 92, role,
+    ) {
+        if role == 0 {
+            draw_grid_icon(p, preview.x + 62, preview.y + 24, 88, "", true, false, false);
+        } else if role < 14 {
             use crate::file_icons::FileIconKind as K;
             let kind = [K::Archive,K::Code,K::Config,K::Doc,K::Docx,K::Generic,K::Pdf,
-                K::Ppt,K::Pptx,K::Txt,K::Xls,K::Xlsx,K::Image][modal.icon_role-1];
-            crate::file_icons::draw(p,editor.x+28,editor.y+40,88,kind,false,false);
+                K::Ppt,K::Pptx,K::Txt,K::Xls,K::Xlsx,K::Image][role - 1];
+            crate::file_icons::draw(p, preview.x + 18, preview.y + 24, 88, kind, false, false);
         } else {
             use crate::fs::PlaceKind as K;
             let kind = [K::Home,K::Desktop,K::Documents,K::Downloads,K::Pictures,
-                K::Music,K::Videos,K::RecycleBin,K::ThisPc,K::Partition][modal.icon_role-14];
-            draw_side_icon(p,editor.x+64,editor.y+72,kind);
+                K::Music,K::Videos,K::RecycleBin,K::ThisPc,K::Partition][role - 14];
+            draw_side_icon(p, preview.x + 54, preview.y + 56, kind);
         }
     }
-    for (index,label) in ["Replace SVG","Original","Theme text color","Single color","Map colors","Geometrize","Restore native"].iter().enumerate() {
-        let rect = i::editor_action(r,index);
-        p.rounded(rect.x,rect.y,rect.w as i32,rect.h as i32,0,SELECT);
-        p.text_fit(&fonts.small,rect.x+8,rect.y+21,label,rect.w as i32-12,TEXT);
+    let info_x = preview.x + preview.w as i32 + 20;
+    p.text(&fonts.small, info_x, editor.y + 78, "Icon options", MUTED);
+    p.text_fit(&fonts.body, info_x, editor.y + 104,
+        crate::custom_icons::ROLES[role], editor.x + editor.w as i32 - info_x - 20, TEXT);
+    for (index,label) in ["Replace SVG","Original","Theme text color","Single color",
+        "Map colors","Geometrize","Restore native"].iter().enumerate() {
+        let rect = i::editor_action(r, index);
+        p.rounded(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, SELECT);
+        p.rounded_border(rect.x, rect.y, rect.w as i32, rect.h as i32, 0, 1, BORDER, SELECT);
+        p.text_fit(&fonts.small, rect.x + 10, rect.y + 22, label, rect.w as i32 - 16, TEXT);
     }
+}
+
+fn blend_color(a: rgui_core::Color, b: rgui_core::Color, t: f32) -> rgui_core::Color {
+    let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    rgui_core::Color::rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b))
 }
 
 fn draw_color_marker(
@@ -150,10 +175,118 @@ pub(crate) fn draw_settings_colors(
 ) {
     use settings::colors as c;
     let header = c::header(r);
-    p.text_fit(&fonts.body, header.x, header.y + 20, state.theme.label(), 160, TEXT);
+    p.text_fit(&fonts.body, header.x, header.y + 20, state.theme.label(), 138, TEXT);
+    let new_theme = c::new_theme(r);
+    p.rounded(new_theme.x, new_theme.y, new_theme.w as i32, new_theme.h as i32, 0, FIELD);
+    p.text_fit(&fonts.small, new_theme.x + 8, new_theme.y + 20, "New theme",
+        new_theme.w as i32 - 12, TEXT);
     let reset = c::reset(r);
     p.rounded(reset.x, reset.y, reset.w as i32, reset.h as i32, 0, FIELD);
-    p.text_fit(&fonts.small, reset.x + 6, reset.y + 20, "Reset to theme", reset.w as i32 - 10, TEXT);
+    p.text_fit(&fonts.small, reset.x + 8, reset.y + 20, "Reset to theme",
+        reset.w as i32 - 12, TEXT);
+    let toggle = c::json_toggle(r);
+    p.rounded(toggle.x, toggle.y, toggle.w as i32, toggle.h as i32, 0, FIELD);
+    if modal.color_json_mode {
+        p.rounded(toggle.x + 3, toggle.y + 3, toggle.w as i32 - 6, toggle.h as i32 - 6, 0, SELECT);
+        p.rounded_border(toggle.x, toggle.y, toggle.w as i32, toggle.h as i32, 0, 1, ACCENT, SELECT);
+    }
+    p.text_fit(&fonts.small, toggle.x + 10, toggle.y + 20, "JSON mode",
+        toggle.w as i32 - 52, TEXT);
+    p.text_fit_right(&fonts.small, toggle.x + toggle.w as i32 - 10, toggle.y + 20,
+        if modal.color_json_mode { "On" } else { "Off" }, 34,
+        if modal.color_json_mode { ACCENT } else { MUTED });
+    if modal.color_json_mode {
+        let editor = c::json_editor(r);
+        p.rounded_border(editor.x, editor.y, editor.w as i32, editor.h as i32, 0, 1,
+            if modal.color_json_focus { ACCENT } else { BORDER }, FIELD);
+        let lines: Vec<&str> = modal.color_json_text.split('\n').collect();
+        let cursor = modal.color_json_cursor.min(modal.color_json_text.chars().count());
+        let before: String = modal.color_json_text.chars().take(cursor).collect();
+        let cursor_line = before.chars().filter(|ch| *ch == '\n').count();
+        let cursor_col = before.rsplit('\n').next().map_or(0, |line| line.chars().count());
+        let visible = (((editor.h as i32 - 16) / 18).max(1)) as usize;
+        let max_scroll = lines.len().saturating_sub(visible);
+        let scroll = modal.color_json_scroll.min(max_scroll);
+        let selection = crate::settings::colors::json_selection_range(
+            &modal.color_json_text,
+            modal.color_json_anchor,
+            cursor,
+        );
+        let mut line_starts = Vec::with_capacity(lines.len());
+        let mut char_offset = 0;
+        for line in &lines {
+            line_starts.push(char_offset);
+            char_offset += line.chars().count() + 1;
+        }
+        for row in 0..visible {
+            let line_index = scroll + row;
+            let Some(line) = lines.get(line_index) else { break; };
+            let y = editor.y + 20 + row as i32 * 18;
+            let line_start = line_starts[line_index];
+            let line_len = line.chars().count();
+            if let Some((sel_start, sel_end)) = selection {
+                if sel_end > line_start && sel_start <= line_start + line_len {
+                    let from = sel_start.saturating_sub(line_start).min(line_len);
+                    let to = sel_end.saturating_sub(line_start).min(line_len);
+                    let prefix_from: String = line.chars().take(from).collect();
+                    let prefix_to: String = line.chars().take(to).collect();
+                    let x1 = editor.x + 10 + p.text_width(&fonts.small, &prefix_from);
+                    let mut width = p.text_width(&fonts.small, &prefix_to)
+                        + editor.x + 10 - x1;
+                    if to == line_len && sel_end > line_start + line_len {
+                        width += 5;
+                    }
+                    if width < 2 && sel_start < line_start + line_len + 1 {
+                        width = 4;
+                    }
+                    let selection_color = blend_color(p.palette.field, p.palette.accent, 0.42);
+                    p.fill(x1, y - 10, width.max(2), 14, selection_color);
+                }
+            }
+            p.text_fit(&fonts.small, editor.x + 10, y, line, editor.w as i32 - 26, TEXT);
+            if modal.color_json_focus && line_index == cursor_line {
+                let prefix: String = line.chars().take(cursor_col).collect();
+                let x = editor.x + 10 + p.text_width(&fonts.small, &prefix);
+                p.fill(x, y - 10, 2, 14, ACCENT);
+            }
+        }
+        if lines.len() > visible {
+            let track = c::json_scroll_track(editor);
+            let (thumb, _, _) = c::json_scroll_thumb(editor, lines.len(), scroll);
+            p.rounded(track.x, track.y, track.w as i32, track.h as i32, 4, FIELD);
+            p.rounded_border(track.x, track.y, track.w as i32, track.h as i32, 4, 1,
+                BORDER, FIELD);
+            p.rounded(thumb.x, thumb.y, thumb.w as i32, thumb.h as i32, 4, ACCENT);
+        }
+        let apply = c::json_apply(r);
+        let save = c::json_save(r);
+        p.rounded(apply.x, apply.y, apply.w as i32, apply.h as i32, 0, SELECT);
+        p.text_fit(&fonts.small, apply.x + 8, apply.y + 21, "Apply colors",
+            apply.w as i32 - 12, TEXT);
+        p.rounded(save.x, save.y, save.w as i32, save.h as i32, 0, SELECT);
+        p.text_fit(&fonts.small, save.x + 8, save.y + 21, "Save theme",
+            save.w as i32 - 12, TEXT);
+        let note_x = save.x + save.w as i32 + 14;
+        let note_w = (settings::content_x(r) + settings::content_w(r) - note_x).max(1);
+        if modal.color_json_error.is_empty() {
+            p.text_fit(&fonts.small, note_x, apply.y + 21,
+                "Ctrl+S saves local JSON", note_w, MUTED);
+        } else {
+            p.text_fit(&fonts.small, note_x, apply.y + 21,
+                &modal.color_json_error, note_w, p.palette.error);
+        }
+        if let Some(position) = modal.color_json_menu {
+            let menu = crate::settings::colors::json_menu_rect(r, position, 4);
+            p.rounded_border(menu.x, menu.y, menu.w as i32, menu.h as i32, 0, 1,
+                ACCENT, p.palette.surface);
+            for (index, label) in ["Cut", "Copy", "Paste", "Select all"].iter().enumerate() {
+                let item = crate::settings::colors::json_menu_item(menu, index);
+                p.text_fit(&fonts.small, item.x + 10, item.y + 20, label,
+                    item.w as i32 - 16, TEXT);
+            }
+        }
+        return;
+    }
     for (index,name) in crate::theme::Palette::ROLES.iter().enumerate() {
         let rect = c::role(r,index);
         p.rounded(rect.x,rect.y,rect.w as i32,rect.h as i32,0,
@@ -172,10 +305,10 @@ pub(crate) fn draw_settings_colors(
             std::str::from_utf8(&hex).unwrap(),72,MUTED);
     }
     let selected = state.palette.get(modal.color_role).unwrap();
-    p.text(&fonts.body,settings::content_x(r),settings::content_y(r)+505,
+    p.text(&fonts.body,settings::content_x(r),settings::content_y(r)+469,
         crate::theme::Palette::ROLES[modal.color_role],TEXT);
-    p.rounded(settings::content_x(r)+120, settings::content_y(r)+485,40,36,0,selected);
-    p.text_fit(&fonts.body,settings::content_x(r)+184,settings::content_y(r)+505,
+    p.rounded(settings::content_x(r)+120, settings::content_y(r)+449,40,36,0,selected);
+    p.text_fit(&fonts.body,settings::content_x(r)+184,settings::content_y(r)+469,
         "Example text / selected role",settings::content_w(r)-184,selected);
     let sv = c::sv(r);
     let h = modal.color_hue;
@@ -225,45 +358,13 @@ pub(crate) fn draw_settings_section_appearance(
         "THEME",
         TEXT,
     );
-    if crate::theme::Theme::count() > settings::THEME_ROWS {
-        p.text_fit_right(
-            &fonts.small,
-            settings::content_x(r) + settings::content_w(r),
-            settings::appearance::theme_label_y(r),
-            "Scroll to see more",
-            180,
-            MUTED,
-        );
-    }
-    let list = settings::theme_list_rect(r);
-    p.rounded(list.x, list.y, list.w as i32, list.h as i32, 0, FIELD);
-    for row in 0..settings::THEME_ROWS {
-        let Some(theme) = crate::theme::Theme::at(modal.theme_scroll + row) else {
-            break;
-        };
-        let rect = settings::theme_row_rect(r, row);
-        let selected = theme == state.theme;
-        let inner = Rect::new(
-            rect.x + 4,
-            rect.y + 2,
-            rect.w.saturating_sub(8),
-            rect.h.saturating_sub(4),
-        );
-        if selected {
-            p.rounded(inner.x, inner.y, inner.w as i32, inner.h as i32, 0, SELECT);
-        }
-        let palette = theme.palette();
-        p.rounded(rect.x + 8, rect.y + 4, 22, 22, 0, palette.side);
-        p.circle(rect.x + 14, rect.y + 10, 10, palette.accent);
-        p.text_fit(
-            &fonts.body,
-            rect.x + 38,
-            rect.y + 20,
-            theme.label(),
-            rect.w as i32 - 50,
-            TEXT,
-        );
-    }
+    draw_settings_dropdown(
+        p,
+        fonts,
+        settings::appearance::theme_control_rect(r),
+        state.theme.label(),
+        modal.theme_dropdown_open,
+    );
     draw_svg_icon(
         p,
         ICON_TYPE,
@@ -316,7 +417,7 @@ pub(crate) fn draw_settings_section_appearance(
     p.text(&fonts.small,manage.x+10,manage.y+20,"Manage...",TEXT);
     if state.palette.get(0) != state.theme.palette().get(0)
         || (1..22).any(|index|state.palette.get(index)!=state.theme.palette().get(index)) {
-        p.text(&fonts.small,settings::content_x(r),settings::content_y(r)+416,"Custom colors active",TEXT);
+        p.text(&fonts.small,settings::content_x(r),settings::content_y(r)+254,"Custom colors active",TEXT);
         for (rect,label) in [(settings::appearance::colors_edit_rect(r),"Edit"),
             (settings::appearance::colors_reset_rect(r),"Reset")] {
             p.rounded(rect.x,rect.y,rect.w as i32,rect.h as i32,0,FIELD);

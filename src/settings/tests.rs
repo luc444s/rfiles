@@ -56,7 +56,7 @@ mod settings_tests {
     }
 
     #[test]
-    fn themes_tabs_keep_separate_scroll_and_hit_targets() {
+    fn themes_subitems_keep_separate_scroll_and_hit_targets() {
         let mut state = SettingsModal::default();
         state.section = SettingsSection::Appearance;
         let layout = Layout::new(760,720,0);
@@ -64,16 +64,38 @@ mod settings_tests {
         for (index,tab) in ThemeTab::ALL.into_iter().enumerate() {
             state.theme_tab = tab;
             *state.scroll_mut() = index as i32 * 42;
-            let hit = theme_tab_rect(rect,index);
-            assert!(hit.x >= content_x(rect));
-            assert!(hit.x + hit.w as i32 <= content_x(rect)+content_w(rect));
-            assert!(hit.y + hit.h as i32 <= content_clip_rect(rect).y+40);
+            let hit = theme_subitem_rect(rect,tab);
+            assert!(hit.x >= rect.x);
+            assert!(hit.x + hit.w as i32 <= content_clip_rect(rect).x);
+            assert!(hit.y >= content_clip_rect(rect).y);
         }
+        let themes = theme_subitem_rect(rect, ThemeTab::Themes);
+        let colors = theme_subitem_rect(rect, ThemeTab::Colors);
+        let icons = theme_subitem_rect(rect, ThemeTab::Icons);
+        assert!(themes.y < colors.y && colors.y < icons.y);
+        assert!(colors.x > themes.x && icons.x > themes.x);
+        assert!(icons.y + icons.h as i32 <= done_rect(rect).y);
+        assert!(nav_item_rect(rect, 1).y > icons.y);
         assert_eq!(state.theme_tab_scroll,[0,42,84]);
         assert!(tab_max_scroll(rect,ThemeTab::Colors) > tab_max_scroll(rect,ThemeTab::Themes));
-        assert!(tab_max_scroll(rect,ThemeTab::Icons) > tab_max_scroll(rect,ThemeTab::Colors));
+        assert!(tab_max_scroll(rect,ThemeTab::Icons) > tab_max_scroll(rect,ThemeTab::Themes));
         let popup = icon_popup_rect_tab(&layout,rect,0,12,ThemeTab::Icons);
         assert!(popup.y>=content_clip_rect(rect).y);
         assert!(popup.y+popup.h as i32 <= done_rect(rect).y);
+        let theme_popup = theme_popup_rect(&layout,rect,0,8);
+        assert!(theme_popup.y >= content_clip_rect(rect).y);
+        assert!(theme_popup.y + theme_popup.h as i32 <= done_rect(rect).y);
+        let theme_control = appearance::theme_control_rect(rect);
+        assert!(theme_control.x >= content_x(rect));
+        assert!(theme_control.x + theme_control.w as i32 <= content_x(rect) + content_w(rect));
+        assert_eq!(theme_control.y - appearance::theme_label_y(rect), 10);
+        assert_eq!(font_control_rect(rect).y - appearance::font_label_y(rect), 10);
+        assert_eq!(icon_control_rect(rect).y - appearance::icon_label_y(rect), 10);
+        assert_eq!(theme_control.h, font_control_rect(rect).h);
+        assert_eq!(theme_control.h, icon_control_rect(rect).h);
+        assert_eq!(font_control_rect(rect).y - theme_control.y, 64);
+        assert_eq!(icon_control_rect(rect).y - font_control_rect(rect).y, 64);
+        assert_eq!(appearance::font_label_y(rect) - appearance::theme_label_y(rect), 64);
+        assert_eq!(appearance::icon_label_y(rect) - appearance::font_label_y(rect), 64);
     }
 }
